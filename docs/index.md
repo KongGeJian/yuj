@@ -8,7 +8,7 @@
 | [architecture.md](architecture.md) | 系统架构、软件分层、UI/交互设计、风险 | 了解全貌 |
 | [protocol.md](protocol.md) | 链路协议契约（帧格式/TDMA/FHSS/failsafe/绑定） | 改协议、写固件 |
 | [core-外观布局.drawio](core-外观布局.drawio) | 遥控终端外观布局**草稿示意**（正面/背面/顶面/底面，虚线=投影） | 画板、结构设计 |
-| [PCB_PCB1_2026-11-23.pdf](PCB_PCB1_2026-11-23.pdf) | PCB **实际布局定稿**（6 页） | 结构核对、打样 |
+| [PCB_PCB1_2026-11-24.pdf](PCB_PCB1_2026-11-24.pdf) | PCB **实际布局定稿**（6 页） | 结构核对、打样 |
 
 ## 2. 按需
 
