@@ -1,7 +1,7 @@
 # 工程骨架 - project-skeleton.md
 
-> 一句话：**先立骨架、后填模块**——构建方式/组件边界/配置基线/任务优先级一次定死，模块内部设计另文讨论。
-> 环境安装见 [getting-started.md](getting-started.md)（单一真源，本文不重复）。
+> **Scope**：工程架构规划（图文并茂）——版本基线、目录结构、组件依赖与构建期强制、配置基线、质量线、里程碑。
+> **约束**：软件系统详设见 [system-design.md](system-design.md)；环境安装见 [getting-started.md](getting-started.md)。
 
 ## 1. 版本基线（兼容性锁定）
 
@@ -29,12 +29,17 @@ yuj-core/
 ├── CMakeLists.txt              # 顶层：EXTRA_COMPONENT_DIRS=components + project()
 ├── sdkconfig.defaults          # 配置基线（§4.1；sdkconfig 是产物，已 gitignore）
 ├── partitions.csv              # OTA×2 3MB / NVS 96K / assets 9M / coredump 64K
-├── main/                       # 入口组件：只放 app_main.c（初始化顺序 + 建任务）
+├── main/                       # 入口组件：app_main.c（初始化顺序）+ demo.c（bring-up 验证）
 ├── components/                 # 自有组件：一模块一 component
 │   ├── board/                  # 引脚表唯一真源（include/board.h）
 │   ├── hal_radio/              # nRF24（SPI3）
-│   ├── hal_display/            # ST7789 面板驱动（不含 LVGL，见 §2.4 待定）
-│   ├── hal_input/              # ADS7828 + TCA9555 采样
+│   ├── hal_display/            # ST7789 面板驱动（背光归 hal_io，LVGL 归 app_ui）
+│   ├── hal_input/              # ADS7828 采样（I2C0）
+│   ├── hal_io/                 # TCA9555 ×2 + 直连按键（I2C1）
+│   ├── hal_audio/              # MAX98357A（I2S）
+│   ├── hal_led/                # WS2812B（RMT）
+│   ├── hal_motor/              # 震动马达（LEDC PWM）
+│   ├── hal_power/              # 电池电压 ADC（GPIO1）
 │   ├── svc_link/               # TDMA 4ms / failsafe / 绑定
 │   ├── svc_storage/            # NVS + schema 迁移
 │   ├── app_ui/                 # LVGL 双主界面
@@ -50,9 +55,9 @@ yuj-core/
 ```text
 components/<name>/
 ├── CMakeLists.txt
-├── include/       # 公共头 → INCLUDE_DIRS，跨模块唯一入口
-├── src/           # 私有实现，不进 INCLUDE_DIRS
-└── test/          # Unity 单测（idf.py -T <name> test，需上板）
+├── include/<name>.h   # 公共头（基名 = 组件名）→ INCLUDE_DIRS，跨模块唯一入口
+├── src/<name>.c       # 入口实现；多文件组件用 <name>_<职责>.c
+└── test/              # Unity 单测（idf.py -T <name> test，需上板）
 ```
 
 ### 2.2 组件目录来源与纪律
@@ -76,7 +81,7 @@ components/ > EXTRA_COMPONENT_DIRS > managed_components/ > IDF_PATH/components
 
 ### 2.3 组件边界
 
-**一模块一 component（P0 只建下表 7 个 + shim），依赖靠 `REQUIRES` 编译期强制**——铁律①③从"评审靠人"变成"违者编译失败"。
+**一模块一 component（P0 共 12 个 + shim），依赖靠 `REQUIRES` 编译期强制**——铁律①③从"评审靠人"变成"违者编译失败"。
 
 | component | REQUIRES（传递） | PRIV_REQUIRES（不外泄） |
 |---|---|---|
@@ -84,6 +89,11 @@ components/ > EXTRA_COMPONENT_DIRS > managed_components/ > IDF_PATH/components
 | `hal_radio` | `board` | `esp_driver_spi`, `esp_driver_gpio` |
 | `hal_display` | `board` | `esp_lcd`, `esp_driver_spi` |
 | `hal_input` | `board` | `esp_driver_i2c` |
+| `hal_io` | `board` | `esp_driver_i2c`, `esp_driver_gpio` |
+| `hal_audio` | `board` | `esp_driver_i2s` |
+| `hal_led` | `board` | `esp_driver_rmt` |
+| `hal_motor` | `board` | `esp_driver_ledc` |
+| `hal_power` | `board` | `esp_adc` |
 | `svc_link` | `hal_radio`, `yuj-common` | — |
 | `svc_storage` | `yuj-common` | `nvs_flash` |
 | `app_ui` | `svc_link`, `svc_storage` | `esp_lvgl_port` |
@@ -103,9 +113,11 @@ components/ > EXTRA_COMPONENT_DIRS > managed_components/ > IDF_PATH/components
 
 | 待定关系 | 方案 A | 方案 B |
 |---|---|---|
-| `app_ui` 刷屏 / 背光 | 直连 `hal_display` | 新增 `svc_display` 包装 |
-| `app_ui` 按键 / 摇杆事件 | 直连 `hal_input` | 新增 `svc_input`（去抖/零点/映射） |
-| `hal_display` 背光（TCA9555 #2） | 依赖 `hal_input`（横向依赖） | 拆出 `hal_io`，`hal_input`/`hal_display` 共用 |
+| `app_ui` 刷屏 | 直连 `hal_display` | 新增 `svc_display` 包装 |
+| `app_ui` 输入事件（按键/摇杆） | 直连 `hal_io` + `hal_input` | 新增 `svc_input`（去抖/零点/映射） |
+
+> **已定**：背光归 `hal_io`（TCA9555 #2 P1_0），由上层调用；`hal_display` 不依赖 `hal_io`。
+> bring-up demo 位于 `main/demo.c`，按顺序验证 NVS / RGB / LCD / 音频 / 马达 / 电池 ADC / ADS7828 / TCA / nRF24。
 
 ## 3. 构建与 yuj-common 接线
 
@@ -175,32 +187,25 @@ coredump,   data, coredump, ,       64K,
 
 合计 ≈15.2MB < 16MB ✅；与 [architecture §3.1](../../docs/architecture.md) 一致。
 
-## 5. 启动顺序与任务骨架
+## 5. 运行时骨架
 
-```text
-app_main: nvs_flash_init → board_init → hal_*_init（display 后置） 
-          → svc_*_init → 创建任务 → esp_timer 起 4ms 节拍 → main 挂起
-```
+启动顺序、FreeRTOS 任务拆分与优先级见 [system-design.md](system-design.md) §1。
 
-| 任务 | 优先级 | 周期/触发 | 栈/内存 |
-|---|---|---|---|
-| `link_sched` | **最高** | 4ms 硬节拍（业务任务 + `vTaskDelayUntil`，**不用 esp_timer 回调**——回调跑在 timer 任务，优先级不可控） | 内部 RAM |
-| `input` | 中 | ≤4ms，与链路同拍（ADS7828/TCA9555 轮询） | 内部 RAM |
-| `ui` | 低 | LVGL，持 `lv_lock` | PSRAM 缓冲 |
-| 其余 | 最低 | 阶段二三（音频/WiFi/BLE） | — |
+## 6. HAL 契约
 
-ISR 只置标志/写环形缓冲，处理放下半部（core law §2）。
-
-## 6. HAL 契约（先定接口、后填实现）
-
-| 头文件 | 职责 | 本阶段 |
+| 头文件 | 职责 | 状态 |
 |---|---|---|
-| `radio_hal.h` | nRF24 收发/信道/IRQ 回调 | stub 返回 `ESP_ERR_NOT_SUPPORTED` |
-| `display_hal.h` | esp_lcd panel + LVGL flush | stub |
-| `input_hal.h` | 摇杆/旋钮/按键采样 | stub |
-| `audio_hal.h` / `imu_hal.h` | 阶段二三 | 不建 |
+| `hal_radio.h` | nRF24 收发/信道/IRQ 回调 | 总线 + STATUS/CONFIG 自检；收发待 `svc_link` |
+| `hal_display.h` | esp_lcd ST7789（240×320） | 已实现：整屏填充/彩条（LVGL 归 `app_ui`） |
+| `hal_input.h` | ADS7828 采样（I2C0） | 已实现：8 通道原始码 |
+| `hal_io.h` | TCA9555 ×2 + 直连按键 + 背光 | 已实现 |
+| `hal_audio.h` | MAX98357A（I2S） | 已实现：正弦音/提示音 |
+| `hal_led.h` | WS2812B（RMT） | 已实现：设色 |
+| `hal_motor.h` | 马达 PWM（LEDC） | 已实现：占空比 |
+| `hal_power.h` | 电池 ADC（GPIO1） | 已实现：原始码/电压（未校准） |
+| `hal_imu.h` | MPU6050 | 阶段二三，不建 |
 
-规则：上层只 include `*_hal.h`；HAL 只 include `board.h`；驱动头一律 `PRIV_REQUIRES`（不穿透）。
+规则：上层只 include `hal_<域>.h`；HAL 只 include `board.h`；驱动头一律 `PRIV_REQUIRES`（不穿透）。
 
 ## 7. 质量线
 

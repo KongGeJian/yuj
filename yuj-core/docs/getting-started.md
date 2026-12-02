@@ -181,3 +181,15 @@ idf.py -p <PORT> monitor  # 替换 <PORT>
 
 
 ---
+
+## 其他
+
+### 使用 EIM CLI 卸载
+
+```sh
+# 删除特定 ESP-IDF 版本
+eim remove v5.4.2
+
+# 删除所有 ESP-IDF 版本
+eim purge
+```

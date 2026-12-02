@@ -8,7 +8,7 @@
 
 | 项 | 规定 |
 |---|---|
-| 语言 | C11（两端统一） |
+| 语言 | C（**yuj-core 由 IDF 6.1 以 `gnu23` 编译，但只写 C11 兼容特性**，避免两端分叉；yuj-common / yuj-rx 用 C11） |
 | 格式化 | clang-format 统一，仓库根 `.clang-format`，提交前格式化 |
 | 编译 | `-Wall -Wextra -Werror`，警告即错误 |
 
@@ -19,8 +19,10 @@
 | yuj-common 公共符号 | `yuj_` 前缀 + snake_case | `yuj_encode_ctrl_frame()` |
 | yuj-core / yuj-rx 符号 | `core_` / `rx_` 前缀 | `core_radio_send()` |
 | 类型 | `_t` 后缀 | `yuj_frame_type_t` |
+| 组件名 | `<层>_<域>`：`board` / `hal_<域>` / `svc_<域>` / `app_<域>` | `hal_io` / `svc_link` |
+| 文件 | **基名 = 组件名**；多文件组件用 `<组件>_<职责>.c` | `hal_radio.h/.c` / `svc_link_protocol_assert.c` |
 | 宏/常量 | 全大写 | `YUJ_PROTOCOL_VERSION` |
-| 文件 | 与模块职责同名 | `radio_hal.c` / `link_sched.c` |
+| board 常量 | `BOARD_<DEV>_<PROP>`；引脚 `BOARD_<DEV>_PIN_<SIGNAL>`（`PIN_*` 均为 GPIO 编号） | `BOARD_LCD_PIN_SCK` / `BOARD_TCA2_P1_BACKLIGHT` |
 
 ### 1.3 错误处理
 
@@ -38,11 +40,31 @@
 | 软件模块 | 关键服务（链路调度/failsafe/校准）单测用可注入替身；private 方法不放宽可见性（反射/接缝） |
 | 提交前 | 相关单测全绿才可 commit |
 
+### 1.5 自解释代码（编程哲学）
+
+> **代码是主文档，注释是补充**：读代码应直接看懂"做什么"，注释只解释"为什么 / 业务含义 / 约束"。
+
+| 原则 | 要求 |
+|---|---|
+| 命名即文档 | 名字表达意图与单位；禁止 `data` / `tmp` / `flag` 类命名与无意义缩写 |
+| 结构即文档 | 用函数边界、早返回、单一职责表达流程；不用注释解释嵌套 |
+| 注释只写补充 | 仅写代码表达不了的：业务规则、硬件时序/量纲、魔数来源、协议位域、绕坑原因、并发假设、待定风险 |
+| 禁止复述代码 | `i++; // i 加一`、`// 初始化` 一律删除；死代码删除，不保留注释掉的代码 |
+| 单位与来源 | 硬件参数注明单位与依据（datasheet / 原理图 / 实测日期） |
+| 头文件即契约 | 公共头写用途、调用上下文、线程安全、单位；实现内不重复 |
+| 同步维护 | 改代码必须同步改注释；过期或错误注释按缺陷处理 |
+
+| 反例 | 正例 |
+|---|---|
+| `/* 设置背光 */ io_backlight_set(true);` | `/* TCA9555 上电默认输入态：背光必须由固件点亮 */` |
+| `/* 延时 300ms */ vTaskDelay(...)` | `/* 颜色切换留出肉眼可见时间 */` |
+| `uint8_t grb[3] = {g, r, b}; /* 数组 */` | `/* WS2812B 数据顺序是 GRB，不是 RGB */` |
+
 ## 2. 架构铁律（违者 PR 拒收）
 
 1. **依赖单向**：`yuj-common ← yuj-core / yuj-rx`；common 禁止 include 任何模块文件与平台头（esp_*/stm32f1xx_*）。
 2. **协议双端同步**：帧格式改动必须双端同改并 bump `PROTOCOL_VERSION`，两端构建期断言一致。
-3. **HAL 不穿透**：射频/显示/ADC/IO/音频/IMU 皆有 `*_hal.h` 抽象，上层不得直接 include 驱动头或操作寄存器。
+3. **HAL 不穿透**：射频/显示/ADC/IO/音频/IMU 皆有 `hal_<域>.h` 抽象，上层不得直接 include 驱动头或操作寄存器。
 4. **扩展不侵入**：游戏一模块一 .c 注册制；换射频模块只改 Radio HAL 参数表，不动遥控核心逻辑。
 5. **共享方式**：core/rx 以源码级相对路径引用 `../yuj-common`，不复制、不包管理。
 

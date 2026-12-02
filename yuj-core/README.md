@@ -15,10 +15,10 @@ ESP-IDF + CMake + LVGL。链路主站（TDMA 节拍发起方）、UI、模型管
 ```text
 yuj-core/
 ├── docs/                # 文档库
-├── main/                # 入口组件：app_main.c = 初始化顺序 + 建任务（不放业务逻辑）
+├── main/                # 入口组件：app_main.c（初始化顺序）+ demo.c（bring-up 验证）
 ├── components/          # 模块/组件（include/ 公共头，src/ 私有实现）
 │   ├── app_*/           # 应用层。用户可见逻辑（界面、交互、模式切换）
-│   ├── svc_**/          # 服务层(service)。有状态、跨模块的业务能力
+│   ├── svc_*/           # 服务层(service)。有状态、跨模块的业务能力
 │   ├── hal_*/           # 硬件抽象层(HAL)。单一外设访问，封装驱动细节
 │   ├── board/           # 引脚表，唯一真源。引脚对照 hw/yuj-core 原理图
 │   └── yuj-common/      # 链路协议公共库（外链到 ../yuj-common）
@@ -66,6 +66,7 @@ idf.py -p <PORT> erase-flash
 idf.py -p <PORT> erase-otadata  # 只擦除 OTA 数据
 ```
 
+> - 烧录后 `monitor` 可见 bring-up demo 逐项 `[PASS]/[FAIL]` 日志（NVS/RGB/LCD/音频/马达/电池/ADS7828/TCA/nRF24）。
 > - 串口名见 `ls /dev/cu.*`（原生 USB 为 `cu.usbmodem*`）。
 > - **改配置改 `sdkconfig.defaults`，不要只改 menuconfig**（`sdkconfig` 已 gitignore）。
 > - 更多 `idf.py` 命令，参见：https://docs.espressif.com/projects/esp-idf/zh_CN/v6.1.1/esp32s3/api-guides/tools/idf-py.html
