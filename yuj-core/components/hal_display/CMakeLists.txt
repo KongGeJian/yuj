@@ -1,5 +1,5 @@
 idf_component_register(
-    SRCS "src/display_hal.c"
+    SRCS "src/hal_display.c"
     INCLUDE_DIRS "include"
     REQUIRES board
     PRIV_REQUIRES esp_lcd esp_driver_spi)

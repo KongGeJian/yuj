@@ -1,0 +1,51 @@
+#include "hal_motor.h"
+
+#include "board.h"
+#include "driver/ledc.h"
+#include "esp_check.h"
+#include "esp_log.h"
+
+static const char *TAG = "hal_motor";
+
+#define MOTOR_LEDC_MODE    LEDC_LOW_SPEED_MODE
+#define MOTOR_LEDC_TIMER   LEDC_TIMER_0
+#define MOTOR_LEDC_CHANNEL LEDC_CHANNEL_0
+#define MOTOR_LEDC_RES     LEDC_TIMER_10_BIT
+#define MOTOR_LEDC_FREQ    20000
+#define MOTOR_DUTY_MAX     ((1U << 10) - 1)
+
+esp_err_t core_motor_init(void)
+{
+    ledc_timer_config_t timer_cfg = {
+        .speed_mode = MOTOR_LEDC_MODE,
+        .duty_resolution = MOTOR_LEDC_RES,
+        .timer_num = MOTOR_LEDC_TIMER,
+        .freq_hz = MOTOR_LEDC_FREQ,
+        .clk_cfg = LEDC_AUTO_CLK,
+    };
+    ESP_RETURN_ON_ERROR(ledc_timer_config(&timer_cfg), TAG, "ledc timer");
+
+    ledc_channel_config_t ch_cfg = {
+        .gpio_num = BOARD_MOTOR_PIN_PWM,
+        .speed_mode = MOTOR_LEDC_MODE,
+        .channel = MOTOR_LEDC_CHANNEL,
+        .intr_type = LEDC_INTR_DISABLE,
+        .timer_sel = MOTOR_LEDC_TIMER,
+        .duty = 0,
+        .hpoint = 0,
+    };
+    ESP_RETURN_ON_ERROR(ledc_channel_config(&ch_cfg), TAG, "ledc channel");
+
+    ESP_LOGI(TAG, "motor PWM ready on GPIO%d (%d Hz)", BOARD_MOTOR_PIN_PWM, MOTOR_LEDC_FREQ);
+    return ESP_OK;
+}
+
+esp_err_t motor_set_speed(uint8_t percent)
+{
+    if (percent > 100) {
+        percent = 100;
+    }
+    uint32_t duty = (MOTOR_DUTY_MAX * percent) / 100;
+    ESP_RETURN_ON_ERROR(ledc_set_duty(MOTOR_LEDC_MODE, MOTOR_LEDC_CHANNEL, duty), TAG, "set duty");
+    return ledc_update_duty(MOTOR_LEDC_MODE, MOTOR_LEDC_CHANNEL);
+}

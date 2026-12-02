@@ -1,5 +1,5 @@
 idf_component_register(
-    SRCS "src/link_sched.c" "src/protocol_assert.c"
+    SRCS "src/svc_link.c" "src/svc_link_protocol_assert.c"
     INCLUDE_DIRS "include"
     REQUIRES board hal_radio yuj-common)
 

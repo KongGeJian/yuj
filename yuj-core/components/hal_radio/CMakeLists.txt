@@ -1,5 +1,5 @@
 idf_component_register(
-    SRCS "src/radio_hal.c"
+    SRCS "src/hal_radio.c"
     INCLUDE_DIRS "include"
     REQUIRES board
     PRIV_REQUIRES esp_driver_spi esp_driver_gpio)

@@ -1,8 +1,8 @@
-#include "link_sched.h"
+#include "svc_link.h"
 
 #include "esp_log.h"
 
-static const char *TAG = "link_sched";
+static const char *TAG = "svc_link";
 
 esp_err_t core_link_init(void)
 {

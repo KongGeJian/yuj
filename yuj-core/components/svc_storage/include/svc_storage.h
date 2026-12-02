@@ -12,6 +12,9 @@ extern "C" {
  */
 esp_err_t core_storage_init(void);
 
+/** 写读校验一次（bring-up 用，验证 NVS 分区可读写）。 */
+esp_err_t storage_self_test(void);
+
 #ifdef __cplusplus
 }
 #endif

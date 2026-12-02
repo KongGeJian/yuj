@@ -1,5 +1,5 @@
 idf_component_register(
-    SRCS "src/storage.c"
+    SRCS "src/svc_storage.c"
     INCLUDE_DIRS "include"
     PRIV_REQUIRES nvs_flash)
 

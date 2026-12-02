@@ -1,5 +1,5 @@
 idf_component_register(
-    SRCS "src/input_hal.c"
+    SRCS "src/hal_input.c"
     INCLUDE_DIRS "include"
     REQUIRES board
     PRIV_REQUIRES esp_driver_i2c)
