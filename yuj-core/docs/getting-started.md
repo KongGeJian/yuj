@@ -18,6 +18,9 @@
 
 ### 1.2. 安装 ESP-IDF 及工具链
 
+> 注意：
+> - ESP-IDF 支持 Python 版本 3.10+
+
 ① 通过 Homebrew 安装所需的依赖包：
 ```sh
 brew install libgcrypt glib pixman sdl2 libslirp dfu-util cmake python
