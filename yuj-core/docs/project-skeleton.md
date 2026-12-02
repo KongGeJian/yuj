@@ -84,7 +84,7 @@ components/ > EXTRA_COMPONENT_DIRS > managed_components/ > IDF_PATH/components
 | `hal_radio` | `board` | `esp_driver_spi`, `esp_driver_gpio` |
 | `hal_display` | `board` | `esp_lcd`, `esp_driver_spi` |
 | `hal_input` | `board` | `esp_driver_i2c` |
-| `svc_link` | `board`, `hal_radio`, `yuj-common` | — |
+| `svc_link` | `hal_radio`, `yuj-common` | — |
 | `svc_storage` | `yuj-common` | `nvs_flash` |
 | `app_ui` | `svc_link`, `svc_storage` | `esp_lvgl_port` |
 

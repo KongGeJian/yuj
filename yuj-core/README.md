@@ -2,13 +2,13 @@
 
 ESP-IDF + CMake + LVGL。链路主站（TDMA 节拍发起方）、UI、模型管理、USB 双模式。
 
-## 环境清单
+## 1. 环境清单
 
 - ESP-IDF: v6.1.1
 - LVGL: 9.6.0
 - 主控芯片： ESP32-S3（N16R8：16MB Flash / 8MB OPI PSRAM）
 
-## 项目架构 & 结构
+## 2. 项目架构 & 结构
 
 > 详参：[工程骨架](docs/project-skeleton.md) §2（目录纪律、依赖表与依赖图）
 
@@ -32,7 +32,7 @@ yuj-core/
 
 ![组件依赖关系图](docs/component-deps.drawio.png)
 
-## 开发环境 & 运行
+## 3. 开发环境 & 运行
 
 > 环境安装（macOS / EIM）见 [快速开始](docs/getting-started.md)，本节只列日常命令。
 
@@ -85,13 +85,7 @@ clang-format --dry-run --Werror main/*.c components/*/src/*.c components/*/inclu
 
 > 未激活环境时，可用IDE自动的功能「格式化文档」
 
-## 系统详设
+## 4. 系统详设
 
+> 详参：[软件系统详设](docs/system-design.md)
 
-
-
-| 关联文档 | 内容 |
-|---|---|
-| `hw/yuj-core` | 查看原理图 |
-| [docs/system-design.md](docs/system-design.md) | 模块系统详设：充电模块（电量 ADC、慢充/快充 UI、状态机） |
-| [../docs/architecture.md](../docs/architecture.md) | 系统分层、UI 设计、菜单树、交互 |
