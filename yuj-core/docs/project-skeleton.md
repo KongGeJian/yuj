@@ -41,6 +41,10 @@ yuj-core/
 │   ├── hal_motor/              # 震动马达（LEDC PWM）
 │   ├── hal_power/              # 电池电压 ADC（GPIO1）
 │   ├── svc_link/               # TDMA 4ms / failsafe / 绑定
+│   ├── svc_input/              # 采样→去抖→校准→映射→通道快照
+│   ├── svc_model/              # 模板/实例模型、绑定表、当前模型快照
+│   ├── svc_power/              # 充电状态机 / 电量 / 低电事件
+│   ├── svc_feedback/           # 震动 + 提示音事件分发
 │   ├── svc_storage/            # NVS + schema 迁移
 │   ├── app_ui/                 # LVGL 双主界面
 │   └── yuj-common/             # shim → ../../../yuj-common（不复制源码）
@@ -81,7 +85,7 @@ components/ > EXTRA_COMPONENT_DIRS > managed_components/ > IDF_PATH/components
 
 ### 2.3 组件边界
 
-**一模块一 component（P0 共 12 个 + shim），依赖靠 `REQUIRES` 编译期强制**——铁律①③从"评审靠人"变成"违者编译失败"。
+**一模块一 component（P0 共 16 个 = 9 HAL/board + 6 svc + 1 app + shim），依赖靠 `REQUIRES` 编译期强制**——铁律①③从"评审靠人"变成"违者编译失败"。服务层划分见 [system-design.md](system-design.md) §2。
 
 | component | REQUIRES（传递） | PRIV_REQUIRES（不外泄） |
 |---|---|---|
@@ -94,9 +98,13 @@ components/ > EXTRA_COMPONENT_DIRS > managed_components/ > IDF_PATH/components
 | `hal_led` | `board` | `esp_driver_rmt` |
 | `hal_motor` | `board` | `esp_driver_ledc` |
 | `hal_power` | `board` | `esp_adc` |
-| `svc_link` | `hal_radio`, `yuj-common` | — |
+| `svc_input` | `svc_model`, `hal_input`, `hal_io` | — |
+| `svc_model` | `svc_storage`, `yuj-common` | — |
+| `svc_link` | `svc_input`, `svc_model`, `svc_power`, `hal_radio`, `yuj-common` | — |
+| `svc_power` | `hal_power`, `hal_io` | — |
+| `svc_feedback` | `hal_motor`, `hal_audio` | — |
 | `svc_storage` | `yuj-common` | `nvs_flash` |
-| `app_ui` | `svc_link`, `svc_storage` | `esp_lvgl_port` |
+| `app_ui` | `svc_input`, `svc_link`, `svc_model`, `svc_power`, `svc_feedback`, `svc_storage`, `hal_display`, `hal_io` | `esp_lvgl_port` |
 
 约定：每组件 `include/`（公共头，进 `INCLUDE_DIRS`）+ `src/`（私有，不进）→ **跨模块引私有头直接编译失败**。
 
@@ -105,18 +113,18 @@ components/ > EXTRA_COMPONENT_DIRS > managed_components/ > IDF_PATH/components
 ![组件依赖图](component-deps.drawio.png)
 
 - 只画 `REQUIRES`（实线，构建期强制）；`PRIV_REQUIRES`（`esp_lcd` / `nvs_flash` / `esp_lvgl_port` 等）见 §2.3 表，图中不画线以免交叉。
-- `main` 按 IDF 规则自动 requires 全部组件，图中只画到 `app_ui`。
-- 依赖单向：`app_* → svc_* → hal_* → board`；`yuj-common` 只被 `svc_*` 引用。
+- `main` 按 IDF 规则自动 requires 全部组件，图中只画到 `app_ui`；`app_ui` 对服务层的 6 条 `REQUIRES` 合并为一条标注（明细见 §2.3 表）。
+- 依赖单向：`app_* → svc_* → hal_* → board`；服务层内部亦单向 `svc_link → svc_input → svc_model → svc_storage`，**无环**；`yuj-common` 只被 `svc_*` 引用。
 - 图片内嵌 draw.io 源（`.drawio.png`），可用 draw.io 或 VS Code Draw.io 插件重新编辑。
 
-**待定接口**（定案后补进 §2.3 表与上图）：
+**已定接口**（原待定项，2026-12-04 定稿）：
 
-| 待定关系 | 方案 A | 方案 B |
+| 关系 | 定案 | 理由 |
 |---|---|---|
-| `app_ui` 刷屏 | 直连 `hal_display` | 新增 `svc_display` 包装 |
-| `app_ui` 输入事件（按键/摇杆） | 直连 `hal_io` + `hal_input` | 新增 `svc_input`（去抖/零点/映射） |
+| `app_ui` 刷屏 | **直连 `hal_display`**，不建 `svc_display` | 屏是 LVGL 的 sink，无域逻辑 |
+| `app_ui` 输入事件 | **统一走 `svc_input`**，UI 不直连 `hal_input` | 去抖/解码/映射只有一份 |
+| `app_ui` 背光 | **直连 `hal_io`（例外）** | 背光是纯 UI 开关（TCA2 P1_0），无域逻辑；`hal_display` 不依赖 `hal_io` |
 
-> **已定**：背光归 `hal_io`（TCA9555 #2 P1_0），由上层调用；`hal_display` 不依赖 `hal_io`。
 > bring-up demo 位于 `main/demo.c`，按顺序验证 NVS / RGB / LCD / 音频 / 马达 / 电池 ADC / ADS7828 / TCA / nRF24。
 
 ## 3. 构建与 yuj-common 接线
@@ -149,11 +157,11 @@ else()
 endif()
 ```
 
-**协议版本双端断言**（铁律②）：common 定义 `YUJ_PROTOCOL_VERSION`；core 在 `svc_link` 内：
+**协议版本双端断言**（铁律②）：common 定义 `YJ_PROTOCOL_VERSION`；core 在 `svc_link` 内：
 
 ```c
-#define CORE_EXPECTED_PROTOCOL_VERSION 1
-_Static_assert(YUJ_PROTOCOL_VERSION == CORE_EXPECTED_PROTOCOL_VERSION,
+#define YJC_EXPECTED_PROTOCOL_VERSION 1
+_Static_assert(YJ_PROTOCOL_VERSION == YJC_EXPECTED_PROTOCOL_VERSION,
                "yuj-common 协议版本已变更：双端同改后再 bump 本值");
 ```
 
