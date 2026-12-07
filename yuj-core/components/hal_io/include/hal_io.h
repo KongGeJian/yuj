@@ -14,7 +14,7 @@ extern "C" {
  * 提供按键/拨杆原始端口、充电状态位、背光开关；不做按键语义映射（归上层）。
  */
 
-esp_err_t core_io_init(void);
+esp_err_t yjc_io_init(void);
 
 /** 背光开关（TCA9555 #2 P1_0，高 = 开）。 */
 esp_err_t io_backlight_set(bool on);

@@ -6,7 +6,7 @@
 
 static const char *TAG = "svc_storage";
 
-esp_err_t core_storage_init(void)
+esp_err_t yjc_storage_init(void)
 {
     esp_err_t err = nvs_flash_init();
     if (err == ESP_ERR_NVS_NO_FREE_PAGES || err == ESP_ERR_NVS_NEW_VERSION_FOUND) {

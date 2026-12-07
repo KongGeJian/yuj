@@ -4,7 +4,7 @@
 
 static const char *TAG = "svc_link";
 
-esp_err_t core_link_init(void)
+esp_err_t yjc_link_init(void)
 {
     /* E 段实现：链路调度任务（4ms 节拍）+ 绑定/failsafe 状态机 */
     ESP_LOGW(TAG, "link init (stub)");

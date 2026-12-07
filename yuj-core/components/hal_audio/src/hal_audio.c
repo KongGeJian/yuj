@@ -16,7 +16,7 @@ static const char *TAG = "hal_audio";
 static i2s_chan_handle_t s_tx;
 static int16_t s_frames[AUDIO_FRAMES_PER_CHUNK * 2]; /* 立体声交织 */
 
-esp_err_t core_audio_init(void)
+esp_err_t yjc_audio_init(void)
 {
     i2s_chan_config_t chan_cfg = I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_0, I2S_ROLE_MASTER);
     ESP_RETURN_ON_ERROR(i2s_new_channel(&chan_cfg, &s_tx, NULL), TAG, "i2s new channel");

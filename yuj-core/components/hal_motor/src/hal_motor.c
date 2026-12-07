@@ -14,7 +14,7 @@ static const char *TAG = "hal_motor";
 #define MOTOR_LEDC_FREQ    20000
 #define MOTOR_DUTY_MAX     ((1U << 10) - 1)
 
-esp_err_t core_motor_init(void)
+esp_err_t yjc_motor_init(void)
 {
     ledc_timer_config_t timer_cfg = {
         .speed_mode = MOTOR_LEDC_MODE,

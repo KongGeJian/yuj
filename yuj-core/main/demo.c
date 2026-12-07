@@ -41,7 +41,7 @@ static esp_err_t demo_storage(void)
 
 static esp_err_t demo_io(bool *io_ready)
 {
-    esp_err_t err = core_io_init();
+    esp_err_t err = yjc_io_init();
     if (err != ESP_OK) {
         return err;
     }
@@ -60,7 +60,7 @@ static esp_err_t demo_io(bool *io_ready)
 
 static esp_err_t demo_rgb(void)
 {
-    ESP_RETURN_ON_ERROR(core_led_init(), TAG, "led init");
+    ESP_RETURN_ON_ERROR(yjc_led_init(), TAG, "led init");
     const struct {
         uint8_t r, g, b;
         const char *name;
@@ -80,7 +80,7 @@ static esp_err_t demo_rgb(void)
 
 static esp_err_t demo_lcd(bool io_ready)
 {
-    ESP_RETURN_ON_ERROR(core_display_init(), TAG, "display init");
+    ESP_RETURN_ON_ERROR(yjc_display_init(), TAG, "display init");
     if (io_ready) {
         ESP_RETURN_ON_ERROR(io_backlight_set(true), TAG, "backlight on");
     }
@@ -96,13 +96,13 @@ static esp_err_t demo_lcd(bool io_ready)
 
 static esp_err_t demo_audio(void)
 {
-    ESP_RETURN_ON_ERROR(core_audio_init(), TAG, "audio init");
+    ESP_RETURN_ON_ERROR(yjc_audio_init(), TAG, "audio init");
     return audio_melody();
 }
 
 static esp_err_t demo_motor(void)
 {
-    ESP_RETURN_ON_ERROR(core_motor_init(), TAG, "motor init");
+    ESP_RETURN_ON_ERROR(yjc_motor_init(), TAG, "motor init");
     ESP_LOGI(TAG, "motor 30%%");
     ESP_RETURN_ON_ERROR(motor_set_speed(30), TAG, "speed 30");
     vTaskDelay(pdMS_TO_TICKS(800));
@@ -115,7 +115,7 @@ static esp_err_t demo_motor(void)
 
 static esp_err_t demo_power(void)
 {
-    ESP_RETURN_ON_ERROR(core_power_init(), TAG, "power init");
+    ESP_RETURN_ON_ERROR(yjc_power_init(), TAG, "power init");
     int min_mv = 100000;
     int max_mv = 0;
     for (int i = 0; i < 5; i++) {
@@ -138,7 +138,7 @@ static esp_err_t demo_power(void)
 
 static esp_err_t demo_input(void)
 {
-    ESP_RETURN_ON_ERROR(core_input_init(), TAG, "input init");
+    ESP_RETURN_ON_ERROR(yjc_input_init(), TAG, "input init");
     uint16_t raw[INPUT_ADC_CHANNELS] = {0};
     ESP_RETURN_ON_ERROR(input_read_all(raw), TAG, "read all");
     ESP_LOGI(TAG, "ADS7828 CH0-7: %u %u %u %u %u %u %u %u", raw[0], raw[1], raw[2], raw[3], raw[4], raw[5], raw[6],
@@ -148,7 +148,7 @@ static esp_err_t demo_input(void)
 
 static esp_err_t demo_radio(void)
 {
-    ESP_RETURN_ON_ERROR(core_radio_init(), TAG, "radio init");
+    ESP_RETURN_ON_ERROR(yjc_radio_init(), TAG, "radio init");
     uint8_t status = 0;
     uint8_t config = 0;
     esp_err_t err = radio_selftest(&status, &config);
@@ -156,7 +156,7 @@ static esp_err_t demo_radio(void)
     return err;
 }
 
-void core_demo_run(void)
+void yjc_demo_run(void)
 {
     ESP_LOGI(TAG, "======== yuj-core bring-up demo ========");
 

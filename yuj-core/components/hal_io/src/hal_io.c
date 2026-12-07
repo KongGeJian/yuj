@@ -40,7 +40,7 @@ static esp_err_t add_device(uint8_t addr, i2c_master_dev_handle_t *out)
     return i2c_master_bus_add_device(s_bus, &cfg, out);
 }
 
-esp_err_t core_io_init(void)
+esp_err_t yjc_io_init(void)
 {
     i2c_master_bus_config_t bus_cfg = {
         .i2c_port = BOARD_I2C1_PORT,

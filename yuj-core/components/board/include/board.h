@@ -82,7 +82,7 @@ extern "C" {
  * 板级初始化：目前只做常量自检与启动日志（引脚由各 HAL 申请）。
  * 调用时机：app_main 最早阶段，早于任何 HAL。
  */
-esp_err_t core_board_init(void);
+esp_err_t yjc_board_init(void);
 
 #ifdef __cplusplus
 }

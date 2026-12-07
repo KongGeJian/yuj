@@ -13,7 +13,7 @@ extern "C" {
  * bring-up 阶段只做总线初始化与寄存器自检；链路调度在 svc_link（后续段实现）。
  */
 
-esp_err_t core_radio_init(void);
+esp_err_t yjc_radio_init(void);
 
 /**
  * 读 STATUS(0x07) 与 CONFIG(0x00) 寄存器，验证 SPI 通路。

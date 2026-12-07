@@ -18,7 +18,7 @@ static const char *TAG = "hal_radio";
 
 static spi_device_handle_t s_dev;
 
-esp_err_t core_radio_init(void)
+esp_err_t yjc_radio_init(void)
 {
     spi_bus_config_t bus_cfg = {
         .mosi_io_num = BOARD_NRF_PIN_MOSI,

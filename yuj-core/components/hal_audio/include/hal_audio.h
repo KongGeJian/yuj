@@ -13,7 +13,7 @@ extern "C" {
  * 只提供原始播放能力（音调/裸 PCM）；提示音与音量策略归上层。
  */
 
-esp_err_t core_audio_init(void);
+esp_err_t yjc_audio_init(void);
 
 /** 播放单频正弦音（阻塞到播放完成）。 */
 esp_err_t audio_tone(uint32_t freq_hz, uint32_t duration_ms);

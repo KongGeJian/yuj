@@ -15,7 +15,7 @@ extern "C" {
 
 #define INPUT_ADC_CHANNELS 8
 
-esp_err_t core_input_init(void);
+esp_err_t yjc_input_init(void);
 
 /** 读单通道原始码值（12bit，CH0–7）。 */
 esp_err_t input_read_raw(uint8_t channel, uint16_t *raw);

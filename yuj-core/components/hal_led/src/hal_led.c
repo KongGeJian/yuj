@@ -13,7 +13,7 @@ static const char *TAG = "hal_led";
 static rmt_channel_handle_t s_chan;
 static rmt_encoder_handle_t s_encoder;
 
-esp_err_t core_led_init(void)
+esp_err_t yjc_led_init(void)
 {
     rmt_tx_channel_config_t tx_cfg = {
         .gpio_num = BOARD_RGB_PIN_DIN,

@@ -10,7 +10,7 @@ static const char *TAG = "hal_input";
 static i2c_master_bus_handle_t s_bus;
 static i2c_master_dev_handle_t s_adc;
 
-esp_err_t core_input_init(void)
+esp_err_t yjc_input_init(void)
 {
     i2c_master_bus_config_t bus_cfg = {
         .i2c_port = BOARD_I2C0_PORT,

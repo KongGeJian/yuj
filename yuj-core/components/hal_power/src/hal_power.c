@@ -18,7 +18,7 @@ static adc_oneshot_unit_handle_t s_unit;
 static adc_cali_handle_t s_cali;
 static bool s_cali_ok;
 
-esp_err_t core_power_init(void)
+esp_err_t yjc_power_init(void)
 {
     adc_oneshot_unit_init_cfg_t unit_cfg = {
         .unit_id = BAT_ADC_UNIT,

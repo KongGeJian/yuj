@@ -17,7 +17,7 @@ static esp_lcd_panel_io_handle_t s_io;
 static esp_lcd_panel_handle_t s_panel;
 static uint16_t s_line[BOARD_LCD_H_RES];
 
-esp_err_t core_display_init(void)
+esp_err_t yjc_display_init(void)
 {
     spi_bus_config_t bus_cfg = {
         .mosi_io_num = BOARD_LCD_PIN_MOSI,

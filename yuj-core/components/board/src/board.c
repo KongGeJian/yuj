@@ -4,7 +4,7 @@
 
 static const char *TAG = "board";
 
-esp_err_t core_board_init(void)
+esp_err_t yjc_board_init(void)
 {
     ESP_LOGI(TAG, "yuj-core board: ESP32-S3-WROOM-1 N16R8");
     ESP_LOGI(TAG, "LCD SPI%d sck=%d mosi=%d cs=%d dc=%d te=%d %dx%d", BOARD_LCD_SPI_HOST, BOARD_LCD_PIN_SCK,

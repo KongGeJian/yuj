@@ -13,7 +13,7 @@ extern "C" {
  * 单点校准与电量估算策略归上层（见 pcb.md §2.3.2 / todo §1.4）。
  */
 
-esp_err_t core_power_init(void);
+esp_err_t yjc_power_init(void);
 
 /** 原始 ADC 读数（12bit）。 */
 esp_err_t power_read_battery_raw(int *raw);

@@ -13,7 +13,7 @@ extern "C" {
  * 只提供设色接口；闪烁/呼吸等效果归上层。
  */
 
-esp_err_t core_led_init(void);
+esp_err_t yjc_led_init(void);
 
 /** 设置 RGB（0–255），发一帧后立即生效。 */
 esp_err_t led_set_rgb(uint8_t r, uint8_t g, uint8_t b);
