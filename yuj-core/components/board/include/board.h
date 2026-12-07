@@ -38,9 +38,10 @@ extern "C" {
 #define BOARD_NRF_PIN_IRQ  2
 
 /* ---- I2C0：ADS7828（0x48）+ MPU6050（0x68），采样总线 ---- */
+/* 2026-12-07 修正：原 SDA/SCL 写反；以原理图 P1（U1 pin10=IO17=SCL、pin11=IO18=SDA）为准 */
 #define BOARD_I2C0_PORT    0 /* I2C_NUM_0 */
-#define BOARD_I2C0_PIN_SDA 17
-#define BOARD_I2C0_PIN_SCL 18
+#define BOARD_I2C0_PIN_SDA 18
+#define BOARD_I2C0_PIN_SCL 17
 #define BOARD_ADS7828_ADDR 0x48
 #define BOARD_MPU6050_ADDR 0x68
 
