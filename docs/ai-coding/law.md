@@ -16,12 +16,11 @@
 
 | 对象 | 约定 | 示例 |
 |---|---|---|
-| yuj-common 公共符号 | `yuj_` 前缀 + snake_case | `yuj_encode_ctrl_frame()` |
-| yuj-core / yuj-rx 符号 | `core_` / `rx_` 前缀 | `core_radio_send()` |
-| 类型 | `_t` 后缀 | `yuj_frame_type_t` |
+| yuj-common / yuj-core / yuj-rx 符号 | `yj_` / `yjc_` / `yjr_` 前缀 + snake_case；**仓库/文件名保留 `yuj-`** | `yjc_radio_send()` |
+| 类型 | `_t` 后缀 | `yj_frame_type_t` |
 | 组件名 | `<层>_<域>`：`board` / `hal_<域>` / `svc_<域>` / `app_<域>` | `hal_io` / `svc_link` |
 | 文件 | **基名 = 组件名**；多文件组件用 `<组件>_<职责>.c` | `hal_radio.h/.c` / `svc_link_protocol_assert.c` |
-| 宏/常量 | 全大写 | `YUJ_PROTOCOL_VERSION` |
+| 宏/常量 | 全大写 | `YJ_PROTOCOL_VERSION` |
 | board 常量 | `BOARD_<DEV>_<PROP>`；引脚 `BOARD_<DEV>_PIN_<SIGNAL>`（`PIN_*` 均为 GPIO 编号） | `BOARD_LCD_PIN_SCK` / `BOARD_TCA2_P1_BACKLIGHT` |
 
 ### 1.3 错误处理
@@ -84,7 +83,7 @@
 - [ ] 动 `yuj-common/` → core + rx 双端构建通过（CI 强制）
 - [ ] 动帧格式 → 双端同改 + `PROTOCOL_VERSION` bump
 - [ ] 动硬件设计 → `docs/parts.md` / `docs/pcb.md` / 模块文档同步
-- [ ] 新公共符号带 `yuj_` 前缀且头文件有注释契约
+- [ ] 新公共符号带 `yj_` 前缀且头文件有注释契约
 - [ ] 无铁律违规（依赖方向 / HAL 穿透）
 
 ## 4. 版本规范
@@ -150,3 +149,19 @@
 | 结果归位 | 删除条目前先想清楚结论落到哪份文档；无处可去的结论说明文档体系有缺口 |
 | 不重复记账 | 与 parts.md 状态列、PRD 等重叠的信息以最贴近现场的文档为准，todo 只挂「未完成」 |
 | 定期清淤 | 阶段收尾时全量过一遍，消灭已过期条目 |
+
+## 6. 术语与关键词（全项目）
+
+> 同一概念全项目只用一种说法（代码/文档/提交信息一致）。
+
+| 术语 | 统一用法 | 禁止 / 易混 |
+|---|---|---|
+| 遥控端 / 接收端 | `yuj-core` / `yuj-rx` 两个模块 | 用「发射机」「手柄」指代遥控端 |
+| 主站 / 从站 | 链路角色：TDMA 发起 / 应答；与 TX / RX 同义 | 与「遥控端/接收端」混写 |
+| 上行 / 下行 | **上行** = 遥控端→接收机（控制帧）；**下行** = 接收机→遥控端（遥测帧） | 反向使用 |
+| 通道 | 控制帧 1–12；接收机 PWM 输出同编号 | 用「路」指代且不编号 |
+| 节拍 | 4ms TDMA 周期（主站发起） | 与任务周期 / 采样周期混用 |
+| 链路 | 绑定（bind）/ 跳频（FHSS）/ 失控保护（failsafe）/ LQ（收帧率） | 用 RSSI 指代 LQ |
+| 状态 / 事件 / 快照 | 通用设计词汇：状态 = 持续量；事件 = 边沿一次性；快照 = 最新值拷贝 | 把持续状态做成事件；把高频数据做成事件 |
+| 符号前缀 | `yj_`（common）/ `yjc_`（core）/ `yjr_`（rx）；宏 `YJ_`；**仓库/文件名保留 `yuj-`** | `core_` |
+| core | 仅指 **CPU 核** 与 **coredump** | 作为模块/符号前缀 |
