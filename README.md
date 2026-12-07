@@ -62,6 +62,29 @@ ESP32-S3（N16R8）+ ESP-IDF + LVGL。**链路主站**（TDMA 节拍发起方）
 - 硬件详设：[docs/pcb.md](./docs/pcb.md) §2
 - 架构与 UI：[docs/architecture.md](./docs/architecture.md)
 
+#### 充电
+
+```text
+USB-C ── CH224K（PD 协商）──┬─ 9V/12V ─▶ TP5100 降压 2A 快充（屏显 2 个闪电）
+  CFG1=6.8k → 9V            │            IP2326 输入过压（OVP 8V）停充，状态灯闪烁属正常
+  CFG1=24k  → 12V           │
+  CFG1→VDD  → 5V（旁路）    └─ 5V ─────▶ TP5100 输入低于电池自动停机
+                                        IP2326 升压 8.4V/1.2A 慢充（屏显 1 个闪电）
+```
+
+| 场景 | 充电路径 | 屏显 |
+| --- | --- | --- |
+| PD 9V / 12V | TP5100 快充 | 2 个闪电 |
+| 普通 5V / 电脑 USB | IP2326 慢充（兼 2S 均衡） | 1 个闪电 |
+| 充满 / 未插线 | 两路均停 | 无闪电 |
+
+- **两路天然互锁，无切换电路**：TP5100 在 5V 下输入低于电池自动停；IP2326 在 9V 下过压自动停。
+- **PD 协商必须用 C-to-C 线**：A-to-C 线没有 CC 通信，充电头只能给 5V（实测 5V/2.3A，走 IP2326 慢充）。
+- 充电支路在电源开关前——**关机也能充电**；电池分压采样在开关后——关机零漏电。
+- 慢充时 IP2326 自动执行 2S 均衡，建议**每月用 5V 慢充一次**。
+
+> 细节见 [docs/pcb.md](./docs/pcb.md) §2.3。
+
 ### 接收机 - `yuj-rx/`
 
 STM32F103C8T6 裸机固件（CMake + arm-none-eabi-gcc）。**链路从站**（TDMA 应答方）。
@@ -74,7 +97,7 @@ STM32F103C8T6 裸机固件（CMake + arm-none-eabi-gcc）。**链路从站**（T
 ## 环境与编译
 
 | 模块 | 工具链 |
-|---|---|
+| --- | --- |
 | yuj-core | ESP-IDF v5.x（含 LVGL 依赖管理） |
 | yuj-rx | arm-none-eabi-gcc + CMake + Ninja |
 | yuj-common | 任意 Host 编译器（纯源码库，桌面跑单测） |
