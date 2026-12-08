@@ -57,7 +57,7 @@ esp_err_t yjc_radio_init(void)
     };
     ESP_RETURN_ON_ERROR(gpio_config(&irq_cfg), TAG, "irq gpio");
 
-    ESP_LOGI(TAG, "nRF24 SPI%d ready (%d MHz, cs=%d ce=%d irq=%d)", BOARD_NRF_SPI_HOST, NRF_SPI_HZ / 1000000,
+    ESP_LOGI(TAG, "nRF24 SPI%d ready (%d MHz, cs=%d ce=%d irq=%d)", BOARD_NRF_SPI_HOST + 1, NRF_SPI_HZ / 1000000,
              BOARD_NRF_PIN_CS, BOARD_NRF_PIN_CE, BOARD_NRF_PIN_IRQ);
     return ESP_OK;
 }
@@ -67,15 +67,27 @@ esp_err_t radio_selftest(uint8_t *status, uint8_t *config)
     if (!s_dev) {
         return ESP_ERR_INVALID_STATE;
     }
-    uint8_t tx[2] = {NRF_CMD_R_REGISTER | NRF_REG_STATUS, NRF_CMD_R_REGISTER | NRF_REG_CONFIG};
+
+    /* 第一字节的 MISO 是 STATUS；读寄存器需“命令 + 1 个哑字节”，数据在第二字节 */
+    uint8_t cmd_status = NRF_CMD_R_REGISTER | NRF_REG_STATUS;
+    uint8_t st = 0;
+    spi_transaction_t t_status = {
+        .length = 8,
+        .tx_buffer = &cmd_status,
+        .rx_buffer = &st,
+    };
+    ESP_RETURN_ON_ERROR(spi_device_polling_transmit(s_dev, &t_status), TAG, "spi status");
+
+    uint8_t tx[2] = {NRF_CMD_R_REGISTER | NRF_REG_CONFIG, 0x00};
     uint8_t rx[2] = {0};
-    spi_transaction_t t = {
+    spi_transaction_t t_config = {
         .length = sizeof(tx) * 8,
         .tx_buffer = tx,
         .rx_buffer = rx,
     };
-    ESP_RETURN_ON_ERROR(spi_device_polling_transmit(s_dev, &t), TAG, "spi transfer");
-    *status = rx[0];
+    ESP_RETURN_ON_ERROR(spi_device_polling_transmit(s_dev, &t_config), TAG, "spi config");
+
+    *status = st;
     *config = rx[1];
     if ((*status == 0x00 || *status == 0xFF) && (*config == 0x00 || *config == 0xFF)) {
         return ESP_ERR_INVALID_RESPONSE;

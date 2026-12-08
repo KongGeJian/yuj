@@ -23,6 +23,15 @@ esp_err_t input_read_raw(uint8_t channel, uint16_t *raw);
 /** 读全部 8 通道。 */
 esp_err_t input_read_all(uint16_t raw[INPUT_ADC_CHANNELS]);
 
+/**
+ * 探测 MPU6050（I2C0 0x68）：读 WHO_AM_I（0x75），只验证 ACK。
+ * 注意：新批次芯片 WHO_AM_I 可能不是 0x68，调用方不得据此判失败。
+ */
+esp_err_t input_mpu6050_probe(uint8_t *who_am_i);
+
+/** 唤醒 MPU6050 并读三轴加速度原始值（默认 ±2g 量程）。 */
+esp_err_t input_mpu6050_read_accel(int16_t accel[3]);
+
 #ifdef __cplusplus
 }
 #endif

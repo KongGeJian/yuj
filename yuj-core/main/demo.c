@@ -2,6 +2,7 @@
 
 #include <stdio.h>
 
+#include "board.h"
 #include "hal_audio.h"
 #include "hal_display.h"
 #include "esp_check.h"
@@ -65,10 +66,10 @@ static esp_err_t demo_rgb(void)
         uint8_t r, g, b;
         const char *name;
     } seq[] = {
-        {40, 0, 0, "red"},
-        {0, 40, 0, "green"},
-        {0, 0, 40, "blue"},
-        {40, 40, 40, "white"},
+        {200, 0, 0, "red"},
+        {0, 200, 0, "green"},
+        {0, 0, 200, "blue"},
+        {200, 200, 200, "white"},
     };
     for (size_t i = 0; i < sizeof(seq) / sizeof(seq[0]); i++) {
         ESP_LOGI(TAG, "RGB %s", seq[i].name);
@@ -146,6 +147,18 @@ static esp_err_t demo_input(void)
     return ESP_OK;
 }
 
+static esp_err_t demo_mpu(void)
+{
+    uint8_t who = 0;
+    ESP_RETURN_ON_ERROR(input_mpu6050_probe(&who), TAG, "mpu6050 probe");
+    ESP_LOGI(TAG, "MPU6050 WHO_AM_I=0x%02X", who);
+
+    int16_t accel[3] = {0};
+    ESP_RETURN_ON_ERROR(input_mpu6050_read_accel(accel), TAG, "mpu6050 accel");
+    ESP_LOGI(TAG, "MPU6050 accel X=%d Y=%d Z=%d", accel[0], accel[1], accel[2]);
+    return ESP_OK;
+}
+
 static esp_err_t demo_radio(void)
 {
     ESP_RETURN_ON_ERROR(yjc_radio_init(), TAG, "radio init");
@@ -153,6 +166,9 @@ static esp_err_t demo_radio(void)
     uint8_t config = 0;
     esp_err_t err = radio_selftest(&status, &config);
     ESP_LOGI(TAG, "nRF24 STATUS=0x%02X CONFIG=0x%02X", status, config);
+    if (err == ESP_OK) {
+        ESP_LOGI(TAG, "nRF24: 无接收机，仅验 SPI 连通；射频收发留待 svc_link");
+    }
     return err;
 }
 
@@ -171,11 +187,14 @@ void yjc_demo_run(void)
     report("hal_motor (LEDC)", demo_motor());
     report("hal_power (battery ADC)", demo_power());
     report("hal_input (ADS7828)", demo_input());
+    report("MPU6050 (I2C0)", demo_mpu());
     report("hal_radio (nRF24)", demo_radio());
 
     ESP_LOGI(TAG, "======== demo done: %d pass, %d fail ========", s_pass, s_fail);
+    ESP_LOGI(TAG, "inputs: CH0/1=左摇杆 LX/LY，CH2/3=右摇杆 RX/RY，CH4/5=旋钮 LD/RD，CH6/7=预留");
 
     int iter = 0;
+    static const uint16_t lcd_seq[] = {RGB565(64, 0, 0), RGB565(0, 64, 0), RGB565(0, 0, 64), RGB565(64, 64, 64)};
     while (true) {
         int raw = 0;
         int mv = 0;
@@ -191,9 +210,29 @@ void yjc_demo_run(void)
         ESP_LOGI(TAG, "loop: bat=%dmV(raw %d) TCA1=0x%04X TCA2=0x%04X keys=0x%02X chg=0x%02X", mv, raw, tca1, tca2,
                  keys, chg);
 
-        /* 心跳：绿灯慢闪 */
+        uint16_t adc[INPUT_ADC_CHANNELS] = {0};
+        if (input_read_all(adc) == ESP_OK) {
+            ESP_LOGI(TAG, "input: LX=%u LY=%u RX=%u RY=%u LD=%u RD=%u CH6=%u CH7=%u", adc[0], adc[1], adc[2],
+                     adc[3], adc[4], adc[5], adc[6], adc[7]);
+        }
+
+        /* 快充需 9V 离线测试；此处只打印状态位（低有效） */
+        ESP_LOGI(TAG, "charge: CHRG=%s IP_LED=%s PG=%s",
+                 (chg & (1U << BOARD_TCA2_P1_TP5100_CHRG)) ? "高" : "低(快充)",
+                 (chg & (1U << BOARD_TCA2_P1_IP2326_LED)) ? "高" : "低(慢充)",
+                 (chg & (1U << BOARD_TCA2_P1_CH224_PG)) ? "高" : "低(PD成功)");
+
+        /* LCD 简单刷屏：每 3s 换色，每 12s 竖条 */
+        if (iter % 3 == 0) {
+            display_fill(lcd_seq[(iter / 3) % (sizeof(lcd_seq) / sizeof(lcd_seq[0]))]);
+        }
+        if (iter % 12 == 6) {
+            display_color_bars();
+        }
+
+        /* 心跳：绿灯慢闪（亮度刻意拉高，便于首件目视确认） */
         if (iter % 5 == 0) {
-            led_set_rgb(0, 16, 0);
+            led_set_rgb(0, 64, 0);
         } else {
             led_off();
         }

@@ -4,11 +4,13 @@
 #include "driver/i2c_master.h"
 #include "esp_check.h"
 #include "esp_log.h"
+#include "esp_rom_sys.h"
 
 static const char *TAG = "hal_input";
 
 static i2c_master_bus_handle_t s_bus;
 static i2c_master_dev_handle_t s_adc;
+static i2c_master_dev_handle_t s_mpu;
 
 esp_err_t yjc_input_init(void)
 {
@@ -53,5 +55,49 @@ esp_err_t input_read_all(uint16_t raw[INPUT_ADC_CHANNELS])
     for (uint8_t ch = 0; ch < INPUT_ADC_CHANNELS; ch++) {
         ESP_RETURN_ON_ERROR(input_read_raw(ch, &raw[ch]), TAG, "read ch%d", ch);
     }
+    return ESP_OK;
+}
+
+static esp_err_t mpu_add_device(void)
+{
+    if (s_mpu) {
+        return ESP_OK;
+    }
+    i2c_device_config_t cfg = {
+        .dev_addr_length = I2C_ADDR_BIT_LEN_7,
+        .device_address = BOARD_MPU6050_ADDR,
+        .scl_speed_hz = 400000,
+    };
+    return i2c_master_bus_add_device(s_bus, &cfg, &s_mpu);
+}
+
+esp_err_t input_mpu6050_probe(uint8_t *who_am_i)
+{
+    if (!s_bus || !who_am_i) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    ESP_RETURN_ON_ERROR(mpu_add_device(), TAG, "mpu6050 add");
+    uint8_t reg = 0x75; /* WHO_AM_I */
+    return i2c_master_transmit_receive(s_mpu, &reg, 1, who_am_i, 1, 100);
+}
+
+esp_err_t input_mpu6050_read_accel(int16_t accel[3])
+{
+    if (!s_bus || !accel) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    ESP_RETURN_ON_ERROR(mpu_add_device(), TAG, "mpu6050 add");
+
+    uint8_t wake[2] = {0x6B, 0x00}; /* PWR_MGMT_1 = 0：退出睡眠 */
+    ESP_RETURN_ON_ERROR(i2c_master_transmit(s_mpu, wake, sizeof(wake), 100), TAG, "mpu wake");
+    esp_rom_delay_us(10000);
+
+    uint8_t reg = 0x3B; /* ACCEL_XOUT_H */
+    uint8_t buf[6] = {0};
+    ESP_RETURN_ON_ERROR(i2c_master_transmit_receive(s_mpu, &reg, 1, buf, sizeof(buf), 100), TAG, "mpu accel");
+
+    accel[0] = (int16_t)((buf[0] << 8) | buf[1]);
+    accel[1] = (int16_t)((buf[2] << 8) | buf[3]);
+    accel[2] = (int16_t)((buf[4] << 8) | buf[5]);
     return ESP_OK;
 }

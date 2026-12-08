@@ -117,7 +117,7 @@ components/ > EXTRA_COMPONENT_DIRS > managed_components/ > IDF_PATH/components
 - 依赖单向：`app_* → svc_* → hal_* → board`；服务层内部亦单向 `svc_link → svc_input → svc_model → svc_storage`，**无环**；`yuj-common` 只被 `svc_*` 引用。
 - 图片内嵌 draw.io 源（`.drawio.png`），可用 draw.io 或 VS Code Draw.io 插件重新编辑。
 
-**已定接口**（原待定项，2026-12-04 定稿）：
+**已定接口**：
 
 | 关系 | 定案 | 理由 |
 |---|---|---|
