@@ -13,7 +13,7 @@
 extern "C" {
 #endif
 
-#define YJ_CH_COUNT 12   /* 生效通道数；帧格式按 16ch 预留（protocol.md §2.1） */
+#define YJ_CH_COUNT 12   /* 生效通道数；当前帧仅承载 12ch（偏移 2–18），扩到 16ch 需新增帧类型/ bump 协议版本（protocol.md §2.1） */
 #define YJ_CH_RAW_MIN (-1000)
 #define YJ_CH_RAW_MAX 1000
 #define YJ_CMD_MAX_LEN 6
