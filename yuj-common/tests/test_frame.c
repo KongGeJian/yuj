@@ -139,6 +139,38 @@ static int test_hb_roundtrip(void)
     return 0;
 }
 
+static int test_hb_bounds(void)
+{
+    yj_hb_frame_t in = {.batt_cv = 840, .flags = 0, .lq_up = 50, .hop_echo = 1};
+
+    uint8_t tiny[4];
+    CHECK(yj_hb_encode(tiny, sizeof(tiny), &in) == 0);    /* 容量不足（4 < 5） */
+
+    uint8_t buf[32];
+    size_t n = yj_hb_encode(buf, sizeof(buf), &in);
+    CHECK(n == YJ_HB_LEN);
+
+    yj_hb_frame_t out;
+    CHECK(!yj_hb_decode(buf, n + 1, &out));               /* 超长 */
+
+    yj_hb_frame_t zero = {.batt_cv = 0, .flags = 0, .lq_up = 0, .hop_echo = 0};
+    CHECK(yj_hb_encode(buf, sizeof(buf), &zero) == YJ_HB_LEN);
+    memset(&out, 0xFF, sizeof(out));
+    CHECK(yj_hb_decode(buf, YJ_HB_LEN, &out));
+    CHECK(out.batt_cv == 0);
+    CHECK(out.lq_up == 0);
+
+    yj_hb_frame_t max = {.batt_cv = 65535, .flags = 0x0F, .lq_up = 100, .hop_echo = 0xFF};
+    CHECK(yj_hb_encode(buf, sizeof(buf), &max) == YJ_HB_LEN);
+    memset(&out, 0, sizeof(out));
+    CHECK(yj_hb_decode(buf, YJ_HB_LEN, &out));
+    CHECK(out.batt_cv == 65535);
+    CHECK(out.lq_up == 100);
+    CHECK(out.flags == 0x0F);
+    CHECK(out.hop_echo == 0xFF);
+    return 0;
+}
+
 int main(void)
 {
     int fails = 0;
@@ -147,6 +179,7 @@ int main(void)
     fails += test_ctrl_clamp();
     fails += test_ctrl_reject();
     fails += test_hb_roundtrip();
+    fails += test_hb_bounds();
     if (fails == 0) {
         printf("test_frame: PASS\n");
     }
