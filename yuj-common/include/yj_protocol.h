@@ -48,6 +48,18 @@ typedef struct {
 size_t yj_ctrl_encode(uint8_t *buf, size_t cap, const yj_ctrl_frame_t *f);
 bool yj_ctrl_decode(const uint8_t *buf, size_t len, yj_ctrl_frame_t *f);
 
+#define YJ_HB_LEN 5 /* 帧头 1B + 电压 2B + 上行 LQ 1B + hop echo 1B */
+
+typedef struct {
+    uint16_t batt_cv; /* 0.01V，840 = 8.40V */
+    uint8_t flags;    /* YJ_HB_* */
+    uint8_t lq_up;    /* 0..100，接收机统计的上行 LQ */
+    uint8_t hop_echo;
+} yj_hb_frame_t;
+
+size_t yj_hb_encode(uint8_t *buf, size_t cap, const yj_hb_frame_t *f);
+bool yj_hb_decode(const uint8_t *buf, size_t len, yj_hb_frame_t *f);
+
 #ifdef __cplusplus
 }
 #endif

@@ -113,6 +113,32 @@ static int test_ctrl_reject(void)
     return 0;
 }
 
+static int test_hb_roundtrip(void)
+{
+    yj_hb_frame_t in = {.batt_cv = 840, .flags = YJ_HB_FAILSAFE, .lq_up = 98, .hop_echo = 7};
+    uint8_t buf[32];
+    size_t n = yj_hb_encode(buf, sizeof(buf), &in);
+    CHECK(n == YJ_HB_LEN);
+    CHECK(buf[0] == (uint8_t)((YJ_TYPE_TELEM_HB << 4) | YJ_HB_FAILSAFE));
+    CHECK(buf[1] == (uint8_t)(840 & 0xFF));
+    CHECK(buf[2] == (uint8_t)(840 >> 8));
+
+    yj_hb_frame_t out;
+    memset(&out, 0, sizeof(out));
+    CHECK(yj_hb_decode(buf, n, &out));
+    CHECK(out.batt_cv == 840);
+    CHECK(out.flags == YJ_HB_FAILSAFE);
+    CHECK(out.lq_up == 98);
+    CHECK(out.hop_echo == 7);
+
+    CHECK(!yj_hb_decode(buf, n - 1, &out));
+    uint8_t bad[8];
+    memcpy(bad, buf, n);
+    bad[0] = (uint8_t)(YJ_TYPE_CTRL << 4);
+    CHECK(!yj_hb_decode(bad, n, &out));
+    return 0;
+}
+
 int main(void)
 {
     int fails = 0;
@@ -120,6 +146,7 @@ int main(void)
     fails += test_ctrl_cmd_roundtrip();
     fails += test_ctrl_clamp();
     fails += test_ctrl_reject();
+    fails += test_hb_roundtrip();
     if (fails == 0) {
         printf("test_frame: PASS\n");
     }

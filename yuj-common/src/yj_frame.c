@@ -77,3 +77,31 @@ bool yj_ctrl_decode(const uint8_t *buf, size_t len, yj_ctrl_frame_t *f)
     }
     return true;
 }
+
+size_t yj_hb_encode(uint8_t *buf, size_t cap, const yj_hb_frame_t *f)
+{
+    if (buf == NULL || f == NULL || cap < YJ_HB_LEN) {
+        return 0;
+    }
+    buf[0] = (uint8_t)((YJ_TYPE_TELEM_HB << 4) | (f->flags & 0x0F));
+    buf[1] = (uint8_t)(f->batt_cv & 0xFF);
+    buf[2] = (uint8_t)(f->batt_cv >> 8);
+    buf[3] = f->lq_up;
+    buf[4] = f->hop_echo;
+    return YJ_HB_LEN;
+}
+
+bool yj_hb_decode(const uint8_t *buf, size_t len, yj_hb_frame_t *f)
+{
+    if (buf == NULL || f == NULL || len != YJ_HB_LEN) {
+        return false;
+    }
+    if ((uint8_t)(buf[0] >> 4) != YJ_TYPE_TELEM_HB) {
+        return false;
+    }
+    f->flags = (uint8_t)(buf[0] & 0x0F);
+    f->batt_cv = (uint16_t)(buf[1] | (buf[2] << 8));
+    f->lq_up = buf[3];
+    f->hop_echo = buf[4];
+    return true;
+}
