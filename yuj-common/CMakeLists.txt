@@ -13,10 +13,12 @@ if(ESP_PLATFORM)
     idf_component_register(
         SRCS ${YUJ_COMMON_SRCS}
         INCLUDE_DIRS include)
+    target_compile_options(${COMPONENT_LIB} PRIVATE -Wall -Wextra -Werror)
 else()
     add_library(yuj-common STATIC ${YUJ_COMMON_SRCS})
     target_include_directories(yuj-common PUBLIC include)
     target_compile_features(yuj-common PUBLIC c_std_11)
+    target_compile_options(yuj-common PRIVATE -Wall -Wextra -Werror)
     add_library(yuj-common::yuj-common ALIAS yuj-common)
 
     if(CMAKE_CROSSCOMPILING)

@@ -113,6 +113,26 @@ static int test_ctrl_reject(void)
     return 0;
 }
 
+static int test_ctrl_encode_validation(void)
+{
+    yj_ctrl_frame_t in;
+    memset(&in, 0, sizeof(in)); /* type=0，未显式设置 */
+
+    uint8_t buf[32];
+    CHECK(yj_ctrl_encode(buf, sizeof(buf), &in) == 0); /* 非控制帧类型 */
+
+    in.type = YJ_TYPE_CTRL;
+    in.cmd_len = 7; /* 超过 YJ_CMD_MAX_LEN */
+    CHECK(yj_ctrl_encode(buf, sizeof(buf), &in) == 0);
+
+    in.cmd_len = 0;
+    CHECK(yj_ctrl_encode(buf, YJ_CTRL_MIN_LEN, &in) == YJ_CTRL_MIN_LEN); /* 容量恰好 */
+
+    in.cmd_len = YJ_CMD_MAX_LEN;
+    CHECK(yj_ctrl_encode(buf, YJ_CTRL_MAX_LEN, &in) == YJ_CTRL_MAX_LEN); /* 容量恰好 */
+    return 0;
+}
+
 static int test_hb_roundtrip(void)
 {
     yj_hb_frame_t in = {.batt_cv = 840, .flags = YJ_HB_FAILSAFE, .lq_up = 98, .hop_echo = 7};
@@ -178,6 +198,7 @@ int main(void)
     fails += test_ctrl_cmd_roundtrip();
     fails += test_ctrl_clamp();
     fails += test_ctrl_reject();
+    fails += test_ctrl_encode_validation();
     fails += test_hb_roundtrip();
     fails += test_hb_bounds();
     if (fails == 0) {

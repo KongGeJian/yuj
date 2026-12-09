@@ -24,7 +24,8 @@ static uint16_t get_bits(const uint8_t *buf, unsigned bitpos, unsigned nbits)
 
 size_t yj_ctrl_encode(uint8_t *buf, size_t cap, const yj_ctrl_frame_t *f)
 {
-    if (buf == NULL || f == NULL || f->cmd_len > YJ_CMD_MAX_LEN) {
+    if (buf == NULL || f == NULL || f->type != YJ_TYPE_CTRL ||
+        f->cmd_len > YJ_CMD_MAX_LEN) {
         return 0;
     }
     size_t len = YJ_CTRL_MIN_LEN + f->cmd_len;

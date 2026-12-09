@@ -2,6 +2,9 @@
 
 void yj_lq_reset(yj_lq_t *q)
 {
+    if (q == NULL) {
+        return;
+    }
     q->frames = 0;
     q->rx = 0;
     q->last_pct = 0;
@@ -9,6 +12,9 @@ void yj_lq_reset(yj_lq_t *q)
 
 void yj_lq_add(yj_lq_t *q, bool ok)
 {
+    if (q == NULL) {
+        return;
+    }
     q->frames++;
     if (ok) {
         q->rx++;
@@ -22,5 +28,8 @@ void yj_lq_add(yj_lq_t *q, bool ok)
 
 uint8_t yj_lq_pct(const yj_lq_t *q)
 {
+    if (q == NULL) {
+        return 0;
+    }
     return q->last_pct;
 }
