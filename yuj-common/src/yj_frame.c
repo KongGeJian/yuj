@@ -24,16 +24,16 @@ static uint16_t get_bits(const uint8_t *buf, unsigned bitpos, unsigned nbits)
 
 size_t yj_ctrl_encode(uint8_t *buf, size_t cap, const yj_ctrl_frame_t *f)
 {
-    if (buf == NULL || f == NULL || f->cmd_len != 0) {
+    if (buf == NULL || f == NULL || f->cmd_len > YJ_CMD_MAX_LEN) {
         return 0;
     }
-    size_t len = YJ_CTRL_MIN_LEN;
+    size_t len = YJ_CTRL_MIN_LEN + f->cmd_len;
     if (cap < len) {
         return 0;
     }
     buf[0] = (uint8_t)((f->type << 4) | (f->flags & 0x0F));
     buf[1] = f->hop;
-    for (size_t i = YJ_CTRL_HDR_LEN; i < len; i++) {
+    for (size_t i = YJ_CTRL_HDR_LEN; i < YJ_CTRL_MIN_LEN; i++) {
         buf[i] = 0;
     }
     for (unsigned c = 0; c < YJ_CH_COUNT; c++) {
@@ -46,12 +46,15 @@ size_t yj_ctrl_encode(uint8_t *buf, size_t cap, const yj_ctrl_frame_t *f)
         }
         put_bits(buf + YJ_CTRL_HDR_LEN, c * 11u, (uint16_t)(v - YJ_CH_RAW_MIN), 11);
     }
+    for (uint8_t i = 0; i < f->cmd_len; i++) {
+        buf[YJ_CTRL_MIN_LEN + i] = f->cmd[i];
+    }
     return len;
 }
 
 bool yj_ctrl_decode(const uint8_t *buf, size_t len, yj_ctrl_frame_t *f)
 {
-    if (buf == NULL || f == NULL || len != YJ_CTRL_MIN_LEN) {
+    if (buf == NULL || f == NULL || len < YJ_CTRL_MIN_LEN || len > YJ_CTRL_MAX_LEN) {
         return false;
     }
     uint8_t type = (uint8_t)(buf[0] >> 4);
@@ -68,6 +71,9 @@ bool yj_ctrl_decode(const uint8_t *buf, size_t len, yj_ctrl_frame_t *f)
         }
         f->ch[c] = (int16_t)((int32_t)raw + YJ_CH_RAW_MIN);
     }
-    f->cmd_len = 0;
+    f->cmd_len = (uint8_t)(len - YJ_CTRL_MIN_LEN);
+    for (uint8_t i = 0; i < f->cmd_len; i++) {
+        f->cmd[i] = buf[YJ_CTRL_MIN_LEN + i];
+    }
     return true;
 }

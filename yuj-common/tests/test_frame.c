@@ -41,10 +41,85 @@ static int test_ctrl_roundtrip(void)
     return 0;
 }
 
+static int test_ctrl_cmd_roundtrip(void)
+{
+    yj_ctrl_frame_t in;
+    memset(&in, 0, sizeof(in));
+    in.type = YJ_TYPE_CTRL;
+    in.flags = YJ_CTRL_BATT_CRIT;
+    in.hop = 200;
+    in.cmd_len = 6;
+    for (uint8_t i = 0; i < 6; i++) {
+        in.cmd[i] = (uint8_t)(0xA0 + i);
+    }
+
+    uint8_t buf[32];
+    size_t n = yj_ctrl_encode(buf, sizeof(buf), &in);
+    CHECK(n == YJ_CTRL_MAX_LEN);
+
+    yj_ctrl_frame_t out;
+    memset(&out, 0, sizeof(out));
+    CHECK(yj_ctrl_decode(buf, n, &out));
+    CHECK(out.cmd_len == 6);
+    CHECK(memcmp(out.cmd, in.cmd, 6) == 0);
+    return 0;
+}
+
+static int test_ctrl_clamp(void)
+{
+    yj_ctrl_frame_t in;
+    memset(&in, 0, sizeof(in));
+    in.type = YJ_TYPE_CTRL;
+    in.ch[0] = -3000;
+    in.ch[1] = 3000;
+
+    uint8_t buf[32];
+    size_t n = yj_ctrl_encode(buf, sizeof(buf), &in);
+    CHECK(n == YJ_CTRL_MIN_LEN);
+
+    yj_ctrl_frame_t out;
+    CHECK(yj_ctrl_decode(buf, n, &out));
+    CHECK(out.ch[0] == YJ_CH_RAW_MIN);
+    CHECK(out.ch[1] == YJ_CH_RAW_MAX);
+    return 0;
+}
+
+static int test_ctrl_reject(void)
+{
+    yj_ctrl_frame_t in;
+    memset(&in, 0, sizeof(in));
+    in.type = YJ_TYPE_CTRL;
+
+    uint8_t buf[32];
+    size_t n = yj_ctrl_encode(buf, sizeof(buf), &in);
+    CHECK(n == YJ_CTRL_MIN_LEN);
+
+    yj_ctrl_frame_t out;
+    CHECK(!yj_ctrl_decode(buf, n - 1, &out));               /* 短帧 */
+    CHECK(!yj_ctrl_decode(buf, YJ_CTRL_MAX_LEN + 1, &out)); /* 超长 */
+
+    uint8_t bad[32];
+    memcpy(bad, buf, n);
+    bad[0] = (uint8_t)(YJ_TYPE_TELEM_HB << 4);              /* 类型不符 */
+    CHECK(!yj_ctrl_decode(bad, n, &out));
+
+    memcpy(bad, buf, n);
+    bad[2] = 0xFF;                                          /* CH0 raw=2047 越界 */
+    bad[3] |= 0x07;
+    CHECK(!yj_ctrl_decode(bad, n, &out));
+
+    uint8_t tiny[8];
+    CHECK(yj_ctrl_encode(tiny, sizeof(tiny), &in) == 0);    /* 容量不足 */
+    return 0;
+}
+
 int main(void)
 {
     int fails = 0;
     fails += test_ctrl_roundtrip();
+    fails += test_ctrl_cmd_roundtrip();
+    fails += test_ctrl_clamp();
+    fails += test_ctrl_reject();
     if (fails == 0) {
         printf("test_frame: PASS\n");
     }
