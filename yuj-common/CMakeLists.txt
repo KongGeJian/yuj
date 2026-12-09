@@ -5,6 +5,7 @@ cmake_minimum_required(VERSION 3.16)
 
 set(YUJ_COMMON_SRCS
     src/yj_frame.c
+    src/yj_fhss.c
 )
 
 if(ESP_PLATFORM)
