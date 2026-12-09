@@ -1,0 +1,53 @@
+#pragma once
+
+/**
+ * 链路帧编解码（契约与位级定义见 docs/protocol.md §2，本文件是唯一实现入口）。
+ * 纯 C11，零平台依赖。
+ */
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+#define YJ_CH_COUNT 12   /* 生效通道数；帧格式按 16ch 预留（protocol.md §2.1） */
+#define YJ_CH_RAW_MIN (-1000)
+#define YJ_CH_RAW_MAX 1000
+#define YJ_CMD_MAX_LEN 6
+
+/* 首字节：高 4bit 帧类型 */
+#define YJ_TYPE_CTRL 0x1
+#define YJ_TYPE_TELEM_HB 0x2
+
+/* 控制帧标志：首字节低 4bit */
+#define YJ_CTRL_BATT_LOW 0x1
+#define YJ_CTRL_BATT_CRIT 0x2
+#define YJ_CTRL_INPUT_STALE 0x4
+
+/* 心跳帧标志 */
+#define YJ_HB_FAILSAFE 0x1
+#define YJ_HB_BIND_MODE 0x2
+
+#define YJ_CTRL_HDR_LEN 2
+#define YJ_CTRL_CH_LEN 17 /* 12×11bit = 132bit → 17B */
+#define YJ_CTRL_MIN_LEN (YJ_CTRL_HDR_LEN + YJ_CTRL_CH_LEN) /* 19 */
+#define YJ_CTRL_MAX_LEN (YJ_CTRL_MIN_LEN + YJ_CMD_MAX_LEN)  /* 25 */
+
+typedef struct {
+    uint8_t type;   /* YJ_TYPE_CTRL */
+    uint8_t flags;  /* YJ_CTRL_* */
+    uint8_t hop;    /* 8bit 跳频计数 */
+    int16_t ch[YJ_CH_COUNT]; /* -1000..+1000 */
+    uint8_t cmd_len;         /* 0..6 */
+    uint8_t cmd[YJ_CMD_MAX_LEN];
+} yj_ctrl_frame_t;
+
+size_t yj_ctrl_encode(uint8_t *buf, size_t cap, const yj_ctrl_frame_t *f);
+bool yj_ctrl_decode(const uint8_t *buf, size_t len, yj_ctrl_frame_t *f);
+
+#ifdef __cplusplus
+}
+#endif

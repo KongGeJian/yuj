@@ -4,19 +4,27 @@
 cmake_minimum_required(VERSION 3.16)
 
 set(YUJ_COMMON_SRCS
-    # 协议实现随第 4 步逐步加入；首版仅有版本头（header-only）
+    src/yj_frame.c
 )
 
 if(ESP_PLATFORM)
     idf_component_register(
         SRCS ${YUJ_COMMON_SRCS}
         INCLUDE_DIRS include)
-elseif(YUJ_COMMON_SRCS)
+else()
     add_library(yuj-common STATIC ${YUJ_COMMON_SRCS})
     target_include_directories(yuj-common PUBLIC include)
     target_compile_features(yuj-common PUBLIC c_std_11)
-else()
-    add_library(yuj-common INTERFACE)
-    target_include_directories(yuj-common INTERFACE include)
-    target_compile_features(yuj-common INTERFACE c_std_11)
+    add_library(yuj-common::yuj-common ALIAS yuj-common)
+
+    if(CMAKE_CROSSCOMPILING)
+        set(_yuj_tests_default OFF)
+    else()
+        set(_yuj_tests_default ON)
+    endif()
+    option(YUJ_COMMON_BUILD_TESTS "Build host unit tests" ${_yuj_tests_default})
+    if(YUJ_COMMON_BUILD_TESTS)
+        enable_testing()
+        add_subdirectory(tests)
+    endif()
 endif()

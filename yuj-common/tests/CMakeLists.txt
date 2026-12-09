@@ -1,0 +1,3 @@
+add_executable(test_frame test_frame.c)
+target_link_libraries(test_frame PRIVATE yuj-common)
+add_test(NAME frame COMMAND test_frame)
