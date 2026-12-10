@@ -26,8 +26,9 @@ void yjr_link_apply_cfg(void);
 bool yjr_bind_enter(void);
 
 /** 绑定模式专用（主循环调用，非绑定模式直接 false）：收到 BIND REQUEST 时保存地址/种子、
- *  回 ACCEPT 并应用配置退出绑定，返回 true。其余帧忽略；30s 无 REQUEST 自动退出
- *  （回正常链路，沿用 flashcfg 现有绑定）并返回 false。 */
+ *  回 ACCEPT；ACCEPT 发送失败则留在绑定模式等 core 重发。成功后保持约 500ms 宽限窗
+ *  应答重复 REQUEST（重发 ACCEPT、顺延窗口），窗口结束应用配置退出绑定。
+ *  30s 无 REQUEST 自动退出（回正常链路，沿用 flashcfg 现有绑定）。 */
 bool yjr_bind_poll(void);
 
 /** 当前是否处于绑定模式。 */

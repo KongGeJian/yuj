@@ -94,7 +94,8 @@ int main(void)
     yjr_clk_init_72mhz();
     led_init();
     yjr_uart_init();
-    /* PB11 绑定键：上拉输入、按下接地（须在 5s 采样前配置） */
+    /* PB11 绑定键：上拉输入、按下接地（须在 5s 采样前配置；先开 GPIOB 时钟） */
+    RCC_APB2ENR |= RCC_APB2ENR_IOPBEN;
     rx_gpio_cfg(GPIOB, 11u, 0x2u, 0x0u);
     GPIOB->ODR |= (1u << 11);
     yjr_pwm_init(); /* 末尾 CCER=0：上电未收到有效控制帧前不输出 */
