@@ -15,6 +15,7 @@
 #include "app_ui.h"
 #include "hal_radio.h"
 #include "svc_link.h"
+#include "demo.h"
 
 static const char *TAG = "yjc";
 
@@ -36,6 +37,14 @@ void app_main(void)
     esp_chip_info_t chip = {0};
     esp_chip_info(&chip);
     ESP_LOGI(TAG, "chip: %d core(s), rev %d", chip.cores, chip.revision);
+
+#if CONFIG_YJC_BRINGUP_DEMO
+    /* 硬件自检模式：跳过服务/UI/链路，逐项 PASS/FAIL 后进入循环监控 */
+    ESP_LOGW(TAG, "BRING-UP DEMO mode");
+    ESP_ERROR_CHECK(yjc_storage_init());
+    ESP_ERROR_CHECK(yjc_board_init());
+    yjc_demo_run();
+#endif
 
     ESP_ERROR_CHECK(esp_event_loop_create_default());
     ESP_ERROR_CHECK(yjc_storage_init());
