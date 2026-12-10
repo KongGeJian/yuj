@@ -4,6 +4,7 @@
 #include "esp_chip_info.h"
 #include "esp_idf_version.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "hal_input.h"
@@ -12,6 +13,25 @@
 #include "svc_storage.h"
 
 static const char *TAG = "yjc";
+static esp_timer_handle_t s_bind_retry;
+
+/* 自动绑定超时后重试：每 10s 检查一次，成功落盘或已有记录即停 */
+static void bind_retry_cb(void *arg)
+{
+    (void)arg;
+    yjc_link_status_t st;
+    if (yjc_link_status(&st) != ESP_OK) {
+        return;
+    }
+    if (st.bind_valid || st.bind_stored) {
+        (void)esp_timer_stop(s_bind_retry);
+        return;
+    }
+    if (st.bind == YJC_LINK_BIND_TIMEOUT) {
+        ESP_LOGI(TAG, "auto bind retry (hold PB11 on rx)");
+        (void)yjc_link_bind_start();
+    }
+}
 
 void app_main(void)
 {
@@ -38,6 +58,12 @@ void app_main(void)
     if (!st.bind_valid && !st.bind_stored) {
         ESP_LOGI(TAG, "no stored binding record, auto bind (hold PB11 on rx)");
         ESP_ERROR_CHECK(yjc_link_bind_start());
+        const esp_timer_create_args_t args = {
+            .callback = bind_retry_cb,
+            .name = "bind_retry",
+        };
+        ESP_ERROR_CHECK(esp_timer_create(&args, &s_bind_retry));
+        ESP_ERROR_CHECK(esp_timer_start_periodic(s_bind_retry, 10 * 1000 * 1000));
     } else if (!st.bind_stored) {
         ESP_LOGW(TAG, "binding valid only for this boot (NVS save failed), auto bind skipped");
     }

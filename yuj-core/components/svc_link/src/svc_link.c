@@ -22,11 +22,16 @@ static const char *TAG = "svc_link";
 #define YJC_BIND_TRIES         50u /* 50×(tx + 50ms rx + 100ms) ≈ 7.5s */
 #define YJC_BIND_RX_TIMEOUT_US 50000u
 #define YJC_BIND_RETRY_DELAY_MS 100u
-/* up 门限 1s + 1s 确认：断链 >1s 后才允许下一次 up 重新下发，单次丢包不重发 */
+/* up 门限 1s + 2s 确认：断链 >2s 后才允许下一次 up 重新下发，单次丢包不重发 */
 #define YJC_FAILSAFE_DOWN_RESET_US 2000000
 
-/* NVS 绑定记录（blob 布局即本结构；无版本字段，字段变化须换 key） */
+/* NVS 绑定记录（blob 布局即本结构；magic/ver 变更须同步迁移或换 key） */
+#define YJC_BIND_MAGIC 0x59425244u
+#define YJC_BIND_VER   1u
 typedef struct {
+    uint32_t magic;
+    uint16_t ver;
+    uint8_t pad[2];
     uint8_t addr[YJ_LINK_ADDR_LEN];
     uint32_t seed;
 } yjc_bind_record_t;
@@ -84,12 +89,13 @@ static void bind_load(void)
     size_t len = sizeof(rec);
     esp_err_t err = nvs_get_blob(h, YJC_BIND_NVS_KEY, &rec, &len);
     nvs_close(h);
-    if (err == ESP_OK && len == sizeof(rec)) {
+    if (err == ESP_OK && len == sizeof(rec) && rec.magic == YJC_BIND_MAGIC &&
+        rec.ver == YJC_BIND_VER) {
         s_bind = rec;
         s_bind_valid = true;
         s_bind_stored = true;
     } else {
-        /* 无记录或长度不符：回到出厂默认，等待绑定 */
+        /* 无记录、长度/magic/版本不符：回到出厂默认，等待绑定 */
         s_bind_valid = false;
         s_bind_stored = false;
         s_bind = (yjc_bind_record_t){.addr = YJ_LINK_ADDR, .seed = YJ_LINK_SEED_DEFAULT};
@@ -103,7 +109,10 @@ static esp_err_t bind_save(void)
     if (err != ESP_OK) {
         return err;
     }
-    err = nvs_set_blob(h, YJC_BIND_NVS_KEY, &s_bind, sizeof(s_bind));
+    yjc_bind_record_t rec = {.magic = YJC_BIND_MAGIC, .ver = YJC_BIND_VER};
+    memcpy(rec.addr, s_bind.addr, sizeof(rec.addr));
+    rec.seed = s_bind.seed;
+    err = nvs_set_blob(h, YJC_BIND_NVS_KEY, &rec, sizeof(rec));
     if (err == ESP_OK) {
         err = nvs_commit(h);
     }
@@ -171,14 +180,18 @@ static void link_task(void *arg)
         if (s_bind_state == YJC_LINK_BIND_RUNNING) {
             s_failsafe_pending = false;
             s_failsafe_pushed = false;
-            bool bound = bind_cycle();
+            (void)bind_cycle();
             /* 绑定循环改写了信道/地址/宽度：无论成败都恢复为绑定记录对应的控制参数 */
-            (void)radio_config(s_bind.addr, yj_hop_channel(s_bind.seed, 0u), YJ_LINK_HB_WIDTH);
+            if (radio_config(s_bind.addr, yj_hop_channel(s_bind.seed, 0u), YJ_LINK_HB_WIDTH) !=
+                ESP_OK) {
+                s_bind_state = YJC_LINK_BIND_ERROR;
+            }
             hop = 0;
             next = xTaskGetTickCount();
-            if (bound) {
-                s_failsafe_pending = true; /* 绑定成功即下发一次 failsafe 预设 */
-            }
+            /* 绑定/恢复后诊断归零，首帧控制前 up 由真实心跳重新建立 */
+            yj_lq_reset(&s_lq);
+            last_hb_us = 0;
+            st.tx = st.rx = st.tx_fail = st.echo_mismatch = 0;
             publish_bind();
             continue;
         }
@@ -188,8 +201,8 @@ static void link_task(void *arg)
         uint8_t ch = yj_hop_channel(s_bind.seed, hop);
 
         if (s_failsafe_pending) {
-            /* CFG 必须落在接收机仍驻留当前 hop 的窗口：本拍不发控制帧、hop 不前移，
-             * 接收机处理 CFG 后仍驻留本 hop，下一拍控制帧即对齐 */
+            /* CFG 落在接收机驻留当前 hop 的窗口：本拍发 CFG，随后 hop 照常前移；
+             * 接收机处理 CFG 后追到 hop+1，下拍控制帧与之对齐（发射失败保持 pending，下拍重试） */
             yj_cfg_frame_t cfg = {.seq = 1u};
             for (unsigned i = 0; i < YJ_CH_COUNT; i++) {
                 cfg.us[i] = (i == 0u) ? 1000u : 1500u;
@@ -261,8 +274,10 @@ static void link_task(void *arg)
             } else {
                 yj_lq_add(&s_lq, false);
             }
-            hop++;
         }
+
+        /* 控制帧与 CFG 均占用当前 hop：每拍结束前移，接收机按 +1 追信道 */
+        hop++;
 
         /* 1s 内收到过有效心跳才算链路 up */
         int64_t now_us = esp_timer_get_time();
@@ -279,7 +294,7 @@ static void link_task(void *arg)
             }
         } else if (s_failsafe_pushed &&
                    (last_hb_us == 0 || now_us - last_hb_us > YJC_FAILSAFE_DOWN_RESET_US)) {
-            s_failsafe_pushed = false; /* 断链 >1s 后恢复，重新允许下发 */
+            s_failsafe_pushed = false; /* 断链 >2s 后恢复，重新允许下发 */
         }
 
         /* 快照一次性写入，读端临界区拷贝，避免撕裂 */
