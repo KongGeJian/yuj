@@ -18,6 +18,11 @@ static uint8_t s_hop;       /* 最近一次收到的 hop */
 static bool s_synced;
 static uint32_t s_last_rx_us;
 
+static uint8_t s_armed_hop;      /* 当前监听信道对应的 hop */
+static uint8_t s_sweep_idx;      /* 0 = 未扫频；1..YJ_HOP_COUNT */
+static uint32_t s_sweep_until_us;
+static uint32_t s_last_arm_us;
+
 /* 先 CE 低进入待机再改信道，否则 nRF24 忽略 RF_CH 写入 */
 static void rx_arm(uint8_t channel)
 {
@@ -46,7 +51,11 @@ void yjr_link_init(void)
     yjr_nrf24_write_reg(0x11u, YJ_LINK_CTRL_WIDTH); /* RX_PW_P0 */
     s_hop = 0u;
     s_synced = false;
-    rx_arm(yj_hop_channel(YJ_LINK_SEED_DEFAULT, 0u));
+    s_armed_hop = 0u;
+    s_sweep_idx = 0u;
+    s_sweep_until_us = 0u;
+    s_last_arm_us = yjr_us_now();
+    rx_arm(yj_hop_channel(YJ_LINK_SEED_DEFAULT, s_armed_hop));
 }
 
 void yjr_link_poll(void)
@@ -87,25 +96,40 @@ void yjr_link_poll(void)
                 s_stat.hb_fail++;
             }
         }
-        s_last_rx_us = yjr_us_now();
-        rx_arm(yj_hop_channel(YJ_LINK_SEED_DEFAULT, (uint8_t)(f.hop + 1u)));
+        uint32_t now = yjr_us_now();
+        s_last_rx_us = now;
+        s_last_arm_us = now;
+        s_sweep_idx = 0u;
+        s_armed_hop = (uint8_t)(f.hop + 1u);
+        rx_arm(yj_hop_channel(YJ_LINK_SEED_DEFAULT, s_armed_hop));
         return;
     }
 
-    /* 失步重同步：>20ms 无帧，按跳频序列逐个信道试探 */
-    if (!s_synced || (yjr_us_now() - s_last_rx_us) < 20000u) {
-        return;
+    uint32_t now = yjr_us_now();
+
+    /* 逐拍追信道：静默 4.5ms 起每拍前进一个 hop，最多追 4 拍 */
+    if (s_synced && (now - s_last_rx_us) >= 4500u && (now - s_last_rx_us) < 20000u &&
+        (unsigned)(s_armed_hop - s_hop) < 4u) {
+        s_armed_hop++;
+        rx_arm(yj_hop_channel(YJ_LINK_SEED_DEFAULT, s_armed_hop));
+        s_stat.channel = yj_hop_channel(YJ_LINK_SEED_DEFAULT, s_armed_hop);
+        s_last_arm_us = now;
     }
-    for (uint16_t k = 1u; k <= YJ_HOP_COUNT; k++) {
-        uint8_t ch = yj_hop_channel(YJ_LINK_SEED_DEFAULT, (uint8_t)(s_hop + k));
+
+    /* 失步重同步：>20ms 无帧，非阻塞地按跳频序列逐信道试探 */
+    if (!s_synced || (now - s_last_rx_us) >= 20000u) {
+        if (s_sweep_idx == 0u) {
+            s_sweep_idx = 1u;
+        }
+        if ((int32_t)(now - s_sweep_until_us) < 0) {
+            return; /* 本信道窗口未到 */
+        }
+        uint8_t ch = yj_hop_channel(YJ_LINK_SEED_DEFAULT, (uint8_t)(s_hop + s_sweep_idx));
         rx_arm(ch);
-        for (uint32_t w = 0; w < 600u; w++) { /* 每轮 ≈2µs，单信道驻留 ≈1.2ms */
-            if (yjr_nrf24_rx_ready()) {
-                s_last_rx_us = yjr_us_now();
-                return; /* 下一轮 poll 正常解码 */
-            }
-            for (volatile unsigned i = 0; i < 36u; i++) {
-            }
+        s_stat.channel = ch;
+        s_sweep_until_us = now + 1500u; /* 每信道听 1.5ms */
+        if (++s_sweep_idx > YJ_HOP_COUNT) {
+            s_sweep_idx = 1u;
         }
     }
 }
