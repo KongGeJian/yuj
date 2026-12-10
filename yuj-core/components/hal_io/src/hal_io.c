@@ -135,6 +135,17 @@ esp_err_t io_read_charge_status(uint8_t *status_bits)
     return ESP_OK;
 }
 
+esp_err_t io_read_charge_status_fast(uint8_t *status_bits)
+{
+    uint8_t p1 = 0;
+    esp_err_t err = tca_read_timeout(s_tca2, TCA_REG_INPUT1, &p1, 1, 1);
+    if (err != ESP_OK) {
+        return err;
+    }
+    *status_bits = p1;
+    return ESP_OK;
+}
+
 esp_err_t io_read_direct_keys(uint8_t *key_bits)
 {
     uint8_t bits = 0;

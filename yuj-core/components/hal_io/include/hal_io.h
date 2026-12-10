@@ -28,6 +28,9 @@ esp_err_t io_read_expanders_fast(uint16_t *tca1_ports, uint16_t *tca2_ports);
 /** 读 TCA9555 #2 P1 的充电状态原始位（低有效，见 board.h 位定义）。 */
 esp_err_t io_read_charge_status(uint8_t *status_bits);
 
+/** 实时路径版本：1ms 超时、失败静默。 */
+esp_err_t io_read_charge_status_fast(uint8_t *status_bits);
+
 /** 读直连按键状态：bit0 = View，bit1 = Menu，bit2 = Boot（**按下 = 1**，HAL 内已取反）。 */
 esp_err_t io_read_direct_keys(uint8_t *key_bits);
 

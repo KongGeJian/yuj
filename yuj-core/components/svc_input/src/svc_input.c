@@ -27,7 +27,8 @@ ESP_EVENT_DEFINE_BASE(YJC_EVENT_INPUT);
 /* ---- 轴：raw 12bit → ±1000（零点采集 + 行程分段映射） ---- */
 #define AXIS_LIMIT              1000
 #define AXIS_RAW_MAX            4095
-#define AXIS_ZERO_TRACK_DIV     1024 /* 运行时零点慢跟踪：每拍 (raw-zero)/1024，限幅 ±1 码 */
+#define AXIS_SELF_CENTER_COUNT  4    /* CH0–3 摇杆回中轴；CH4–5 为绝对旋钮（不做零点采集/跟踪） */
+#define AXIS_ZERO_TRACK_BAND    32   /* 近中位 ±32 码内才慢跟踪（每拍 ±1），带外不跟，避免吃掉杆量 */
 #define AXIS_ZERO_CAPTURE_MS    2000u
 
 typedef struct {
@@ -275,7 +276,8 @@ static bool zero_capture_tick(int64_t now_us, bool adc_ok)
     if (!adc_ok) {
         return false; /* 读失败不污染均值；采集期间轴输出 0 */
     }
-    for (uint8_t i = 0; i < YJC_AXIS_COUNT; i++) {
+    /* 只对回中摇杆（CH0–3）采集零点；旋钮（CH4–5）是绝对轴 */
+    for (uint8_t i = 0; i < AXIS_SELF_CENTER_COUNT; i++) {
         s_zero_acc[i] += s_raw[i];
     }
     s_zero_n++;
@@ -285,7 +287,7 @@ static bool zero_capture_tick(int64_t now_us, bool adc_ok)
     }
     if (s_zero_n > 0u) {
         portENTER_CRITICAL(&s_cal_mux);
-        for (uint8_t i = 0; i < YJC_AXIS_COUNT; i++) {
+        for (uint8_t i = 0; i < AXIS_SELF_CENTER_COUNT; i++) {
             s_cal[i].zero = (int16_t)((s_zero_acc[i] + (int64_t)s_zero_n / 2) / (int64_t)s_zero_n);
         }
         portEXIT_CRITICAL(&s_cal_mux);
@@ -406,15 +408,12 @@ static void input_tick(void)
         portEXIT_CRITICAL(&s_cal_mux);
 
         for (uint8_t i = 0; i < YJC_AXIS_COUNT; i++) {
-            if (adc_ok) {
-                /* 运行时慢跟踪：每拍 (raw-zero)/1024，限幅 ±1 码 */
-                int32_t delta = ((int32_t)s_raw[i] - cal[i].zero) / AXIS_ZERO_TRACK_DIV;
-                if (delta > 1) {
-                    delta = 1;
-                } else if (delta < -1) {
-                    delta = -1;
+            /* 仅回中摇杆、且只在近中位带内慢跟踪（±1 码/拍）；带外一律不跟，避免吃掉杆量 */
+            if (adc_ok && i < AXIS_SELF_CENTER_COUNT) {
+                int32_t diff = (int32_t)s_raw[i] - cal[i].zero;
+                if (diff <= AXIS_ZERO_TRACK_BAND && diff >= -AXIS_ZERO_TRACK_BAND && diff != 0) {
+                    cal[i].zero = (int16_t)(cal[i].zero + ((diff > 0) ? 1 : -1));
                 }
-                cal[i].zero = (int16_t)(cal[i].zero + delta);
             }
             s_axes[i] = axis_from_cal(&cal[i], s_raw[i]);
         }

@@ -39,15 +39,32 @@ void app_main(void)
     ESP_ERROR_CHECK(yjc_storage_ensure_schema());
     ESP_ERROR_CHECK(yjc_board_init());
 
-    /* 服务初始化顺序：输入（拥有 I2C0/1 HAL）→ 模型 → 电源（复用 I2C1）→ 反馈 */
-    ESP_ERROR_CHECK(yjc_input_service_init());
+    /* 服务初始化顺序：输入（拥有 I2C0/1 HAL）→ 模型 → 电源（复用 I2C1）→ 反馈。
+     * 非射频 HAL 失败降级继续（system-design §4），故障由监控行/后续系统信息页呈现。 */
+    esp_err_t err;
+    err = yjc_input_service_init();
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "input init failed: %s", esp_err_to_name(err));
+    }
     ESP_ERROR_CHECK(yjc_model_init());
-    ESP_ERROR_CHECK(yjc_power_service_init());
-    ESP_ERROR_CHECK(yjc_feedback_init());
+    err = yjc_power_service_init();
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "power init failed: %s", esp_err_to_name(err));
+    }
+    err = yjc_feedback_init();
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "feedback init failed: %s", esp_err_to_name(err));
+    }
 
-    ESP_ERROR_CHECK(yjc_input_service_start());
-    ESP_ERROR_CHECK(yjc_power_service_start());
-    ESP_ERROR_CHECK(yjc_feedback_start());
+    if (yjc_input_service_start() != ESP_OK) {
+        ESP_LOGE(TAG, "input start failed");
+    }
+    if (yjc_power_service_start() != ESP_OK) {
+        ESP_LOGE(TAG, "power start failed");
+    }
+    if (yjc_feedback_start() != ESP_OK) {
+        ESP_LOGE(TAG, "feedback start failed");
+    }
 
     /* UI（C2）与链路主站（C3）后续接入；此处 1Hz 串口监控验证服务层 */
     uint32_t tick = 0;
