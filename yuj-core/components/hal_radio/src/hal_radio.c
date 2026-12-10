@@ -179,7 +179,10 @@ esp_err_t radio_set_channel(uint8_t channel)
         return ESP_ERR_INVALID_ARG;
     }
     /* 写 RF_CH 前先拉低 CE（nRF24 要求 CE 低时改配置），内部保证不与收发时序冲突 */
-    ESP_RETURN_ON_ERROR(gpio_set_level(BOARD_NRF_PIN_CE, 0), TAG, "ce0");
+    esp_err_t err = gpio_set_level(BOARD_NRF_PIN_CE, 0);
+    if (err != ESP_OK) {
+        return err;
+    }
     return nrf_write_reg(0x05, channel);
 }
 
@@ -192,20 +195,41 @@ esp_err_t radio_tx(const uint8_t *buf, uint8_t len)
         return ESP_ERR_INVALID_SIZE;
     }
 
-    ESP_RETURN_ON_ERROR(gpio_set_level(BOARD_NRF_PIN_CE, 0), TAG, "ce0");
-    ESP_RETURN_ON_ERROR(nrf_write_reg(0x00, 0x0E), TAG, "ptx");
+    esp_err_t err = gpio_set_level(BOARD_NRF_PIN_CE, 0);
+    if (err != ESP_OK) {
+        return err;
+    }
+    err = nrf_write_reg(0x00, 0x0E);
+    if (err != ESP_OK) {
+        return err;
+    }
     /* 预清上一包的 TX_DS/MAX_RT，避免其残留影响本次结果判定 */
-    ESP_RETURN_ON_ERROR(nrf_write_reg(0x07, NRF_ST_TX_DS | NRF_ST_MAX_RT), TAG, "clr");
-    ESP_RETURN_ON_ERROR(nrf_flush(NRF_CMD_FLUSH_TX), TAG, "ftx");
+    err = nrf_write_reg(0x07, NRF_ST_TX_DS | NRF_ST_MAX_RT);
+    if (err != ESP_OK) {
+        return err;
+    }
+    err = nrf_flush(NRF_CMD_FLUSH_TX);
+    if (err != ESP_OK) {
+        return err;
+    }
     uint8_t tx[1 + 32] = {NRF_CMD_W_TX_PAYLOAD};
     uint8_t rx[1 + 32];
     for (uint8_t i = 0; i < len; i++) {
         tx[1 + i] = buf[i];
     }
-    ESP_RETURN_ON_ERROR(nrf_xfer(tx, rx, len + 1), TAG, "payload");
-    ESP_RETURN_ON_ERROR(gpio_set_level(BOARD_NRF_PIN_CE, 1), TAG, "ce1");
+    err = nrf_xfer(tx, rx, len + 1);
+    if (err != ESP_OK) {
+        return err;
+    }
+    err = gpio_set_level(BOARD_NRF_PIN_CE, 1);
+    if (err != ESP_OK) {
+        return err;
+    }
     esp_rom_delay_us(15);
-    ESP_RETURN_ON_ERROR(gpio_set_level(BOARD_NRF_PIN_CE, 0), TAG, "ce0");
+    err = gpio_set_level(BOARD_NRF_PIN_CE, 0);
+    if (err != ESP_OK) {
+        return err;
+    }
     int64_t t0 = esp_timer_get_time();
     /* 19B@250kbps 空口 ≈1.0ms，留 200µs 余量（25B 帧需 ~1.3ms，P4 调大） */
     while ((esp_timer_get_time() - t0) < 1200) {
@@ -232,29 +256,53 @@ esp_err_t radio_rx(uint8_t *buf, uint8_t max_len, uint32_t timeout_us, uint8_t *
     }
     *got_len = 0;
 
-    ESP_RETURN_ON_ERROR(nrf_write_reg(0x00, 0x0F), TAG, "prx");
-    ESP_RETURN_ON_ERROR(nrf_flush(NRF_CMD_FLUSH_RX), TAG, "frx");
+    esp_err_t err = nrf_write_reg(0x00, 0x0F);
+    if (err != ESP_OK) {
+        return err;
+    }
+    err = nrf_flush(NRF_CMD_FLUSH_RX);
+    if (err != ESP_OK) {
+        return err;
+    }
     /* 清掉上一窗口残留的 RX_DR，避免 CE 拉高后误判为已收包 */
-    ESP_RETURN_ON_ERROR(nrf_write_reg(0x07, NRF_ST_RX_DR), TAG, "clr");
-    ESP_RETURN_ON_ERROR(gpio_set_level(BOARD_NRF_PIN_CE, 1), TAG, "ce1");
+    err = nrf_write_reg(0x07, NRF_ST_RX_DR);
+    if (err != ESP_OK) {
+        return err;
+    }
+    err = gpio_set_level(BOARD_NRF_PIN_CE, 1);
+    if (err != ESP_OK) {
+        return err;
+    }
     int64_t deadline = esp_timer_get_time() + (int64_t)timeout_us;
     while (!(radio_status() & NRF_ST_RX_DR)) {
         if (esp_timer_get_time() >= deadline) {
             /* 超时也必须拉低 CE，避免残留高电平影响下一阶段 */
-            ESP_RETURN_ON_ERROR(gpio_set_level(BOARD_NRF_PIN_CE, 0), TAG, "ce0");
+            err = gpio_set_level(BOARD_NRF_PIN_CE, 0);
+            if (err != ESP_OK) {
+                return err;
+            }
             return ESP_ERR_TIMEOUT;
         }
         esp_rom_delay_us(10);
     }
     /* 收包完成即撤 CE；PRIM_RX 保留，radio_tx 会自行切 PTX */
-    ESP_RETURN_ON_ERROR(gpio_set_level(BOARD_NRF_PIN_CE, 0), TAG, "ce0");
+    err = gpio_set_level(BOARD_NRF_PIN_CE, 0);
+    if (err != ESP_OK) {
+        return err;
+    }
     uint8_t tx[1 + 32] = {NRF_CMD_R_RX_PAYLOAD};
     uint8_t rx[1 + 32];
-    ESP_RETURN_ON_ERROR(nrf_xfer(tx, rx, max_len + 1), TAG, "read");
+    err = nrf_xfer(tx, rx, max_len + 1);
+    if (err != ESP_OK) {
+        return err;
+    }
     for (uint8_t i = 0; i < max_len; i++) {
         buf[i] = rx[1 + i];
     }
     *got_len = max_len;
-    ESP_RETURN_ON_ERROR(nrf_write_reg(0x07, NRF_ST_RX_DR), TAG, "clr");
+    err = nrf_write_reg(0x07, NRF_ST_RX_DR);
+    if (err != ESP_OK) {
+        return err;
+    }
     return ESP_OK;
 }

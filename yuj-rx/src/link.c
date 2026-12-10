@@ -184,6 +184,7 @@ static void handle_ctrl(const uint8_t *buf)
     s_last_rx_us = now;
     s_last_arm_us = now;
     s_sweep_idx = 0u;
+    s_sweep_until_us = 0u;
     s_armed_hop = (uint8_t)(f.hop + 1u);
     rx_arm(yj_hop_channel(YJ_LINK_SEED_DEFAULT, s_armed_hop));
 }
@@ -209,6 +210,7 @@ static void handle_cfg(const uint8_t *buf)
      * 收到下个控制帧即按 hop 重新对齐 */
     s_synced = false;
     s_sweep_idx = 0u;
+    s_sweep_until_us = 0u;
     s_last_arm_us = 0u;
     s_armed_hop = (uint8_t)(s_armed_hop + 1u);
     rx_arm(yj_hop_channel(YJ_LINK_SEED_DEFAULT, s_armed_hop));
@@ -231,17 +233,17 @@ void yjr_link_poll(void)
 
     uint32_t now = yjr_us_now();
 
-    /* 逐拍追信道：静默 4.5ms 起每 4ms 时基前进一个 hop，最多追 4 拍 */
-    if (s_synced && (now - s_last_rx_us) >= 4500u && (now - s_last_rx_us) < 20000u &&
+    /* 逐拍追信道：静默 4.5ms 起每 4ms 时基前进一个 hop，覆盖全部预测静默（≤400ms） */
+    if (s_synced && (now - s_last_rx_us) >= 4500u && (now - s_last_rx_us) < 400000u &&
         (s_last_arm_us == 0u || (now - s_last_arm_us) >= 4000u) &&
-        (uint8_t)(s_armed_hop - s_hop) < 4u) {
+        (uint8_t)(s_armed_hop - s_hop) < 100u) {
         s_armed_hop++;
         rx_arm(yj_hop_channel(YJ_LINK_SEED_DEFAULT, s_armed_hop));
         s_last_arm_us = now;
     }
 
-    /* 失步重同步：>20ms 无帧，非阻塞地按跳频序列逐信道试探 */
-    if (!s_synced || (now - s_last_rx_us) >= 20000u) {
+    /* 失步重同步：>400ms 无帧（追信道已到预测静默尽头），非阻塞地按跳频序列逐信道试探 */
+    if ((now - s_last_rx_us) >= 400000u) {
         if (s_sweep_idx == 0u) {
             s_sweep_idx = 1u;
         }
@@ -250,8 +252,9 @@ void yjr_link_poll(void)
         }
         uint8_t ch = yj_hop_channel(YJ_LINK_SEED_DEFAULT, (uint8_t)(s_hop + s_sweep_idx));
         rx_arm(ch);
-        /* 1500µs：>19B 帧 ≈0.86ms 空中 + 与 4ms 节拍非整除以避免相位锁 */
-        s_sweep_until_us = now + 1500u;
+        /* 1550µs 驻留：>19B 帧 ≈0.86ms 空中；120 信道一轮 180ms→186ms，
+         * 186/4=46.5 非整数，避免每轮与 master 4ms 节拍同相位 */
+        s_sweep_until_us = now + 1550u;
         if (++s_sweep_idx > YJ_HOP_COUNT) {
             s_sweep_idx = 1u;
         }

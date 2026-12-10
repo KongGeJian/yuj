@@ -29,7 +29,13 @@ void yjr_systick_init_1ms(void)
 
 uint32_t yjr_us_now(void)
 {
+    /* 读 CVR → 读 ms → 再读 CVR：第二次 CVR 更大说明期间发生回卷，ms 补 1；
+     * 亚 ms 部分取第二次 CVR，避免 ms 与 CVR 撕裂导致时间倒流。 */
+    uint32_t c1 = SYST_CVR;
     uint32_t ms = yjr_g_ms;
-    uint32_t sub = (SYST_RVR - SYST_CVR) / 72u; /* 72MHz → µs */
-    return ms * 1000u + sub;
+    uint32_t c2 = SYST_CVR;
+    if (c2 > c1) {
+        ms++;
+    }
+    return ms * 1000u + (SYST_RVR - c2) / 72u;
 }

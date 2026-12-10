@@ -24,8 +24,8 @@ esp_err_t input_read_raw(uint8_t channel, uint16_t *raw);
 esp_err_t input_read_all(uint16_t raw[INPUT_ADC_CHANNELS]);
 
 /**
- * 静默快速读全部 8 通道（实时任务用）：1ms/事务（400kHz 下正常≈70µs），静默；
- * 失败即停，最坏 ≈7µs 级正常读 + 1ms 超时。错误由调用方按需处理。
+ * 静默快速读全部 8 通道（实时任务用）：1ms/事务，总预算 2ms；静默；
+ * 超预算返回超时（调用方保留旧值并置 STALE），失败即停。错误由调用方按需处理。
  */
 esp_err_t input_read_all_fast(uint16_t raw[INPUT_ADC_CHANNELS]);
 

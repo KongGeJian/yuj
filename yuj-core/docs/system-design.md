@@ -118,10 +118,10 @@ for (;;) {
     signal_input_tick();                    /* 唤醒 input_task */
     bool fresh = take_input_done(1200);     /* µs 超时 */
     frame = build_ctrl_frame(snapshot, model, power_flags, hop_count);
-    radio_set_channel(yj_hop_channel(seed, (uint8_t)hop_count));   /* 130µs */
+    radio_set_channel(yj_hop_channel(YJ_LINK_SEED_DEFAULT, (uint8_t)hop_count));   /* 130µs */
     radio_tx(frame);
     radio_rx_window(TELEM_WINDOW);          /* 1.2ms，收不到不算错 */
-    if (telem_valid) { parse_telem(); hop = hb.hop_echo; lq_window_update(); echo_mismatch_count(); }
+    if (telem_valid) { parse_telem(); lq_window_update(); echo_mismatch_count(); }
     publish_link_snapshot(fresh, lq);
     hop_count++;
 }
@@ -132,7 +132,7 @@ for (;;) {
 | 组帧 | 12ch ×11bit；flags 含**低电/严重低电**（取 `svc_power` 快照）；hop_count；命令域 |
 | 命令通道 | 绑定 / failsafe 下发 / 参数写入，**挂低频队列插入控制帧，不另开时隙** |
 | LQ | 1s 滑动窗口 实收/应收；下行本地统计，上行取心跳回传；门限可配 |
-| 失步自愈 | echo 正常恒 0（rx 回传帧内 hop）；不等时仅 `echo_mismatch` 计数并作防御性 hop 回退，不承担重同步；失步仍由 rx ≥20ms 无帧后按 1.5ms/信道扫频自愈 |
+| 失步自愈 | rx ≥20ms 无帧先按 **4ms/跳**逐拍追信道（覆盖 ≤400ms 静默），超过 **400ms** 转扫频（每信道驻留 **1550µs**，一轮 ≈186ms），通常数秒内重同步；core `echo_mismatch` 仅检出 rx 过期应答（正常恒 0），主站是 hop 权威，不回退 |
 | 事件 | `LINK_UP` / `LINK_DOWN`（状态沿触发一次）/ `LQ_LOW` / `BIND_OK` / `BIND_TIMEOUT` |
 | 边界 | **failsafe 由接收机执行**；本端只下发配置 + 本端告警，不做输出接管 |
 

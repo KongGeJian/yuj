@@ -88,10 +88,8 @@ static void link_task(void *arg)
                 st.lq_up = hb.lq_up;
                 st.batt_cv = hb.batt_cv;
                 if (hb.hop_echo != hop) {
-                    /* 诊断计数：单主站下 rx 回传帧内 hop，条件恒假，echo_mismatch 应恒 0；
-                     * hop = hb.hop_echo 只是防御性回退。失步自愈由 rx 扫频完成，
-                     * 这里不声称能校正跳频。 */
-                    hop = hb.hop_echo;
+                    /* 仅检出来自 rx 的过期应答（rx 回传的是收帧时的 hop）；
+                     * 主站是 hop 权威，不回退 —— 失步自愈由 rx 追信道/扫频完成。 */
                     st.echo_mismatch++;
                 }
                 yj_lq_add(&s_lq, true);
@@ -133,7 +131,7 @@ esp_err_t yjc_link_start(void)
     if (xTaskCreatePinnedToCore(link_task, "svc_link", 4096, NULL, 21, &s_task, 1) != pdPASS) {
         return ESP_ERR_NO_MEM;
     }
-    ESP_LOGI(TAG, "link task started (4ms, ch=%d)", YJ_LINK_CH_DEFAULT);
+    ESP_LOGI(TAG, "link task started (4ms, ch=%u)", yj_hop_channel(YJ_LINK_SEED_DEFAULT, 0));
     return ESP_OK;
 }
 

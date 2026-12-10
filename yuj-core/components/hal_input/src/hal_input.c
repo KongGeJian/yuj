@@ -5,6 +5,7 @@
 #include "esp_check.h"
 #include "esp_log.h"
 #include "esp_rom_sys.h"
+#include "esp_timer.h"
 
 static const char *TAG = "hal_input";
 
@@ -71,16 +72,20 @@ esp_err_t input_read_all(uint16_t raw[INPUT_ADC_CHANNELS])
     return ESP_OK;
 }
 
-/* 静默快速读：实时任务用 1ms 事务超时，失败直接返回且不打日志，最坏 8×1ms = 8ms。 */
+/* 静默快速读：实时任务用 1ms/事务，总预算 2ms；超预算返回超时。 */
 esp_err_t input_read_all_fast(uint16_t raw[INPUT_ADC_CHANNELS])
 {
     if (!s_adc) {
         return ESP_ERR_INVALID_STATE;
     }
+    int64_t start = esp_timer_get_time();
     for (uint8_t ch = 0; ch < INPUT_ADC_CHANNELS; ch++) {
         esp_err_t err = ads7828_read(ch, &raw[ch], 1);
         if (err != ESP_OK) {
             return err;
+        }
+        if (esp_timer_get_time() - start >= 2000) {
+            return ESP_ERR_TIMEOUT;
         }
     }
     return ESP_OK;
