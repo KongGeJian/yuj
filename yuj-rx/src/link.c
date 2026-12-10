@@ -1,0 +1,76 @@
+#include "link.h"
+
+#include "nrf24.h"
+#include "pwm.h"
+#include "yj_link.h"
+#include "yj_protocol.h"
+
+static yjr_link_stat_t s_stat;
+static uint32_t s_win_frames;
+
+static uint16_t ch_to_us(int16_t ch)
+{
+    int32_t us = 1500 + ch / 2;
+    if (us < 1000) {
+        us = 1000;
+    }
+    if (us > 2000) {
+        us = 2000;
+    }
+    return (uint16_t)us;
+}
+
+void yjr_link_init(void)
+{
+    static const uint8_t addr[5] = YJ_LINK_ADDR;
+    yjr_nrf24_config(addr, YJ_LINK_CH_DEFAULT);
+    yjr_nrf24_write_reg(0x11u, YJ_LINK_CTRL_WIDTH); /* RX_PW_P0 */
+    yjr_nrf24_mode_rx();
+}
+
+void yjr_link_poll(void)
+{
+    uint8_t buf[YJ_LINK_CTRL_WIDTH];
+    if (!yjr_nrf24_get_payload(buf, sizeof(buf))) {
+        return;
+    }
+    yj_ctrl_frame_t f;
+    if (!yj_ctrl_decode(buf, sizeof(buf), &f)) {
+        s_stat.rx_bad++;
+        return;
+    }
+    s_stat.rx_frames++;
+    s_stat.last_hop = f.hop;
+    s_win_frames++;
+
+    for (unsigned i = 0; i < 8u; i++) {
+        yjr_pwm_set(i + 1u, ch_to_us(f.ch[i]));
+    }
+
+    /* 心跳回传：固定窗口内立即应答 */
+    yj_hb_frame_t hb = {
+        .batt_cv = 0u, /* 原型无电池采样，占位 */
+        .flags = 0u,
+        .lq_up = s_stat.lq_up,
+        .hop_echo = f.hop,
+    };
+    uint8_t out[YJ_LINK_HB_WIDTH];
+    if (yj_hb_encode(out, sizeof(out), &hb) == YJ_LINK_HB_WIDTH) {
+        (void)yjr_nrf24_send(out, sizeof(out));
+    }
+    yjr_nrf24_mode_rx();
+}
+
+void yjr_link_stat(yjr_link_stat_t *out)
+{
+    *out = s_stat;
+}
+
+/* 1s 窗口：上行 LQ（由主循环每秒调用一次） */
+void yjr_link_tick_1s(uint32_t now_ms)
+{
+    (void)now_ms;
+    uint32_t lq = (s_win_frames * 100u) / 250u;
+    s_stat.lq_up = (uint8_t)(lq > 100u ? 100u : lq);
+    s_win_frames = 0u;
+}

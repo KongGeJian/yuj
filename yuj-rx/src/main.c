@@ -3,6 +3,7 @@
 
 #include "clk.h"
 #include "iwdg.h"
+#include "link.h"
 #include "nrf24.h"
 #include "pwm.h"
 #include "rx_hw.h"
@@ -91,6 +92,7 @@ int main(void)
     yjr_uart_init();
     yjr_pwm_init();
     yjr_nrf24_init();
+    yjr_link_init(); /* 依赖 SPI 已初始化，故在 nrf24_init 之后 */
     setvbuf(stdout, NULL, _IONBF, 0); /* nano+nosys 默认全缓冲 */
     yjr_systick_init_1ms();
 
@@ -102,9 +104,14 @@ int main(void)
         yjr_iwdg_feed();
         if (yjr_g_ms - last >= 1000u) {
             last = yjr_g_ms;
+            yjr_link_tick_1s(yjr_g_ms);
+            yjr_link_stat_t st;
+            yjr_link_stat(&st);
             GPIOC->ODR ^= (1u << 13);
-            printf("rx alive %lu ms\r\n", (unsigned long)yjr_g_ms);
+            printf("rx alive %lu ms, frames=%lu bad=%u hop=%u lq_up=%u%%\r\n",
+                   (unsigned long)yjr_g_ms, (unsigned long)st.rx_frames, st.rx_bad, st.last_hop, st.lq_up);
         }
+        yjr_link_poll();
         poll_uart();
     }
 }
