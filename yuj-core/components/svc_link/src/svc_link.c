@@ -2,6 +2,10 @@
 
 #include "esp_log.h"
 
+#include "yjc_events.h"
+
+ESP_EVENT_DEFINE_BASE(YJC_EVENT_LINK);
+
 static const char *TAG = "svc_link";
 
 esp_err_t yjc_link_init(void)

@@ -3,6 +3,9 @@
 #include <string.h>
 
 #include "svc_input.h"
+#include "yjc_events.h"
+
+ESP_EVENT_DEFINE_BASE(YJC_EVENT_MODEL);
 
 static yjc_model_snapshot_t s_model;
 
