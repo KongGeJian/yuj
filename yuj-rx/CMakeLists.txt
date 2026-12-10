@@ -15,7 +15,8 @@ add_executable(yuj-rx.elf
 
 target_include_directories(yuj-rx.elf PRIVATE include)
 target_compile_options(yuj-rx.elf PRIVATE
-    ${YJR_MCU_FLAGS} -O2 -g -ffreestanding -fno-common -Wall -Wextra -Werror)
+    ${YJR_MCU_FLAGS} -O2 -g -ffreestanding -fno-common -ffunction-sections -fdata-sections
+    -Wall -Wextra -Werror)
 target_link_options(yuj-rx.elf PRIVATE
     ${YJR_MCU_FLAGS}
     -T${CMAKE_CURRENT_SOURCE_DIR}/linker/stm32f103c8.ld

@@ -28,7 +28,7 @@ void yjr_pwm_init(void)
     }
     tim_pwm_init(TIM2);
     tim_pwm_init(TIM4);
-    /* 同拍启动：先 UG 装入 PSC/ARR，再同时 CEN，TIM2/TIM4 相位锁定 */
+    /* 近同时启动（skew < 1 µs）：同源时钟、同 PSC/ARR，无漂移 */
     TIM2->EGR = 1u;
     TIM4->EGR = 1u;
     TIM2->CR1 |= 1u;

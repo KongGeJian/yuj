@@ -70,6 +70,8 @@ arm-none-eabi.cmake → CMake → yuj-rx.elf → objcopy → yuj-rx.bin（+ yuj-
 
 ## 6. 里程碑
 
+> 阶段 ID 定义：**P1 协议库（yuj-common）；P2 rx 骨架；P3 链路最小闭环（rx 从机 + core 主站）；P4 遥测/LQ/跳频；P5 failsafe + 绑定。**
+
 | 段 | 内容 | 验收 |
 |---|---|---|
 | M1 构建骨架（P2 Task1） | 工具链 / 链接脚本 / 时钟 / UART / IWDG / 心跳 | `cmake --build build` 通过；上电出 boot banner + 1s 心跳 |

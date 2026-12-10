@@ -8,7 +8,7 @@ void yjr_iwdg_init_ms(uint32_t ms)
     while (IWDG->SR & (1u << 0)) { /* PVU */
     }
     IWDG->PR = 0x4u;    /* LSI(40kHz)/64 = 625Hz */
-    while (IWDG->SR & (1u << 1)) { /* RVU */
+    while (IWDG->SR & (1u << 0)) { /* PVU */
     }
     uint32_t reload = (625u * ms) / 1000u;
     if (reload > 0xFFFu) {
@@ -16,6 +16,8 @@ void yjr_iwdg_init_ms(uint32_t ms)
     }
     IWDG->RLR = reload;
     while (IWDG->SR & (1u << 1)) { /* RVU */
+    }
+    while (IWDG->SR & ((1u << 0) | (1u << 1))) { /* PVU|RVU 均完成 */
     }
     IWDG->KR = 0xCCCCu; /* 启动后不可停 */
 }
