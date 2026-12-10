@@ -98,6 +98,14 @@ bool yjc_input_calib_zero_done(void);
 void yjc_input_calib_set_axis_range(uint8_t axis, int16_t min_raw, int16_t max_raw);
 void yjc_input_calib_get(uint8_t axis, int16_t *zero, int16_t *min_raw, int16_t *max_raw);
 
+/** 行程采集：begin 后在任务内累计该轴 raw 最小/最大值，end 取回（0–5 轴）。 */
+void yjc_input_calib_begin_range(uint8_t axis);
+void yjc_input_calib_end_range(uint8_t axis, int16_t *min_raw, int16_t *max_raw);
+
+/** 校准值持久化（NVS cfg 命名空间；load 在服务 init 中自动调用）。 */
+esp_err_t yjc_input_calib_save(void);
+esp_err_t yjc_input_calib_load(void);
+
 #ifdef __cplusplus
 }
 #endif

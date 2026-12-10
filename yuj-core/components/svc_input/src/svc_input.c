@@ -10,6 +10,8 @@
 #include "hal_input.h"
 #include "hal_io.h"
 #include "yjc_events.h"
+#include "nvs.h"
+#include "svc_storage.h"
 
 ESP_EVENT_DEFINE_BASE(YJC_EVENT_INPUT);
 
@@ -55,6 +57,9 @@ static bool s_zero_active; /* 仅采样任务写 */
 static int64_t s_zero_start_us;
 static int64_t s_zero_acc[YJC_AXIS_COUNT];
 static uint32_t s_zero_n;
+static int8_t s_range_axis = -1; /* 行程采集轴；-1 = 未采集 */
+static int16_t s_range_min;
+static int16_t s_range_max;
 
 /* ---- 去抖器 ---- */
 typedef struct {
@@ -400,6 +405,16 @@ static void input_tick(void)
         }
     }
 
+    if (s_range_axis >= 0 && s_range_axis < YJC_AXIS_COUNT && adc_ok) {
+        int16_t r = (int16_t)s_raw[s_range_axis];
+        if (r < s_range_min) {
+            s_range_min = r;
+        }
+        if (r > s_range_max) {
+            s_range_max = r;
+        }
+    }
+
     /* ADS7828 CH0..5 → LX/LY/RX/RY/KNOB_L/KNOB_R（零点采集期间输出 0） */
     if (zero_capture_tick(now_us, adc_ok)) {
         axis_cal_t cal[YJC_AXIS_COUNT];
@@ -441,6 +456,92 @@ static void input_task(void *arg)
         input_tick();
         vTaskDelayUntil(&next, pdMS_TO_TICKS(INPUT_PERIOD_MS));
     }
+}
+
+void yjc_input_calib_begin_range(uint8_t axis)
+{
+    if (axis >= YJC_AXIS_COUNT) {
+        return;
+    }
+    portENTER_CRITICAL(&s_cal_mux);
+    s_range_axis = (int8_t)axis;
+    s_range_min = 4095;
+    s_range_max = 0;
+    portEXIT_CRITICAL(&s_cal_mux);
+}
+
+void yjc_input_calib_end_range(uint8_t axis, int16_t *min_raw, int16_t *max_raw)
+{
+    if (axis >= YJC_AXIS_COUNT) {
+        return;
+    }
+    portENTER_CRITICAL(&s_cal_mux);
+    int16_t mn = s_range_min;
+    int16_t mx = s_range_max;
+    s_range_axis = -1;
+    portEXIT_CRITICAL(&s_cal_mux);
+    if (mn > mx) {
+        mn = 4095;
+        mx = 0;
+    }
+    if (min_raw != NULL) {
+        *min_raw = mn;
+    }
+    if (max_raw != NULL) {
+        *max_raw = mx;
+    }
+}
+
+esp_err_t yjc_input_calib_save(void)
+{
+    nvs_handle_t h;
+    esp_err_t err = nvs_open(YJC_NVS_CFG, NVS_READWRITE, &h);
+    if (err != ESP_OK) {
+        return err;
+    }
+    for (uint8_t i = 0; i < YJC_AXIS_COUNT; i++) {
+        char key[8];
+        int16_t v[3];
+        portENTER_CRITICAL(&s_cal_mux);
+        v[0] = s_cal[i].zero;
+        v[1] = s_cal[i].min_raw;
+        v[2] = s_cal[i].max_raw;
+        portEXIT_CRITICAL(&s_cal_mux);
+        snprintf(key, sizeof(key), "cal%u", (unsigned)i);
+        err = nvs_set_blob(h, key, v, sizeof(v));
+        if (err != ESP_OK) {
+            break;
+        }
+    }
+    if (err == ESP_OK) {
+        err = nvs_commit(h);
+    }
+    nvs_close(h);
+    return err;
+}
+
+esp_err_t yjc_input_calib_load(void)
+{
+    nvs_handle_t h;
+    esp_err_t err = nvs_open(YJC_NVS_CFG, NVS_READONLY, &h);
+    if (err != ESP_OK) {
+        return err;
+    }
+    portENTER_CRITICAL(&s_cal_mux);
+    for (uint8_t i = 0; i < YJC_AXIS_COUNT; i++) {
+        char key[8];
+        int16_t v[3];
+        size_t len = sizeof(v);
+        snprintf(key, sizeof(key), "cal%u", (unsigned)i);
+        if (nvs_get_blob(h, key, v, &len) == ESP_OK && len == sizeof(v) && v[1] < v[2]) {
+            s_cal[i].zero = v[0];
+            s_cal[i].min_raw = v[1];
+            s_cal[i].max_raw = v[2];
+        }
+    }
+    portEXIT_CRITICAL(&s_cal_mux);
+    nvs_close(h);
+    return ESP_OK;
 }
 
 esp_err_t yjc_input_service_init(void)
