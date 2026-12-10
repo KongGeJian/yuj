@@ -106,3 +106,100 @@ bool yj_hb_decode(const uint8_t *buf, size_t len, yj_hb_frame_t *f)
     f->hop_echo = buf[4];
     return true;
 }
+
+size_t yj_cfg_encode(uint8_t *buf, size_t cap, const yj_cfg_frame_t *f)
+{
+    if (buf == NULL || f == NULL || cap < YJ_CFG_LEN) {
+        return 0;
+    }
+    buf[0] = (uint8_t)(YJ_TYPE_CFG << 4);
+    buf[1] = f->seq;
+    for (size_t i = 2; i < YJ_CFG_LEN; i++) {
+        buf[i] = 0;
+    }
+    for (unsigned c = 0; c < YJ_CH_COUNT; c++) {
+        uint16_t us = f->us[c];
+        if (us < 1000u) {
+            us = 1000u;
+        }
+        if (us > 2000u) {
+            us = 2000u;
+        }
+        put_bits(buf + 2, c * 11u, (uint16_t)(us - 1000u), 11);
+    }
+    return YJ_CFG_LEN;
+}
+
+bool yj_cfg_decode(const uint8_t *buf, size_t len, yj_cfg_frame_t *f)
+{
+    if (buf == NULL || f == NULL || len != YJ_CFG_LEN) {
+        return false;
+    }
+    if ((uint8_t)(buf[0] >> 4) != YJ_TYPE_CFG) {
+        return false;
+    }
+    f->seq = buf[1];
+    for (unsigned c = 0; c < YJ_CH_COUNT; c++) {
+        uint16_t raw = get_bits(buf + 2, c * 11u, 11);
+        if (raw > 1000u) {
+            return false;
+        }
+        f->us[c] = (uint16_t)(raw + 1000u);
+    }
+    return true;
+}
+
+size_t yj_bind_encode(uint8_t *buf, size_t cap, const yj_bind_frame_t *f)
+{
+    if (buf == NULL || f == NULL || cap < YJ_BIND_LEN ||
+        (f->msg != YJ_BIND_MSG_REQUEST && f->msg != YJ_BIND_MSG_ACCEPT)) {
+        return 0;
+    }
+    buf[0] = (uint8_t)((YJ_TYPE_BIND << 4) | (f->msg & 0x0Fu));
+    for (unsigned i = 0; i < 5u; i++) {
+        buf[1 + i] = f->addr[i];
+    }
+    buf[6] = (uint8_t)(f->seed);
+    buf[7] = (uint8_t)(f->seed >> 8);
+    buf[8] = (uint8_t)(f->seed >> 16);
+    buf[9] = (uint8_t)(f->seed >> 24);
+    for (size_t i = 10; i < YJ_BIND_LEN; i++) {
+        buf[i] = 0;
+    }
+    return YJ_BIND_LEN;
+}
+
+/* 解码失败返回 false，此时 f 的内容未定义（不保证清零/保持原值）。 */
+bool yj_bind_decode(const uint8_t *buf, size_t len, yj_bind_frame_t *f)
+{
+    if (buf == NULL || f == NULL || len != YJ_BIND_LEN) {
+        return false;
+    }
+    if ((uint8_t)(buf[0] >> 4) != YJ_TYPE_BIND) {
+        return false;
+    }
+    f->msg = (uint8_t)(buf[0] & 0x0Fu);
+    for (unsigned i = 0; i < 5u; i++) {
+        f->addr[i] = buf[1 + i];
+    }
+    f->seed = (uint32_t)buf[6] | ((uint32_t)buf[7] << 8) | ((uint32_t)buf[8] << 16) |
+              ((uint32_t)buf[9] << 24);
+    return f->msg == YJ_BIND_MSG_REQUEST || f->msg == YJ_BIND_MSG_ACCEPT;
+}
+
+uint8_t yj_frame_type(const uint8_t *buf, size_t len)
+{
+    if (buf == NULL || len < 1u) {
+        return 0u;
+    }
+    uint8_t t = (uint8_t)(buf[0] >> 4);
+    switch (t) {
+    case YJ_TYPE_CTRL:
+    case YJ_TYPE_TELEM_HB:
+    case YJ_TYPE_CFG:
+    case YJ_TYPE_BIND:
+        return t;
+    default:
+        return 0u; /* 新增帧类型须在此登记 */
+    }
+}

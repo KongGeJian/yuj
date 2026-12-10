@@ -13,6 +13,8 @@
 #include "svc_power.h"
 #include "svc_storage.h"
 #include "app_ui.h"
+#include "hal_radio.h"
+#include "svc_link.h"
 
 static const char *TAG = "yjc";
 
@@ -67,6 +69,18 @@ void app_main(void)
         ESP_LOGE(TAG, "feedback start failed");
     }
 
+    /* 链路占位（C3）：按当前协议(v2)启动主站；射频失败降级（joint 阶段再完善） */
+    err = yjc_radio_init();
+    if (err == ESP_OK) {
+        err = yjc_link_init();
+        if (err == ESP_OK) {
+            err = yjc_link_start();
+        }
+    }
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "link init/start failed: %s", esp_err_to_name(err));
+    }
+
     /* UI（C2）：LVGL 端口 + splash；失败降级继续（串口仍可验证服务层） */
     if (yjc_ui_init() != ESP_OK) {
         ESP_LOGE(TAG, "ui init failed");
@@ -96,6 +110,12 @@ void app_main(void)
         if (ch_ok) {
             ESP_LOGI(TAG, "ch us: %u %u %u %u %u %u %u %u %u %u %u %u", ch[0], ch[1], ch[2], ch[3], ch[4], ch[5],
                      ch[6], ch[7], ch[8], ch[9], ch[10], ch[11]);
+        }
+        yjc_link_status_t lk;
+        if (yjc_link_status(&lk) == ESP_OK) {
+            ESP_LOGI(TAG, "link tx=%lu tx_fail=%lu rx=%lu hop=%u ch=%u lq %u/%u up=%d", (unsigned long)lk.tx,
+                     (unsigned long)lk.tx_fail, (unsigned long)lk.rx, lk.hop, lk.channel, lk.lq_down, lk.lq_up,
+                     lk.up);
         }
         tick++;
         vTaskDelay(pdMS_TO_TICKS(1000));
