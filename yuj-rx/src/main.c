@@ -1,9 +1,9 @@
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 
 #include "clk.h"
 #include "iwdg.h"
+#include "nrf24.h"
 #include "pwm.h"
 #include "rx_hw.h"
 #include "uart.h"
@@ -27,6 +27,14 @@ static void handle_line(char *line)
 {
     if (strcmp(line, "stat") == 0) {
         printf("rx alive, ms=%lu\r\n", (unsigned long)yjr_g_ms);
+        return;
+    }
+    if (strcmp(line, "radio") == 0) {
+        uint8_t st = 0;
+        uint8_t cfg = 0;
+        uint8_t rfch = 0;
+        yjr_nrf24_selftest(&st, &cfg, &rfch);
+        printf("nRF24 STATUS=0x%02X CONFIG=0x%02X RF_CH=0x%02X\r\n", st, cfg, rfch);
         return;
     }
     if (strncmp(line, "pwm all ", 8) == 0) {
@@ -82,6 +90,7 @@ int main(void)
     led_init();
     yjr_uart_init();
     yjr_pwm_init();
+    yjr_nrf24_init();
     setvbuf(stdout, NULL, _IONBF, 0); /* nano+nosys 默认全缓冲 */
     yjr_systick_init_1ms();
 

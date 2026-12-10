@@ -10,6 +10,7 @@ add_executable(yuj-rx.elf
     src/uart.c
     src/iwdg.c
     src/pwm.c
+    src/nrf24.c
     src/main.c)
 
 target_include_directories(yuj-rx.elf PRIVATE include)
