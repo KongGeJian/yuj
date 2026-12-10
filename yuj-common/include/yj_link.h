@@ -8,7 +8,7 @@
 #define YJ_LINK_BIND_CH 0 /* 绑定期固定信道 */
 #define YJ_LINK_BIND_ADDR {0x59, 0x42, 0x4E, 0x44, 0x21} /* "YBND!" */
 
-#define YJ_LINK_CH_DEFAULT 76 /* 2.476GHz；P4 起改跳频 */
+#define YJ_LINK_CH_DEFAULT 76 /* 保留：出厂/调试默认信道（当前正常路径用绑定 seed 的 hop0） */
 
 #define YJ_LINK_CTRL_WIDTH 19 /* 12ch 控制帧（无 cmd） */
 #define YJ_LINK_HB_WIDTH 5    /* 心跳帧 */

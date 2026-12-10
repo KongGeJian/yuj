@@ -36,7 +36,7 @@ typedef struct {
     uint16_t batt_cv;  /* 接收机电压，0.01V */
     bool up;           /* 链路是否在线：1s 内有有效心跳 */
     uint8_t bind;      /* yjc_link_bind_state_t */
-    bool bind_valid;   /* 本机绑定参数可用：NVS 记录已加载，或本次上电绑定成功 */
+    bool bind_valid;   /* 本次启动已应用绑定（含保存失败）；bind_stored 才代表已持久化 */
     bool bind_stored;  /* NVS 中确有绑定记录（加载成功且长度正确）；自动绑定的唯一判据 */
 } yjc_link_status_t;
 

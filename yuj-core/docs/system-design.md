@@ -118,7 +118,7 @@ for (;;) {
     signal_input_tick();                    /* 唤醒 input_task */
     bool fresh = take_input_done(1200);     /* µs 超时 */
     frame = build_ctrl_frame(snapshot, model, power_flags, hop_count);
-    radio_set_channel(yj_hop_channel(YJ_LINK_SEED_DEFAULT, (uint8_t)hop_count));   /* 130µs */
+    radio_set_channel(yj_hop_channel(s_bind.seed, (uint8_t)hop_count));   /* 130µs */
     radio_tx(frame);
     radio_rx_window(TELEM_WINDOW);          /* 1.2ms，收不到不算错 */
     if (telem_valid) { parse_telem(); lq_window_update(); echo_mismatch_count(); }
@@ -138,7 +138,7 @@ for (;;) {
 
 > 实现备注（P3/P4）：链路任务内用 `input_read_all_fast` 直读 ADS7828（1ms/事务、静默）；`svc_input` 迁移见 [todo.md](../../docs/todo.md) §1.3。
 
-> 实现备注（P5）：CFG 帧占用一个控制槽且不推进 hop（rx 收到 CFG 不换信道，保证后续应答对齐）；failsafe 预设只在链路 up 边沿下发一次。
+> 实现备注（P5）：CFG 占用一个 hop 槽并前移 hop；rx 靠 4.5ms 追帧桥接被 CFG 占用的 hop（rx 不得在 handle_cfg 刷新 µs 追帧时间戳）；failsafe 预设只在链路 up 边沿下发一次。
 
 ### 2.3 `svc_power` — 电源与充电
 

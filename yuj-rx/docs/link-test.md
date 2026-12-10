@@ -60,7 +60,7 @@ rx alive <ms> ms, frames=<n> bad=<n> hop=<n> ch=<n> lq_up=<n>% hb_tx=<n> hb_fail
 | lq_up | ≈99（打印期间不轮询，非射频丢包） |
 | hb_tx | **每 2s 增量 ≈500**（即 ≈250/s；累计值） |
 | hb_fail | 0（仅 800µs 发送超时；EN_AA=0，无 ACK 机制） |
-| cfg_fail | **0**（CFG 预设写入 Flash 失败计数；>0 = 预设已变但擦写失败） |
+| cfg_fail | **0**（CFG/绑定保存失败计数；>0 = 预设已变但擦写失败） |
 | fs | **0** 正常；**1** = failsafe 生效（≥500ms 无控制帧），恢复后回 0 |
 | bind | **0** 正常链路；**1** = 绑定模式（PB11 进入，ACCEPT 或 30s 超时后回 0） |
 
@@ -79,7 +79,7 @@ rx alive <ms> ms, frames=<n> bad=<n> hop=<n> ch=<n> lq_up=<n>% hb_tx=<n> hb_fail
 
 | 项 | 操作 | 预期 |
 |---|---|---|
-| failsafe | 断开 core ≥500ms | rx PA0=1000µs（其余 1500），PC13 1Hz 闪烁；串口 `fs=1`（状态行字段 `fs=%u`）；恢复后跟随控制帧 |
+| failsafe | 断开 core ≥500ms | rx PA0=1000µs（其余 1500），PC13 250ms 翻转（1Hz 周期）；串口 `fs=1`（状态行字段 `fs=%u`）；恢复后跟随控制帧 |
 | INIT 不输出 | rx 上电但 core 未开 | PA0 无脉冲（输出门控关闭），直到收到首个有效控制帧 |
 | CFG 下发 | core 链路 UP 后自动一次 | rx 串口 `cfg_fail=0`；预设 = ch0 1000µs、其余 1500µs，写入 Flash（断电保持） |
 | 绑定 | rx 上电 5s 内按住 PB11（PC13 4Hz；30s 无 REQUEST 自动退出）→ core 启动（NVS 无绑定时自动发起） | core 日志 `bind=1`（进行中）→ `bind=2 valid=1`；rx 串口 `bind=1`，ACCEPT 后回 0；双方重启后保持绑定 |
@@ -99,7 +99,7 @@ rx alive <ms> ms, frames=<n> bad=<n> hop=<n> ch=<n> lq_up=<n>% hb_tx=<n> hb_fail
 | core `link=0` | 1s 内未收到心跳（同上一条） |
 | rx `ch` 不轮转，或 core `echo_mismatch>0` | 两端 seed 不一致（见 §4）；原型仅允许单主站，双主站同 seed 会互干扰 |
 
-> 已知取舍：rx `lq_up` 为 1s 计数近似，core `up` 为简单存活判定；failsafe 留 P5。
+> 已知取舍：rx `lq_up` 为 1s 计数近似，core `up` 为简单存活判定。
 
 ## 7. 实测记录
 

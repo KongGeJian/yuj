@@ -150,7 +150,7 @@ static bool bind_parse_request(const uint8_t *buf, uint8_t len, yj_bind_frame_t 
 }
 
 /* 发送 ACCEPT；成功后调用方负责切回 PRX。超时取 1500µs：ACCEPT 需在 core 的应答窗内
- * 送达，800µs 在 250kbps 下偏紧（1 字节≈32µs，13 字节≈416µs 空中时间 + 启动）。 */
+ * 送达，800µs 在 250kbps 下偏紧（19B≈0.9ms 空中，1500µs 超时）。 */
 static bool bind_send_accept(const yj_bind_frame_t *req)
 {
     yj_bind_frame_t ack = {.msg = YJ_BIND_MSG_ACCEPT};

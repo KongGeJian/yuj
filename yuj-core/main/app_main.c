@@ -27,7 +27,8 @@ static void bind_retry_cb(void *arg)
         (void)esp_timer_stop(s_bind_retry);
         return;
     }
-    if (st.bind == YJC_LINK_BIND_TIMEOUT) {
+    /* 未绑定但链路可用时不打断（出厂默认两端可通信），仅在链路不可用时重试 */
+    if (!st.bind_valid && !st.bind_stored && st.bind == YJC_LINK_BIND_TIMEOUT && !st.up) {
         ESP_LOGI(TAG, "auto bind retry (hold PB11 on rx)");
         (void)yjc_link_bind_start();
     }
