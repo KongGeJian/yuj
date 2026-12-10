@@ -149,7 +149,14 @@ void yjr_nrf24_config(const uint8_t addr[5], uint8_t channel)
     yjr_nrf24_write_reg(0x07u, 0x70u);     /* 清 RX_DR/TX_DS/MAX_RT */
 }
 
-bool yjr_nrf24_send(const uint8_t *buf, uint8_t len)
+/* SysTick 未用于延时；按 ≈18 次空循环/µs（72MHz，-O2）粗略计时 */
+static void delay_us_approx(uint32_t us)
+{
+    for (volatile uint32_t i = 0; i < us * 18u; i++) { /* ≈1µs @72MHz, -O2 */
+    }
+}
+
+bool yjr_nrf24_send(const uint8_t *buf, uint8_t len, uint32_t timeout_us)
 {
     yjr_nrf24_mode_tx();
     yjr_nrf24_flush(NRF_CMD_FLUSH_TX);
@@ -163,18 +170,23 @@ bool yjr_nrf24_send(const uint8_t *buf, uint8_t len)
     for (volatile unsigned i = 0; i < 180u; i++) { /* ≈12µs @72MHz */
     }
     NRF_CE_LOW();
-    for (uint32_t t = 0; t < 1000u; t++) { /* ≈2ms 上限（每轮 status 约 2µs） */
+    for (uint32_t elapsed = 0u;; elapsed += 10u) {
         uint8_t st = yjr_nrf24_status();
         if (st & NRF_ST_TX_DS) {
             yjr_nrf24_write_reg(NRF_REG_STATUS, NRF_ST_TX_DS);
             return true;
         }
         if (st & NRF_ST_MAX_RT) {
+            yjr_nrf24_flush(NRF_CMD_FLUSH_TX);
             yjr_nrf24_write_reg(NRF_REG_STATUS, NRF_ST_MAX_RT);
             return false;
         }
+        if (elapsed >= timeout_us) {
+            yjr_nrf24_flush(NRF_CMD_FLUSH_TX);
+            return false;
+        }
+        delay_us_approx(10u);
     }
-    return false;
 }
 
 bool yjr_nrf24_rx_ready(void)

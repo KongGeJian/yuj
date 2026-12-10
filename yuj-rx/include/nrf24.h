@@ -18,6 +18,6 @@ void yjr_nrf24_flush(uint8_t flush_cmd);
 void yjr_nrf24_mode_tx(void);
 void yjr_nrf24_mode_rx(void);
 void yjr_nrf24_config(const uint8_t addr[5], uint8_t channel);
-bool yjr_nrf24_send(const uint8_t *buf, uint8_t len);
+bool yjr_nrf24_send(const uint8_t *buf, uint8_t len, uint32_t timeout_us);
 bool yjr_nrf24_rx_ready(void);
 bool yjr_nrf24_get_payload(uint8_t *buf, uint8_t len);

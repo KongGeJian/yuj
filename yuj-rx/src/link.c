@@ -56,7 +56,7 @@ void yjr_link_poll(void)
     };
     uint8_t out[YJ_LINK_HB_WIDTH];
     if (yj_hb_encode(out, sizeof(out), &hb) == YJ_LINK_HB_WIDTH) {
-        (void)yjr_nrf24_send(out, sizeof(out));
+        (void)yjr_nrf24_send(out, sizeof(out), 400u);
     }
     yjr_nrf24_mode_rx();
 }
