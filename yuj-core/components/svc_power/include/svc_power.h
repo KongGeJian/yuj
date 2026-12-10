@@ -10,34 +10,43 @@ extern "C" {
 #endif
 
 /**
- * 电源服务：TCA9555 #2 P1 充电状态 + 电池 ADC。
- * 50ms 轮询、3 次确认；IP LED 1.5s 窗口判闪；电量 100ms 中值 + EMA。
- * 事件走 YJC_EVENT_POWER（状态变化/整百分比变化/低电/严重低电）。
+ * 电源服务：50ms 轮询 TCA9555 #2 P1 充电位 → 3 拍一致去抖的状态机；
+ * 100ms 采一次电池 → 5 点中值 + EMA 平滑 → 0–100 电量等级。
+ * 充电状态/电量百分比/低电边沿走 YJC_EVENT_POWER，连续值只走快照。
+ * power 服务是快照唯一写者，消费方只读。
+ *
+ * 充电判据（pcb.md §2.3.2）：CHRG 低 = 快充；IP LED 低 = 慢充；IP LED 在
+ * 1.5s 窗口内翻转 ≥3 次 = 故障；无活动且电池 ≥8.3V = 充满。
+ * 优先级 FAULT > FAST > SLOW > FULL > NONE。
+ *
+ * 依赖：共享 I2C1 上的 yjc_io_init() 已由输入服务/启动流程完成；电量 HAL
+ * （yjc_power_init）由本服务 init 负责。
  */
 
 typedef enum {
     YJC_CHARGE_NONE = 0,
-    YJC_CHARGE_SLOW,   /* IP2326 慢充：IP LED 亮 */
-    YJC_CHARGE_FAST,   /* TP5100 快充：CHRG 低 */
+    YJC_CHARGE_SLOW,
+    YJC_CHARGE_FAST,
     YJC_CHARGE_FULL,
     YJC_CHARGE_FAULT
 } yjc_charge_state_t;
 
 typedef struct {
     yjc_charge_state_t charge;
-    uint16_t mv;       /* 电池电压（含单点校准系数，默认 1.0） */
-    uint8_t level;     /* 0–100（6.0–8.4V 线性） */
-    bool low;          /* ≤6.4V（0.1V 回差） */
-    bool critical;     /* ≤6.1V（0.1V 回差） */
+    uint16_t mv; /* EMA 后的电池电压（mV） */
+    uint8_t level; /* 0–100 */
+    bool low;      /* ≤6.4V（0.1V 回差） */
+    bool critical; /* ≤6.1V（0.1V 回差） */
     uint32_t seq;
 } yjc_power_snapshot_t;
 
+/** 初始化电量 HAL 与服务状态，可重复调用无副作用。 */
 esp_err_t yjc_power_service_init(void);
 
-/** 启动 50ms 任务（优先级 4、core 0、栈 3072）。 */
+/** 创建 50ms 电源任务（优先级 4、core 0、栈 3072）。 */
 esp_err_t yjc_power_service_start(void);
 
-/** 拷贝最新快照；未启动返回 false。 */
+/** 拷贝最新快照；服务未启动返回 false。 */
 bool yjc_power_snapshot(yjc_power_snapshot_t *out);
 
 #ifdef __cplusplus

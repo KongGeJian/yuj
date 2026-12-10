@@ -1,12 +1,10 @@
 #include "svc_power.h"
 
 #include <stdatomic.h>
-#include <stddef.h>
 #include <string.h>
 
 #include "board.h"
 #include "esp_event.h"
-#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "hal_io.h"
@@ -15,271 +13,365 @@
 
 ESP_EVENT_DEFINE_BASE(YJC_EVENT_POWER);
 
-#define POWER_TASK_NAME "svc_power"
-#define POWER_TASK_PRIO 4
+/* ---- 服务常量 ---- */
+#define POWER_TASK_NAME  "svc_power"
+#define POWER_TASK_PRIO  4
 #define POWER_TASK_STACK 3072
-#define POWER_TASK_CORE 0
-#define POWER_PERIOD_MS 50
-#define POWER_CONFIRM_SAMPLES 3
-#define POWER_BATT_PERIOD_TICKS 2 /* 100ms */
-#define POWER_IP_BLINK_WINDOW_US 1500000
-#define POWER_IP_BLINK_MIN_TOGGLES 3
+#define POWER_TASK_CORE  0
+#define POWER_PERIOD_MS  50
 
-#define BATT_MV_FULL 8400
-#define BATT_MV_EMPTY 6000
-#define BATT_LOW_MV 6400
-#define BATT_LOW_CLEAR_MV 6500
-#define BATT_CRIT_MV 6100
-#define BATT_CRIT_CLEAR_MV 6200
+/* ---- 充电状态机 ---- */
+#define POWER_DEBOUNCE_N     3  /* 连续 3 拍一致才切换 */
+#define POWER_LED_WINDOW_N   30 /* 30 × 50ms = 1.5s */
+#define POWER_LED_FAULT_EDGES 3 /* 窗口内翻转 ≥3 次 → 故障 */
+#define POWER_FULL_MV        8300
 
-static yjc_power_snapshot_t s_buf[2];
-static atomic_uint s_idx;
-static uint32_t s_seq;
-static bool s_started;
+/* board.h：当前板 P1_4 未接 STDBY（实为 EXT_IO#2）；改板接入后置 1 启用低有效判满。 */
+#ifndef YJC_POWER_STDBY_CONNECTED
+#define YJC_POWER_STDBY_CONNECTED 0
+#endif
 
-/* 充电状态去抖 */
-static yjc_charge_state_t s_chg_stable = YJC_CHARGE_NONE;
-static yjc_charge_state_t s_chg_candidate = YJC_CHARGE_NONE;
-static uint8_t s_chg_same;
+/* ---- 电量 ---- */
+#define POWER_BATT_DIV        2 /* 每 2 拍采样 = 100ms */
+#define POWER_BATT_MEDIAN_N   5
+#define POWER_BATT_EMA_SHIFT  2 /* α = 1/4 */
+#define POWER_LEVEL_MIN_MV    6000
+#define POWER_LEVEL_SPAN_MV   2400 /* 6.0–8.4V */
+#define POWER_LOW_MV          6400
+#define POWER_LOW_CLEAR_MV    6500 /* 0.1V 回差 */
+#define POWER_CRIT_MV         6100
+#define POWER_CRIT_CLEAR_MV   6200 /* 0.1V 回差 */
 
-/* IP LED 闪烁检测 */
-static bool s_ip_led_last;
-static uint32_t s_ip_toggles;
-static int64_t s_ip_window_start_us;
+/* ---- 运行态（仅电源任务写） ---- */
+static yjc_charge_state_t s_charge;
+static yjc_charge_state_t s_cand;
+static uint8_t s_cand_n;
 
-/* 电量 */
-static uint16_t s_batt_hist[5];
-static uint8_t s_batt_hist_n;
-static uint8_t s_batt_hist_pos;
-static uint16_t s_batt_ema_mv;
-static bool s_batt_ema_valid;
-static uint8_t s_level_last = 0xFF;
+static bool s_led_hist[POWER_LED_WINDOW_N];
+static uint8_t s_led_pos;
+static bool s_led_seen;
+
+static int32_t s_med_buf[POWER_BATT_MEDIAN_N];
+static uint8_t s_med_pos;
+static uint8_t s_med_n;
+static int32_t s_ema_mv;
+static bool s_ema_seen;
+
+static uint16_t s_mv;
+static uint8_t s_level;
 static bool s_low;
 static bool s_critical;
-static bool s_low_posted;
-static bool s_crit_posted;
 
-static uint16_t median5(const uint16_t *v, uint8_t n)
+static uint32_t s_tick;
+static uint32_t s_seq;
+
+/* ---- 快照双缓冲 ---- */
+static yjc_power_snapshot_t s_buf[2];
+static atomic_uint s_snap_idx;
+static atomic_bool s_started;
+static bool s_inited;
+static TaskHandle_t s_task;
+
+static bool stdby_full(uint8_t p1)
 {
-    uint16_t t[5];
-    memcpy(t, v, sizeof(uint16_t) * n);
-    for (uint8_t i = 1; i < n; i++) {
-        uint16_t x = t[i];
-        int8_t j = (int8_t)i - 1;
-        while (j >= 0 && t[j] > x) {
-            t[j + 1] = t[j];
-            j--;
-        }
-        t[j + 1] = x;
-    }
-    return t[n / 2u];
+#if YJC_POWER_STDBY_CONNECTED
+    return ((p1 >> BOARD_TCA2_P1_TP5100_STDBY) & 1u) == 0u;
+#else
+    (void)p1;
+    return false;
+#endif
 }
 
-static yjc_charge_state_t decode_charge(uint8_t bits, bool *ip_low)
+static void led_history_push(bool led_low)
 {
-    bool chrg_low = ((bits >> BOARD_TCA2_P1_TP5100_CHRG) & 1u) == 0;
-    bool ip = ((bits >> BOARD_TCA2_P1_IP2326_LED) & 1u) == 0;
-    bool stdby_low = ((bits >> BOARD_TCA2_P1_TP5100_STDBY) & 1u) == 0;
-    *ip_low = ip;
+    if (!s_led_seen) {
+        for (uint8_t i = 0; i < POWER_LED_WINDOW_N; i++) {
+            s_led_hist[i] = led_low;
+        }
+        s_led_pos = 0;
+        s_led_seen = true;
+        return;
+    }
+    s_led_pos = (uint8_t)((s_led_pos + 1u) % POWER_LED_WINDOW_N);
+    s_led_hist[s_led_pos] = led_low;
+}
 
+/* 最近 1.5s 内相邻样本翻转次数 ≥3 → 闪烁故障。 */
+static bool led_blink_fault(void)
+{
+    uint8_t edges = 0;
+    for (uint8_t i = 1; i < POWER_LED_WINDOW_N; i++) {
+        uint8_t prev = (uint8_t)((s_led_pos + i - 1u) % POWER_LED_WINDOW_N);
+        uint8_t cur = (uint8_t)((s_led_pos + i) % POWER_LED_WINDOW_N);
+        if (s_led_hist[prev] != s_led_hist[cur]) {
+            edges++;
+        }
+    }
+    return edges >= POWER_LED_FAULT_EDGES;
+}
+
+/* 优先级 FAULT > FAST > SLOW > FULL > NONE。 */
+static yjc_charge_state_t decode_charge(uint8_t p1, bool chrg_low, bool led_low, bool blink_fault)
+{
+    if (blink_fault) {
+        return YJC_CHARGE_FAULT;
+    }
     if (chrg_low) {
         return YJC_CHARGE_FAST;
     }
-    if (ip) {
+    if (led_low) {
         return YJC_CHARGE_SLOW;
     }
-    if (stdby_low) {
+    if (stdby_full(p1)) {
+        return YJC_CHARGE_FULL;
+    }
+    if (s_mv >= POWER_FULL_MV) {
         return YJC_CHARGE_FULL;
     }
     return YJC_CHARGE_NONE;
 }
 
-static void publish(const yjc_power_snapshot_t *snap)
-{
-    unsigned cur = atomic_load_explicit(&s_idx, memory_order_relaxed);
-    unsigned next = cur ^ 1u;
-    s_seq++;
-    s_buf[next] = *snap;
-    s_buf[next].seq = s_seq;
-    atomic_store_explicit(&s_idx, next, memory_order_release);
-}
-
-static void post_event(yjc_power_event_id_t id, const yjc_power_snapshot_t *snap)
-{
-    yjc_power_event_t ev = {
-        .charge_state = (uint8_t)snap->charge,
-        .level = snap->level,
-        .mv = snap->mv,
-    };
-    (void)esp_event_post(YJC_EVENT_POWER, (int32_t)id, &ev, sizeof(ev), 0);
-}
-
-/* 返回 true 表示充电态发生变化 */
 static bool charge_tick(void)
 {
-    uint8_t bits = 0;
-    if (io_read_charge_status(&bits) != ESP_OK) {
-        return false; /* 保持上一状态，不误报 */
+    uint8_t p1 = 0;
+    if (io_read_charge_status(&p1) != ESP_OK) {
+        return false; /* I2C 失败：保持上一稳定态 */
     }
 
-    bool ip_low = false;
-    yjc_charge_state_t raw = decode_charge(bits, &ip_low);
+    bool chrg_low = ((p1 >> BOARD_TCA2_P1_TP5100_CHRG) & 1u) == 0u;
+    bool led_low = ((p1 >> BOARD_TCA2_P1_IP2326_LED) & 1u) == 0u;
+    led_history_push(led_low);
 
-    int64_t now_us = esp_timer_get_time();
-    if (s_ip_window_start_us == 0) {
-        s_ip_window_start_us = now_us;
-        s_ip_led_last = ip_low;
-    } else if (ip_low != s_ip_led_last) {
-        s_ip_led_last = ip_low;
-        s_ip_toggles++;
+    yjc_charge_state_t raw = decode_charge(p1, chrg_low, led_low, led_blink_fault());
+    if (raw == s_charge) {
+        s_cand = raw;
+        s_cand_n = 0;
+        return false;
     }
-    if ((now_us - s_ip_window_start_us) >= POWER_IP_BLINK_WINDOW_US) {
-        if (s_ip_toggles >= POWER_IP_BLINK_MIN_TOGGLES) {
-            raw = YJC_CHARGE_FAULT;
-            s_chg_candidate = raw;
-            s_chg_same = POWER_CONFIRM_SAMPLES;
-        }
-        s_ip_window_start_us = now_us;
-        s_ip_toggles = 0;
-    }
-
-    if (raw == YJC_CHARGE_FAULT) {
-        /* 已在上面直通 */
-    } else if (raw == s_chg_candidate) {
-        if (s_chg_same < POWER_CONFIRM_SAMPLES) {
-            s_chg_same++;
+    if (raw == s_cand) {
+        if (s_cand_n < UINT8_MAX) {
+            s_cand_n++;
         }
     } else {
-        s_chg_candidate = raw;
-        s_chg_same = 1;
+        s_cand = raw;
+        s_cand_n = 1;
     }
-
-    if (s_chg_same >= POWER_CONFIRM_SAMPLES && s_chg_stable != s_chg_candidate) {
-        s_chg_stable = s_chg_candidate;
+    if (s_cand_n >= POWER_DEBOUNCE_N) {
+        s_charge = raw;
+        s_cand_n = 0;
         return true;
     }
     return false;
 }
 
-static void battery_tick(yjc_power_snapshot_t *snap)
+static int32_t median_push(int32_t v)
 {
-    int mv = 0;
-    if (power_read_battery_mv(&mv) != ESP_OK || mv <= 0) {
-        return;
+    s_med_buf[s_med_pos] = v;
+    s_med_pos = (uint8_t)((s_med_pos + 1u) % POWER_BATT_MEDIAN_N);
+    if (s_med_n < POWER_BATT_MEDIAN_N) {
+        s_med_n++;
     }
-    if (mv > BATT_MV_FULL) {
-        mv = BATT_MV_FULL;
-    }
-    s_batt_hist[s_batt_hist_pos] = (uint16_t)mv;
-    s_batt_hist_pos = (uint8_t)((s_batt_hist_pos + 1u) % 5u);
-    if (s_batt_hist_n < 5u) {
-        s_batt_hist_n++;
-    }
-    uint16_t med = median5(s_batt_hist, s_batt_hist_n);
-    if (!s_batt_ema_valid) {
-        s_batt_ema_mv = med;
-        s_batt_ema_valid = true;
-    } else {
-        s_batt_ema_mv = (uint16_t)((3u * s_batt_ema_mv + med) / 4u);
-    }
-    snap->mv = s_batt_ema_mv;
 
-    int32_t lv = ((int32_t)s_batt_ema_mv - BATT_MV_EMPTY) * 100 / (BATT_MV_FULL - BATT_MV_EMPTY);
+    int32_t sorted[POWER_BATT_MEDIAN_N];
+    for (uint8_t i = 0; i < s_med_n; i++) {
+        sorted[i] = s_med_buf[i];
+    }
+    for (uint8_t i = 1; i < s_med_n; i++) {
+        int32_t key = sorted[i];
+        int8_t j = (int8_t)i - 1;
+        while (j >= 0 && sorted[j] > key) {
+            sorted[j + 1] = sorted[j];
+            j--;
+        }
+        sorted[j + 1] = key;
+    }
+    return sorted[s_med_n / 2u];
+}
+
+static uint8_t level_from_mv(uint16_t mv)
+{
+    int32_t lv = ((int32_t)mv - POWER_LEVEL_MIN_MV) * 100 / POWER_LEVEL_SPAN_MV;
     if (lv < 0) {
         lv = 0;
-    }
-    if (lv > 100) {
+    } else if (lv > 100) {
         lv = 100;
     }
-    snap->level = (uint8_t)lv;
+    return (uint8_t)lv;
+}
 
-    if (!s_low && s_batt_ema_mv <= BATT_LOW_MV) {
-        s_low = true;
-    } else if (s_low && s_batt_ema_mv > BATT_LOW_CLEAR_MV) {
-        s_low = false;
+static void battery_tick(bool *level_changed, bool *low_edge, bool *critical_edge)
+{
+    int mv_raw = 0;
+    if (power_read_battery_mv(&mv_raw) != ESP_OK) {
+        return; /* 读失败：保持上一电量 */
     }
-    if (!s_critical && s_batt_ema_mv <= BATT_CRIT_MV) {
-        s_critical = true;
-    } else if (s_critical && s_batt_ema_mv > BATT_CRIT_CLEAR_MV) {
-        s_critical = false;
+    int32_t med = median_push(mv_raw);
+
+    if (!s_ema_seen) {
+        s_ema_mv = med;
+        s_ema_seen = true;
+    } else {
+        s_ema_mv += (med - s_ema_mv) / (1 << POWER_BATT_EMA_SHIFT);
     }
+    if (s_ema_mv < 0) {
+        s_ema_mv = 0;
+    } else if (s_ema_mv > UINT16_MAX) {
+        s_ema_mv = UINT16_MAX;
+    }
+    s_mv = (uint16_t)s_ema_mv;
+
+    uint8_t level = level_from_mv(s_mv);
+    if (level != s_level) {
+        s_level = level;
+        *level_changed = true;
+    }
+
+    bool critical = s_critical;
+    if (s_mv <= POWER_CRIT_MV) {
+        critical = true;
+    } else if (s_mv > POWER_CRIT_CLEAR_MV) {
+        critical = false;
+    }
+
+    bool low = s_low;
+    if (s_mv <= POWER_LOW_MV) {
+        low = true;
+    } else if (s_mv > POWER_LOW_CLEAR_MV) {
+        low = false;
+    }
+    if (critical) {
+        low = true; /* 严重低电必然同时低电 */
+    }
+
+    *critical_edge = critical && !s_critical;
+    *low_edge = low && !s_low;
+    s_critical = critical;
+    s_low = low;
+}
+
+static void publish_snapshot(void)
+{
+    unsigned cur = atomic_load_explicit(&s_snap_idx, memory_order_relaxed);
+    unsigned next = cur ^ 1u;
+    yjc_power_snapshot_t *snap = &s_buf[next];
+
+    snap->charge = s_charge;
+    snap->mv = s_mv;
+    snap->level = s_level;
     snap->low = s_low;
     snap->critical = s_critical;
+    snap->seq = ++s_seq;
+
+    atomic_store_explicit(&s_snap_idx, next, memory_order_release);
+}
+
+static void post_power_event(int32_t event_id)
+{
+    yjc_power_event_t evt = {
+        .charge_state = (uint8_t)s_charge,
+        .level = s_level,
+        .mv = s_mv,
+    };
+    /* 实时任务：不等待；默认事件循环不存在时静默丢弃 */
+    (void)esp_event_post(YJC_EVENT_POWER, event_id, &evt, sizeof(evt), 0);
+}
+
+static void power_tick(void)
+{
+    bool charge_changed = charge_tick();
+
+    bool level_changed = false;
+    bool low_edge = false;
+    bool critical_edge = false;
+    if ((s_tick & 1u) == 0u) {
+        battery_tick(&level_changed, &low_edge, &critical_edge);
+    }
+    s_tick++;
+
+    publish_snapshot();
+
+    if (charge_changed) {
+        post_power_event(YJC_CHARGE_CHANGED);
+    }
+    if (level_changed) {
+        post_power_event(YJC_BATT_LEVEL);
+    }
+    if (low_edge) {
+        post_power_event(YJC_BATT_LOW);
+    }
+    if (critical_edge) {
+        post_power_event(YJC_BATT_CRITICAL);
+    }
 }
 
 static void power_task(void *arg)
 {
     (void)arg;
     TickType_t next = xTaskGetTickCount();
-    uint32_t tick = 0;
     for (;;) {
-        bool chg_changed = charge_tick();
-
-        yjc_power_snapshot_t snap;
-        memset(&snap, 0, sizeof(snap));
-        snap.charge = s_chg_stable;
-        snap.mv = s_batt_ema_mv;
-        snap.level = s_level_last == 0xFF ? 0u : s_level_last;
-        snap.low = s_low;
-        snap.critical = s_critical;
-
-        if ((tick % POWER_BATT_PERIOD_TICKS) == 0u) {
-            battery_tick(&snap);
-            if (snap.level != s_level_last) {
-                s_level_last = snap.level;
-                post_event(YJC_BATT_LEVEL, &snap);
-            }
-            if (snap.low && !s_low_posted) {
-                s_low_posted = true;
-                post_event(YJC_BATT_LOW, &snap);
-            } else if (!snap.low) {
-                s_low_posted = false;
-            }
-            if (snap.critical && !s_crit_posted) {
-                s_crit_posted = true;
-                post_event(YJC_BATT_CRITICAL, &snap);
-            } else if (!snap.critical) {
-                s_crit_posted = false;
-            }
-        }
-
-        publish(&snap);
-        if (chg_changed) {
-            post_event(YJC_CHARGE_CHANGED, &snap);
-        }
-
-        tick++;
+        power_tick();
         vTaskDelayUntil(&next, pdMS_TO_TICKS(POWER_PERIOD_MS));
     }
 }
 
 esp_err_t yjc_power_service_init(void)
 {
+    if (s_inited) {
+        return ESP_OK;
+    }
+    esp_err_t err = yjc_power_init();
+    if (err != ESP_OK) {
+        return err;
+    }
+
+    s_charge = YJC_CHARGE_NONE;
+    s_cand = YJC_CHARGE_NONE;
+    s_cand_n = 0;
+    memset(s_led_hist, 0, sizeof(s_led_hist));
+    s_led_pos = 0;
+    s_led_seen = false;
+    memset(s_med_buf, 0, sizeof(s_med_buf));
+    s_med_pos = 0;
+    s_med_n = 0;
+    s_ema_mv = 0;
+    s_ema_seen = false;
+    s_mv = 0;
+    s_level = 0;
+    s_low = false;
+    s_critical = false;
+    s_tick = 0;
+    s_seq = 0;
     memset(s_buf, 0, sizeof(s_buf));
-    s_buf[0].charge = YJC_CHARGE_NONE;
-    atomic_store_explicit(&s_idx, 0u, memory_order_relaxed);
+    atomic_store(&s_snap_idx, 0);
+    atomic_store(&s_started, false);
+    s_task = NULL;
+    s_inited = true;
     return ESP_OK;
 }
 
 esp_err_t yjc_power_service_start(void)
 {
-    if (s_started) {
+    if (s_task) {
         return ESP_OK;
     }
-    if (xTaskCreatePinnedToCore(power_task, POWER_TASK_NAME, POWER_TASK_STACK, NULL, POWER_TASK_PRIO, NULL,
+    if (!s_inited) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    if (xTaskCreatePinnedToCore(power_task, POWER_TASK_NAME, POWER_TASK_STACK, NULL, POWER_TASK_PRIO, &s_task,
                                 POWER_TASK_CORE) != pdPASS) {
+        s_task = NULL;
         return ESP_ERR_NO_MEM;
     }
-    s_started = true;
+    atomic_store(&s_started, true);
     return ESP_OK;
 }
 
 bool yjc_power_snapshot(yjc_power_snapshot_t *out)
 {
-    if (out == NULL) {
+    if (!out) {
         return false;
     }
-    unsigned cur = atomic_load_explicit(&s_idx, memory_order_acquire);
-    memcpy(out, &s_buf[cur], sizeof(*out));
-    return true;
+    unsigned idx = atomic_load_explicit(&s_snap_idx, memory_order_acquire);
+    *out = s_buf[idx];
+    return atomic_load_explicit(&s_started, memory_order_relaxed);
 }
