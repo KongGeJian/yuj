@@ -36,8 +36,9 @@ typedef struct {
 #define GPIOB ((rx_gpio_t *)0x40010C00u)
 #define GPIOC ((rx_gpio_t *)0x40011000u)
 
-/* cnf: 00 模拟/浮空输入用 01；10 上拉输入或通用输出；11 复用输出
- * mode: 00 输入；10 输出 2MHz；11 输出 50MHz */
+/* 输出：cnf 00 通用推挽 / 01 通用开漏 / 10 复用推挽 / 11 复用开漏
+ * 输入：cnf 00 模拟 / 01 浮空 / 10 上拉或下拉（ODR 选择）
+ * mode：00 输入；10 输出 2MHz；11 输出 50MHz */
 static inline void rx_gpio_cfg(rx_gpio_t *g, unsigned pin, unsigned cnf, unsigned mode)
 {
     volatile uint32_t *cr = (pin < 8u) ? &g->CRL : &g->CRH;

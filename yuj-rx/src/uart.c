@@ -5,7 +5,7 @@
 void yjr_uart_init(void)
 {
     RCC_APB2ENR |= RCC_APB2ENR_USART1EN | RCC_APB2ENR_IOPAEN;
-    rx_gpio_cfg(GPIOA, 9u, 0x3u, 0x3u);  /* TX 复用推挽 50MHz */
+    rx_gpio_cfg(GPIOA, 9u, 0x2u, 0x3u);  /* TX 复用推挽 50MHz */
     rx_gpio_cfg(GPIOA, 10u, 0x1u, 0x0u); /* RX 浮空输入 */
     USART1->BRR = 625u;                  /* 72MHz / 115200 */
     USART1->CR1 = (1u << 13) | (1u << 3) | (1u << 2); /* UE | TE | RE */

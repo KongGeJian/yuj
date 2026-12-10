@@ -2,7 +2,7 @@
 
 #include <stdint.h>
 
-extern volatile uint32_t g_ms;
+extern volatile uint32_t yjr_g_ms;
 
-void clk_init_72mhz(void);
-void systick_init_1ms(void);
+void yjr_clk_init_72mhz(void);
+void yjr_systick_init_1ms(void);

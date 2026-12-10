@@ -7,7 +7,7 @@
 
 void SysTick_Handler(void)
 {
-    g_ms++;
+    yjr_g_ms++;
 }
 
 static void led_init(void)
@@ -19,10 +19,11 @@ static void led_init(void)
 
 int main(void)
 {
-    clk_init_72mhz();
+    yjr_clk_init_72mhz();
     led_init();
     yjr_uart_init();
-    systick_init_1ms();
+    setvbuf(stdout, NULL, _IONBF, 0); /* nano+nosys 默认全缓冲 */
+    yjr_systick_init_1ms();
 
     printf("\r\nyuj-rx boot: 72MHz, build %s %s\r\n", __DATE__, __TIME__);
     yjr_iwdg_init_ms(1000u);
@@ -30,10 +31,10 @@ int main(void)
     uint32_t last = 0;
     for (;;) {
         yjr_iwdg_feed();
-        if (g_ms - last >= 1000u) {
-            last = g_ms;
+        if (yjr_g_ms - last >= 1000u) {
+            last = yjr_g_ms;
             GPIOC->ODR ^= (1u << 13);
-            printf("rx alive %lu ms\r\n", (unsigned long)g_ms);
+            printf("rx alive %lu ms\r\n", (unsigned long)yjr_g_ms);
         }
         int c = yjr_uart_getc();
         if (c >= 0) {
