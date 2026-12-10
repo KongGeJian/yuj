@@ -12,6 +12,7 @@
 #include "svc_model.h"
 #include "svc_power.h"
 #include "svc_storage.h"
+#include "app_ui.h"
 
 static const char *TAG = "yjc";
 
@@ -66,7 +67,12 @@ void app_main(void)
         ESP_LOGE(TAG, "feedback start failed");
     }
 
-    /* UI（C2）与链路主站（C3）后续接入；此处 1Hz 串口监控验证服务层 */
+    /* UI（C2）：LVGL 端口 + splash；失败降级继续（串口仍可验证服务层） */
+    if (yjc_ui_init() != ESP_OK) {
+        ESP_LOGE(TAG, "ui init failed");
+    }
+
+    /* 链路主站（C3）后续接入；此处 1Hz 串口监控验证服务层 */
     uint32_t tick = 0;
     for (;;) {
         yjc_input_snapshot_t in;
