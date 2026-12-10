@@ -88,8 +88,9 @@ static void link_task(void *arg)
                 st.lq_up = hb.lq_up;
                 st.batt_cv = hb.batt_cv;
                 if (hb.hop_echo != hop) {
-                    /* 诊断计数：正常恒 0（rx 回传帧内 hop，主站恒等）。
-                     * 失步自愈由 rx 扫频完成，这里不声称能校正跳频。 */
+                    /* 诊断计数：单主站下 rx 回传帧内 hop，条件恒假，echo_mismatch 应恒 0；
+                     * hop = hb.hop_echo 只是防御性回退。失步自愈由 rx 扫频完成，
+                     * 这里不声称能校正跳频。 */
                     hop = hb.hop_echo;
                     st.echo_mismatch++;
                 }
