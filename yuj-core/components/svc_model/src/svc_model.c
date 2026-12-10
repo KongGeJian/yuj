@@ -197,6 +197,11 @@ const yjc_model_t *yjc_model_at(uint8_t idx)
     return (idx < s_db.count) ? &s_db.list[idx] : NULL;
 }
 
+yjc_model_t *yjc_model_edit(uint8_t idx)
+{
+    return (idx < s_db.count) ? &s_db.list[idx] : NULL;
+}
+
 uint8_t yjc_model_current_index(void)
 {
     return s_db.cur;

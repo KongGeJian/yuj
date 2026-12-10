@@ -48,6 +48,9 @@ esp_err_t yjc_model_init(void);
 
 uint8_t yjc_model_count(void);
 const yjc_model_t *yjc_model_at(uint8_t idx);
+
+/** UI 编辑用可变指针（仅 UI 写；改后调 yjc_model_save）。 */
+yjc_model_t *yjc_model_edit(uint8_t idx);
 uint8_t yjc_model_current_index(void);
 const yjc_model_t *yjc_model_current(void);
 
