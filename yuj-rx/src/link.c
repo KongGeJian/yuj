@@ -18,6 +18,11 @@ _Static_assert(YJ_CFG_LEN == YJ_LINK_CTRL_WIDTH, "cfg/ctrl radio payload width m
 
 _Static_assert(YJ_BIND_LEN == YJ_LINK_CTRL_WIDTH, "bind/ctrl radio payload width mismatch");
 
+#define YJR_CHASE_GAP_US 4500u   /* 静默起追帧 */
+#define YJR_CHASE_MAX_HOPS 100u  /* 最多预测 400ms（100×4ms） */
+#define YJR_CHASE_MAX_US 400000u /* 超出转扫频；与 MAX_HOPS×4ms 保持一致 */
+#define YJR_BIND_TIMEOUT_MS 30000u /* 绑定模式无 REQUEST 超时退出 */
+
 static yjr_link_stat_t s_stat;
 static uint32_t s_win_frames;
 static uint32_t s_seed = YJ_LINK_SEED_DEFAULT; /* 绑定后由 flashcfg 覆盖 */
@@ -25,6 +30,7 @@ static uint8_t s_hop; /* 最近一次收到的 hop */
 static bool s_synced;
 static uint32_t s_last_rx_us;
 static bool s_bind_active;
+static uint32_t s_bind_start_ms; /* 进入绑定模式的 yjr_g_ms */
 
 static uint8_t s_armed_hop; /* 当前监听信道对应的 hop */
 static uint8_t s_sweep_idx; /* 0 = 未扫频；1..YJ_HOP_COUNT */
@@ -74,6 +80,7 @@ void yjr_link_init(void)
     s_last_rx_ms = 0u;
     s_last_rx_us = 0u;
     s_bind_active = false;
+    s_bind_start_ms = 0u;
     s_failsafe_flag = false;
     s_failsafe_pending = false;
     s_link_enabled = false;
@@ -118,6 +125,7 @@ bool yjr_bind_enter(void)
     yjr_nrf24_write_reg(0x11u, YJ_BIND_LEN); /* RX_PW_P0 */
     yjr_nrf24_mode_rx();
     s_bind_active = true;
+    s_bind_start_ms = yjr_g_ms;
     /* 绑定期不接受链路判定：避免进入 failsafe 输出预设 */
     s_link_enabled = false;
     s_failsafe_flag = false;
@@ -134,6 +142,11 @@ bool yjr_bind_active(void)
 bool yjr_bind_poll(void)
 {
     if (!s_bind_active) {
+        return false;
+    }
+    /* 防止 PB11 误按长期停在绑定信道：超时回正常链路，沿用 flashcfg 现有绑定 */
+    if ((yjr_g_ms - s_bind_start_ms) > YJR_BIND_TIMEOUT_MS) {
+        yjr_link_apply_cfg(); /* 内含 s_bind_active = false */
         return false;
     }
     uint8_t buf[YJ_BIND_LEN];
@@ -320,16 +333,18 @@ void yjr_link_poll(void)
     uint32_t now = yjr_us_now();
 
     /* 逐拍追信道：静默 4.5ms 起每 4ms 时基前进一个 hop，覆盖全部预测静默（≤400ms） */
-    if (s_synced && (now - s_last_rx_us) >= 4500u && (now - s_last_rx_us) < 400000u &&
+    if (s_synced && (now - s_last_rx_us) >= YJR_CHASE_GAP_US &&
+        (now - s_last_rx_us) < YJR_CHASE_MAX_US &&
         (s_last_arm_us == 0u || (now - s_last_arm_us) >= 4000u) &&
-        (uint8_t)(s_armed_hop - s_hop) < 100u) {
+        (uint8_t)(s_armed_hop - s_hop) < YJR_CHASE_MAX_HOPS) {
         s_armed_hop++;
         rx_arm(yj_hop_channel(s_seed, s_armed_hop));
         s_last_arm_us = now;
     }
 
-    /* 失步重同步：>400ms 无帧（追信道已到预测静默尽头），非阻塞地按跳频序列逐信道试探 */
-    if ((now - s_last_rx_us) >= 400000u) {
+    /* 失步重同步：未同步（如 CFG 保存后强制重扫）立即扫频；>400ms 无帧
+     * （追信道已到预测静默尽头）同样转扫频。非阻塞地按跳频序列逐信道试探 */
+    if (!s_synced || (now - s_last_rx_us) >= YJR_CHASE_MAX_US) {
         if (s_sweep_idx == 0u) {
             s_sweep_idx = 1u;
         }

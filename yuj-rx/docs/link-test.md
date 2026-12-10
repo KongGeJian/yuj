@@ -67,7 +67,7 @@ rx alive <ms> ms, frames=<n> bad=<n> hop=<n> ch=<n> lq_up=<n>% hb_tx=<n> hb_fail
 |---|---|
 | 信道序列 | `yj_hop_channel(seed, hop)`，**120 信道（2–121）**，seed = `YJ_LINK_SEED_DEFAULT`（[yj_link.h](../../yuj-common/include/yj_link.h)），公式见 [protocol.md](../../docs/protocol.md) §3 |
 | 观测 | rx `hop` 每帧 +1、`ch` 在 2–121 内按跳频序列变化（xorshift 序列，非顺序轮转）；两端 `ch` 均落在 2–121 跳频表（rx 收到帧后提前一跳守听，且各自 1s/2s 采样，**打印值不要求相等**）；core 状态行含 `tx_fail` |
-| 失步自愈 | 拔 core **≥20ms** 再恢复：rx 先按 **4ms/跳**逐拍追信道（覆盖 ≤400ms 预测静默）；超过 **400ms** 无帧转扫频，每信道驻留 **1550µs**（一轮 ≈186ms），通常数秒内重同步；core `echo_mismatch` 仅检出 rx 过期应答（诊断量，正常恒 0），主站是 hop 权威，不回退 |
+| 失步自愈 | 拔 core **≥4.5ms** 再恢复：rx 先逐拍追信道（覆盖 ≤400ms 预测静默）；超过 **400ms** 无帧转扫频，每信道驻留 **1550µs**（一轮 ≈186ms）；重同步阈值通常 **~1s、最坏 ≤2.3s**；core `echo_mismatch` 仅检出 rx 过期应答（诊断量，正常恒 0），主站是 hop 权威，不回退 |
 | 已知 | 扫频非阻塞：每轮 120×**1550µs**≈**186ms**，期间主循环持续喂狗/刷状态；驻留与 4ms 节拍非整除（186/4=46.5），避免每轮同相位锁定；P5 结合 failsafe 评估 |
 
 ## 5. 失败判读
