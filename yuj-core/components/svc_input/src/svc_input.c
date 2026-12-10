@@ -353,15 +353,19 @@ static void input_tick(void)
     }
 
     /* 键/拨杆：TCA1、TCA2 分两次读，一个失败不拖累另一个 */
+    bool tca1_ok = false;
+    bool tca2_ok = false;
     uint16_t tca1 = s_tca1_ports;
-    if (io_read_expanders(&tca1, NULL) == ESP_OK) {
+    if (io_read_expanders_fast(&tca1, NULL) == ESP_OK) {
         s_tca1_ports = tca1;
+        tca1_ok = true;
     } else {
         i2c_ok = false;
     }
     uint16_t tca2 = s_tca2_ports;
-    if (io_read_expanders(NULL, &tca2) == ESP_OK) {
+    if (io_read_expanders_fast(NULL, &tca2) == ESP_OK) {
         s_tca2_ports = tca2;
+        tca2_ok = true;
     } else {
         i2c_ok = false;
     }
@@ -374,19 +378,24 @@ static void input_tick(void)
         i2c_ok = false;
     }
 
-    /* TCA1 P0_0..7 = U/D/L/R/X/Y/A/B，P1_0..3 = L1/L2/R1/R2（按下 = 0） */
-    for (uint8_t i = 0; i < 8; i++) {
-        apply_key(i, ((s_tca1_ports >> i) & 1u) == 0, now_us);
-    }
-    for (uint8_t i = 0; i < 4; i++) {
-        apply_key((uint8_t)(YJC_KEY_L1_ID + i), ((s_tca1_ports >> (8 + i)) & 1u) == 0, now_us);
+    /* TCA1 P0_0..7 = U/D/L/R/X/Y/A/B，P1_0..3 = L1/L2/R1/R2（按下 = 0）；
+     * 本拍读失败则跳过键/拨杆去抖更新，避免陈旧值凑满确认。 */
+    if (tca1_ok) {
+        for (uint8_t i = 0; i < 8; i++) {
+            apply_key(i, ((s_tca1_ports >> i) & 1u) == 0, now_us);
+        }
+        for (uint8_t i = 0; i < 4; i++) {
+            apply_key((uint8_t)(YJC_KEY_L1_ID + i), ((s_tca1_ports >> (8 + i)) & 1u) == 0, now_us);
+        }
     }
     apply_key(YJC_KEY_VIEW_ID, (s_direct_bits & 0x01u) != 0, now_us);
     apply_key(YJC_KEY_MENU_ID, (s_direct_bits & 0x02u) != 0, now_us);
 
-    for (uint8_t i = 0; i < YJC_SWITCH_COUNT; i++) {
-        int8_t raw_sw = decode_switch(s_tca2_ports & 0x00FFu, i);
-        s_switches[i] = deb_i8_update(&s_sw_deb[i], raw_sw, INPUT_DEBOUNCE_SAMPLES);
+    if (tca2_ok) {
+        for (uint8_t i = 0; i < YJC_SWITCH_COUNT; i++) {
+            int8_t raw_sw = decode_switch(s_tca2_ports & 0x00FFu, i);
+            s_switches[i] = deb_i8_update(&s_sw_deb[i], raw_sw, INPUT_DEBOUNCE_SAMPLES);
+        }
     }
 
     /* ADS7828 CH0..5 → LX/LY/RX/RY/KNOB_L/KNOB_R（零点采集期间输出 0） */
