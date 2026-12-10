@@ -1,6 +1,10 @@
 cmake_minimum_required(VERSION 3.20)
 project(yuj-rx C)
 
+set(YUJ_COMMON_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../yuj-common
+                 ${CMAKE_CURRENT_BINARY_DIR}/yuj-common)
+
 set(YJR_MCU_FLAGS -mcpu=cortex-m3 -mthumb)
 
 add_executable(yuj-rx.elf
@@ -14,6 +18,7 @@ add_executable(yuj-rx.elf
     src/main.c)
 
 target_include_directories(yuj-rx.elf PRIVATE include)
+target_link_libraries(yuj-rx.elf PRIVATE yuj-common)
 target_compile_options(yuj-rx.elf PRIVATE
     ${YJR_MCU_FLAGS} -O2 -g -ffreestanding -fno-common -ffunction-sections -fdata-sections
     -Wall -Wextra -Werror)

@@ -1,0 +1,11 @@
+#pragma once
+
+/** 链路参数（双端共用；帧格式见 yj_protocol.h，契约见 docs/protocol.md） */
+
+#define YJ_LINK_ADDR {0x59, 0x4A, 0x6C, 0x3E, 0xA1}
+#define YJ_LINK_ADDR_LEN 5
+
+#define YJ_LINK_CH_DEFAULT 76 /* 2.476GHz；P4 起改跳频 */
+
+#define YJ_LINK_CTRL_WIDTH 19 /* 12ch 控制帧（无 cmd） */
+#define YJ_LINK_HB_WIDTH 5    /* 心跳帧 */
