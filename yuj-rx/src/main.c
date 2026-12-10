@@ -113,9 +113,9 @@ int main(void)
             last_print = yjr_g_ms;
             yjr_link_stat_t st;
             yjr_link_stat(&st);
-            printf("rx alive %lu ms, frames=%lu bad=%u hop=%u lq_up=%u%% hb_tx=%lu hb_fail=%u\r\n",
-                   (unsigned long)yjr_g_ms, (unsigned long)st.rx_frames, st.rx_bad, st.last_hop, st.lq_up,
-                   (unsigned long)st.hb_tx, st.hb_fail);
+            printf("rx alive %lu ms, frames=%lu bad=%u hop=%u ch=%u lq_up=%u%% hb_tx=%lu hb_fail=%u\r\n",
+                   (unsigned long)yjr_g_ms, (unsigned long)st.rx_frames, st.rx_bad, st.last_hop, st.channel,
+                   st.lq_up, (unsigned long)st.hb_tx, st.hb_fail);
         }
         yjr_link_poll();
         poll_uart();

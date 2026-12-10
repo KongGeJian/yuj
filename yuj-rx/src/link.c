@@ -54,7 +54,7 @@ void yjr_link_init(void)
     s_armed_hop = 0u;
     s_sweep_idx = 0u;
     s_sweep_until_us = 0u;
-    s_last_arm_us = yjr_us_now();
+    s_last_arm_us = 0u; /* 时基可能未初始化，追信道守卫容忍 0 */
     rx_arm(yj_hop_channel(YJ_LINK_SEED_DEFAULT, s_armed_hop));
 }
 
@@ -107,12 +107,12 @@ void yjr_link_poll(void)
 
     uint32_t now = yjr_us_now();
 
-    /* 逐拍追信道：静默 4.5ms 起每拍前进一个 hop，最多追 4 拍 */
+    /* 逐拍追信道：静默 4.5ms 起每 4ms 时基前进一个 hop，最多追 4 拍 */
     if (s_synced && (now - s_last_rx_us) >= 4500u && (now - s_last_rx_us) < 20000u &&
-        (unsigned)(s_armed_hop - s_hop) < 4u) {
+        (s_last_arm_us == 0u || (now - s_last_arm_us) >= 4000u) &&
+        (uint8_t)(s_armed_hop - s_hop) < 4u) {
         s_armed_hop++;
         rx_arm(yj_hop_channel(YJ_LINK_SEED_DEFAULT, s_armed_hop));
-        s_stat.channel = yj_hop_channel(YJ_LINK_SEED_DEFAULT, s_armed_hop);
         s_last_arm_us = now;
     }
 
@@ -126,8 +126,8 @@ void yjr_link_poll(void)
         }
         uint8_t ch = yj_hop_channel(YJ_LINK_SEED_DEFAULT, (uint8_t)(s_hop + s_sweep_idx));
         rx_arm(ch);
-        s_stat.channel = ch;
-        s_sweep_until_us = now + 1500u; /* 每信道听 1.5ms */
+        /* 1500µs：>19B 帧 ≈0.86ms 空中 + 与 4ms 节拍非整除以避免相位锁 */
+        s_sweep_until_us = now + 1500u;
         if (++s_sweep_idx > YJ_HOP_COUNT) {
             s_sweep_idx = 1u;
         }
