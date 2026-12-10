@@ -30,19 +30,27 @@ static void handle_line(char *line)
         return;
     }
     if (strncmp(line, "pwm all ", 8) == 0) {
-        unsigned us = (unsigned)strtoul(line + 8, NULL, 10);
-        for (unsigned ch = 1; ch <= 8u; ch++) {
-            yjr_pwm_set(ch, us);
+        unsigned us = 0;
+        if (sscanf(line + 8, "%u", &us) != 1) {
+            printf("usage: pwm all <1000-2000>\r\n");
+            return;
         }
-        printf("pwm all %u us\r\n", us);
+        unsigned applied = 0;
+        for (unsigned ch = 1; ch <= 8u; ch++) {
+            applied = yjr_pwm_set(ch, us);
+        }
+        printf("pwm all %u us\r\n", applied);
         return;
     }
     if (strncmp(line, "pwm ", 4) == 0) {
         unsigned ch = 0;
         unsigned us = 0;
+        unsigned applied = 0;
         if (sscanf(line + 4, "%u %u", &ch, &us) == 2) {
-            yjr_pwm_set(ch, us);
-            printf("pwm ch%u = %u us\r\n", ch, us);
+            applied = yjr_pwm_set(ch, us);
+        }
+        if (applied != 0u) {
+            printf("pwm ch%u = %u us\r\n", ch, applied);
         } else {
             printf("usage: pwm <1-8> <1000-2000>\r\n");
         }

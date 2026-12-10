@@ -9,8 +9,7 @@ static void tim_pwm_init(rx_tim_t *t)
     t->CCMR1 = 0x6868u; /* CH1/CH2 PWM1 + 预装载 */
     t->CCMR2 = 0x6868u; /* CH3/CH4 PWM1 + 预装载 */
     t->CCER = 0x1111u;  /* CC1E..CC4E 高有效 */
-    t->CR1 = (1u << 7) | 1u; /* ARPE | CEN */
-    t->EGR = 1u;             /* UG：装入 PSC/ARR */
+    t->CR1 = (1u << 7); /* ARPE；CEN 待两路对齐后统一启动 */
     t->CCR1 = 1500u;
     t->CCR2 = 1500u;
     t->CCR3 = 1500u;
@@ -22,19 +21,24 @@ void yjr_pwm_init(void)
     RCC_APB2ENR |= RCC_APB2ENR_IOPAEN | RCC_APB2ENR_IOPBEN;
     RCC_APB1ENR |= RCC_APB1ENR_TIM2EN | RCC_APB1ENR_TIM4EN;
     for (unsigned p = 0; p <= 3u; p++) {
-        rx_gpio_cfg(GPIOA, p, 0x2u, 0x3u); /* PA0-PA3 复用推挽 50MHz */
+        rx_gpio_cfg(GPIOA, p, 0x2u, 0x2u); /* PA0-PA3 复用推挽 2MHz（50Hz 信号够用） */
     }
     for (unsigned p = 6; p <= 9u; p++) {
-        rx_gpio_cfg(GPIOB, p, 0x2u, 0x3u); /* PB6-PB9 复用推挽 50MHz */
+        rx_gpio_cfg(GPIOB, p, 0x2u, 0x2u); /* PB6-PB9 复用推挽 2MHz */
     }
     tim_pwm_init(TIM2);
     tim_pwm_init(TIM4);
+    /* 同拍启动：先 UG 装入 PSC/ARR，再同时 CEN，TIM2/TIM4 相位锁定 */
+    TIM2->EGR = 1u;
+    TIM4->EGR = 1u;
+    TIM2->CR1 |= 1u;
+    TIM4->CR1 |= 1u;
 }
 
-void yjr_pwm_set(unsigned ch, unsigned us)
+unsigned yjr_pwm_set(unsigned ch, unsigned us)
 {
     if (ch < 1u || ch > 8u) {
-        return;
+        return 0u;
     }
     if (us < 1000u) {
         us = 1000u;
@@ -44,6 +48,6 @@ void yjr_pwm_set(unsigned ch, unsigned us)
     }
     rx_tim_t *t = (ch <= 4u) ? TIM2 : TIM4;
     volatile uint32_t *ccr = &t->CCR1 + ((ch - 1u) & 3u);
-    *ccr = us;
-    t->EGR = 1u; /* 影子寄存器同帧生效 */
+    *ccr = us; /* OCxPE 预装载：下个周期边界生效，不重置计数器 */
+    return us;
 }
