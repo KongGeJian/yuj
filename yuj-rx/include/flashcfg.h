@@ -1,0 +1,32 @@
+#pragma once
+
+#include <stdbool.h>
+#include <stdint.h>
+
+/** 接收机持久配置：绑定地址/跳频种子 + failsafe 预设，独占 Flash 末页。
+ *
+ * 调用上下文：仅主循环（非 ISR，不可重入）。save 期间 Flash 忙，CPU 取指停顿
+ * 数十 ms（页擦除），会丢失 SysTick 节拍——调用方需容忍短时链路节拍偏差。
+ */
+
+typedef struct {
+    uint32_t magic;   /* 0x594A5243，用于识别已写过的页 */
+    uint16_t version; /* 结构/语义版本，不匹配回默认值 */
+    uint16_t failsafe_ms;
+    uint8_t addr[5]; /* 绑定地址（= YJ_LINK_ADDR_LEN） */
+    uint8_t pad[3];  /* 对齐到半字边界；Flash 按半字编程 */
+    uint32_t seed;
+    uint16_t failsafe_us[12]; /* 逐通道预设，1000..2000µs */
+    uint32_t crc;             /* 前 sizeof(yjr_cfg_t)-4 字节的 CRC32 */
+} yjr_cfg_t;
+
+/** 读末页并校验，成功则拷入 RAM 单例；失败填默认安全值。
+ *  返回 true = 页内容有效，false = 已回填默认值。 */
+bool yjr_flashcfg_load(void);
+
+/** 将 RAM 单例写入末页；内容与页一致时不擦写。
+ *  返回 true = 页内容已是最新（含“未变化”），false = 擦写失败。 */
+bool yjr_flashcfg_save(void);
+
+/** RAM 单例（load 前为零值；调用方应先 load）。 */
+yjr_cfg_t *yjr_flashcfg(void);

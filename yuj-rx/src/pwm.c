@@ -33,6 +33,14 @@ void yjr_pwm_init(void)
     TIM4->EGR = 1u;
     TIM2->CR1 |= 1u;
     TIM4->CR1 |= 1u;
+    yjr_pwm_enable(false); /* 上电默认不输出，待链路就绪后放行 */
+}
+
+void yjr_pwm_enable(bool on)
+{
+    uint32_t v = on ? 0x1111u : 0u;
+    TIM2->CCER = v;
+    TIM4->CCER = v;
 }
 
 unsigned yjr_pwm_set(unsigned ch, unsigned us)

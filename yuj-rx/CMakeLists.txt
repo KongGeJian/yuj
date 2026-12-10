@@ -17,6 +17,7 @@ add_executable(yuj-rx.elf
     src/uart.c
     src/iwdg.c
     src/pwm.c
+    src/flashcfg.c
     src/nrf24.c
     src/link.c
     src/main.c)
