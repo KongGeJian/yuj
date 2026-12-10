@@ -138,6 +138,8 @@ for (;;) {
 
 > 实现备注（P3/P4）：链路任务内用 `input_read_all_fast` 直读 ADS7828（1ms/事务、静默）；`svc_input` 迁移见 [todo.md](../../docs/todo.md) §1.3。
 
+> 实现备注（P5）：CFG 帧占用一个控制槽且不推进 hop（rx 收到 CFG 不换信道，保证后续应答对齐）；failsafe 预设只在链路 up 边沿下发一次。
+
 ### 2.3 `svc_power` — 电源与充电
 
 **软件可见的硬件能力**（细节见原理图，软件只依赖此表）：

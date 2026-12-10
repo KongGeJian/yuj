@@ -1,6 +1,6 @@
 # 双板链路联调 - link-test.md
 
-> **目标（P3/P4 验收）**：core 主站单向 **250Hz** 控制下发 + rx 心跳回传稳定 + **跳频联调**。
+> **目标（P3–P5 验收）**：core 主站单向 **250Hz** 控制下发 + rx 心跳回传 + 跳频联调 + **failsafe 与绑定**。
 > 信道/地址/帧宽见 [yj_link.h](../../yuj-common/include/yj_link.h)；跳频序列见 [yj_fhss.h](../../yuj-common/include/yj_fhss.h) / [protocol.md](../../docs/protocol.md) §3；空口速率/周期见 protocol.md；rx 接线：[prototype-wiring.md](prototype-wiring.md)。
 
 ## 1. 双板准备
@@ -28,7 +28,7 @@
 ### 3.1 core（每秒一行）
 
 ```text
-link tx=<n> tx_fail=<n> rx=<n> hop=<n> ch=<n> echo_mismatch=<n> lq_down=<n> lq_up=<n> batt=<n>.<nn>V link=<0|1>
+link tx=<n> tx_fail=<n> rx=<n> hop=<n> ch=<n> echo_mismatch=<n> lq_down=<n> lq_up=<n> batt=<n>.<nn>V link=<0|1> bind=<0..4> valid=<0|1>
 ```
 
 | 字段 | 正常表现 |
@@ -41,12 +41,14 @@ link tx=<n> tx_fail=<n> rx=<n> hop=<n> ch=<n> echo_mismatch=<n> lq_down=<n> lq_u
 | echo_mismatch | **0**（诊断量，正常恒 0，见 §4） |
 | lq_down / lq_up | ≈100（下行/上行实收率 %）；lq_down 启动后首个完整窗口前为 0 |
 | link | **1**（1s 内有心跳） |
+| bind | 绑定状态：0 idle / 1 running / 2 ok / 3 timeout / 4 error；稳态为 **0**（沿用 NVS）或 **2**（本次上电绑定成功） |
+| valid | 绑定记录有效（1）；首次 NVS 无记录时为 0，随即自动绑定 |
 | batt | 原型 rx 无电池采样（回传 0），显示 `0.00V` 属正常 |
 
 ### 3.2 rx（每 2s 一行）
 
 ```text
-rx alive <ms> ms, frames=<n> bad=<n> hop=<n> ch=<n> lq_up=<n>% hb_tx=<n> hb_fail=<n>
+rx alive <ms> ms, frames=<n> bad=<n> hop=<n> ch=<n> lq_up=<n>% hb_tx=<n> hb_fail=<n> cfg_fail=<n> fs=<0|1> bind=<0|1>
 ```
 
 | 字段 | 正常表现 |
@@ -58,8 +60,11 @@ rx alive <ms> ms, frames=<n> bad=<n> hop=<n> ch=<n> lq_up=<n>% hb_tx=<n> hb_fail
 | lq_up | ≈99（打印期间不轮询，非射频丢包） |
 | hb_tx | **每 2s 增量 ≈500**（即 ≈250/s；累计值） |
 | hb_fail | 0（仅 800µs 发送超时；EN_AA=0，无 ACK 机制） |
+| cfg_fail | **0**（CFG 预设写入 Flash 失败计数；>0 = 预设已变但擦写失败） |
+| fs | **0** 正常；**1** = failsafe 生效（≥500ms 无控制帧），恢复后回 0 |
+| bind | **0** 正常链路；**1** = 绑定模式（PB11 进入，ACCEPT 或 30s 超时后回 0） |
 
-> 另看硬件指示：**PC13 1Hz 翻转**；PA0 上用逻辑分析仪测 **20ms 周期**（50Hz PWM），脉宽随 core 控制变化。
+> 另看硬件指示：PC13 正常慢闪（1s 翻转）、failsafe 快闪（250ms 翻转）、绑定 4Hz（125ms 翻转）；PA0 上用逻辑分析仪测 **20ms 周期**（50Hz PWM），脉宽随 core 控制变化。
 
 ## 4. P4 跳频
 
@@ -70,7 +75,19 @@ rx alive <ms> ms, frames=<n> bad=<n> hop=<n> ch=<n> lq_up=<n>% hb_tx=<n> hb_fail
 | 失步自愈 | 拔 core **≥4.5ms** 再恢复：rx 先逐拍追信道（覆盖 ≤400ms 预测静默）；超过 **400ms** 无帧转扫频，每信道驻留 **1550µs**（一轮 ≈186ms）；重同步阈值通常 **~1s、最坏 ≤2.3s**；core `echo_mismatch` 仅检出 rx 过期应答（诊断量，正常恒 0），主站是 hop 权威，不回退 |
 | 已知 | 扫频非阻塞：每轮 120×**1550µs**≈**186ms**，期间主循环持续喂狗/刷状态；驻留与 4ms 节拍非整除（186/4=46.5），避免每轮同相位锁定；P5 结合 failsafe 评估 |
 
-## 5. 失败判读
+## 5. P5 failsafe 与绑定
+
+| 项 | 操作 | 预期 |
+|---|---|---|
+| failsafe | 断开 core ≥500ms | rx PA0=1000µs（其余 1500），PC13 1Hz 闪烁；串口 `fs=1`（状态行字段 `fs=%u`）；恢复后跟随控制帧 |
+| INIT 不输出 | rx 上电但 core 未开 | PA0 无脉冲（输出门控关闭），直到收到首个有效控制帧 |
+| CFG 下发 | core 链路 UP 后自动一次 | rx 串口 `cfg_fail=0`；预设 = ch0 1000µs、其余 1500µs，写入 Flash（断电保持） |
+| 绑定 | rx 上电 5s 内按住 PB11（PC13 4Hz；30s 无 REQUEST 自动退出）→ core 启动（NVS 无绑定时自动发起） | core 日志 `bind=1`（进行中）→ `bind=2 valid=1`；rx 串口 `bind=1`，ACCEPT 后回 0；双方重启后保持绑定 |
+| 换 core 重绑 | 新 core（无绑定）+ rx 上电按 PB11 | 必须重新 REQUEST/ACCEPT；旧绑定被覆盖 |
+
+> 绑定信道/地址见 [yj_link.h](../../yuj-common/include/yj_link.h)；协议帧见 [protocol.md](../../docs/protocol.md) §2。
+
+## 6. 失败判读
 
 | 现象 | 优先排查 |
 |---|---|
@@ -84,7 +101,7 @@ rx alive <ms> ms, frames=<n> bad=<n> hop=<n> ch=<n> lq_up=<n>% hb_tx=<n> hb_fail
 
 > 已知取舍：rx `lq_up` 为 1s 计数近似，core `up` 为简单存活判定；failsafe 留 P5。
 
-## 6. 实测记录
+## 7. 实测记录
 
 | 时间 | 距离 (m) | lq down % | lq up % | tx 1s 增量 | rx 1s 增量 | 备注 |
 |---|---|---|---|---|---|---|
