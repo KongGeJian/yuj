@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "hal_input.h"
@@ -17,6 +18,8 @@ static yjc_link_status_t s_status;
 static portMUX_TYPE s_status_mux = portMUX_INITIALIZER_UNLOCKED;
 static TaskHandle_t s_task;
 static yj_lq_t s_lq;
+/* 最近一次有效心跳时刻（仅链路任务写，up 判定经 status 快照发布） */
+static int64_t last_hb_us;
 
 /* ADS7828 原始码（12bit，外部 3.3V 基准）→ 协议通道值 -1000..+1000。 */
 static int16_t adc_to_ch(uint16_t raw)
@@ -42,6 +45,7 @@ static void link_task(void *arg)
     for (;;) {
         vTaskDelayUntil(&next, pdMS_TO_TICKS(4));
 
+        /* P3 取舍：ADS7828 在链路任务内直读（0.8ms 预算内）；正式骨架归 svc_input 自持节拍 */
         if (input_read_all(adc) != ESP_OK) {
             /* 输入不可用：沿用上一帧通道值（P4 补 STALE 标记） */
         }
@@ -70,16 +74,16 @@ static void link_task(void *arg)
                 st.lq_up = hb.lq_up;
                 st.batt_cv = hb.batt_cv;
                 yj_lq_add(&s_lq, true);
+                last_hb_us = esp_timer_get_time();
+                st.up = true;
             } else {
                 yj_lq_add(&s_lq, false);
             }
-            st.up = true;
         } else {
             yj_lq_add(&s_lq, false);
-            if (st.rx != 0 && (st.tx % 250u) == 0u) {
-                st.up = false; /* 简单 1s 无回退，P4 完善 */
-            }
         }
+        /* 1s 内收到过有效心跳才算链路 up */
+        st.up = (last_hb_us != 0) && (esp_timer_get_time() - last_hb_us < 1000000);
         st.lq_down = yj_lq_pct(&s_lq);
         st.hop = hop;
         hop++;

@@ -194,7 +194,8 @@ esp_err_t radio_tx(const uint8_t *buf, uint8_t len)
     esp_rom_delay_us(15);
     ESP_RETURN_ON_ERROR(gpio_set_level(BOARD_NRF_PIN_CE, 0), TAG, "ce0");
     int64_t t0 = esp_timer_get_time();
-    while ((esp_timer_get_time() - t0) < 2000) { /* ≤2ms */
+    /* 19B@250kbps 空口 ≈1.0ms，留 200µs 余量（25B 帧需 ~1.3ms，P4 调大） */
+    while ((esp_timer_get_time() - t0) < 1200) {
         uint8_t st = radio_status();
         if (st & NRF_ST_TX_DS) {
             return nrf_write_reg(0x07, NRF_ST_TX_DS);
