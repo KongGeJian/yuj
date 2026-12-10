@@ -1,12 +1,125 @@
 #include "svc_link.h"
 
+#include <string.h>
+
 #include "esp_log.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "hal_input.h"
+#include "hal_radio.h"
+#include "yj_link.h"
+#include "yj_lq.h"
+#include "yj_protocol.h"
 
 static const char *TAG = "svc_link";
 
+static yjc_link_status_t s_status;
+static portMUX_TYPE s_status_mux = portMUX_INITIALIZER_UNLOCKED;
+static TaskHandle_t s_task;
+static yj_lq_t s_lq;
+
+/* ADS7828 原始码（12bit，外部 3.3V 基准）→ 协议通道值 -1000..+1000。 */
+static int16_t adc_to_ch(uint16_t raw)
+{
+    int32_t v = ((int32_t)raw - 2048) * 1000 / 2048;
+    if (v > YJ_CH_RAW_MAX) {
+        v = YJ_CH_RAW_MAX;
+    }
+    if (v < YJ_CH_RAW_MIN) {
+        v = YJ_CH_RAW_MIN;
+    }
+    return (int16_t)v;
+}
+
+static void link_task(void *arg)
+{
+    (void)arg;
+    uint16_t adc[INPUT_ADC_CHANNELS] = {0};
+    yjc_link_status_t st = {0};
+    uint8_t hop = 0;
+    TickType_t next = xTaskGetTickCount();
+
+    for (;;) {
+        vTaskDelayUntil(&next, pdMS_TO_TICKS(4));
+
+        if (input_read_all(adc) != ESP_OK) {
+            /* 输入不可用：沿用上一帧通道值（P4 补 STALE 标记） */
+        }
+
+        yj_ctrl_frame_t f;
+        memset(&f, 0, sizeof(f));
+        f.type = YJ_TYPE_CTRL;
+        f.hop = hop;
+        for (unsigned i = 0; i < 8u && i < YJ_CH_COUNT; i++) {
+            f.ch[i] = adc_to_ch(adc[i]);
+        }
+
+        uint8_t frame[YJ_CTRL_MIN_LEN];
+        if (yj_ctrl_encode(frame, sizeof(frame), &f) == YJ_CTRL_MIN_LEN) {
+            if (radio_tx(frame, sizeof(frame)) == ESP_OK) {
+                st.tx++;
+            }
+        }
+
+        uint8_t hb_buf[YJ_LINK_HB_WIDTH];
+        uint8_t got = 0;
+        if (radio_rx(hb_buf, sizeof(hb_buf), 1200, &got) == ESP_OK) {
+            yj_hb_frame_t hb;
+            if (yj_hb_decode(hb_buf, got, &hb)) {
+                st.rx++;
+                st.lq_up = hb.lq_up;
+                st.batt_cv = hb.batt_cv;
+                yj_lq_add(&s_lq, true);
+            } else {
+                yj_lq_add(&s_lq, false);
+            }
+            st.up = true;
+        } else {
+            yj_lq_add(&s_lq, false);
+            if (st.rx != 0 && (st.tx % 250u) == 0u) {
+                st.up = false; /* 简单 1s 无回退，P4 完善 */
+            }
+        }
+        st.lq_down = yj_lq_pct(&s_lq);
+        st.hop = hop;
+        hop++;
+
+        /* 快照一次性写入，读端临界区拷贝，避免撕裂 */
+        portENTER_CRITICAL(&s_status_mux);
+        s_status = st;
+        portEXIT_CRITICAL(&s_status_mux);
+    }
+}
+
 esp_err_t yjc_link_init(void)
 {
-    /* E 段实现：链路调度任务（4ms 节拍）+ 绑定/failsafe 状态机 */
-    ESP_LOGW(TAG, "link init (stub)");
+    static const uint8_t addr[5] = YJ_LINK_ADDR;
+    yj_lq_reset(&s_lq);
+    portENTER_CRITICAL(&s_status_mux);
+    memset(&s_status, 0, sizeof(s_status));
+    portEXIT_CRITICAL(&s_status_mux);
+    return radio_config(addr, YJ_LINK_CH_DEFAULT, YJ_LINK_HB_WIDTH);
+}
+
+esp_err_t yjc_link_start(void)
+{
+    if (s_task != NULL) {
+        return ESP_OK;
+    }
+    if (xTaskCreatePinnedToCore(link_task, "svc_link", 4096, NULL, 21, &s_task, 1) != pdPASS) {
+        return ESP_ERR_NO_MEM;
+    }
+    ESP_LOGI(TAG, "link task started (4ms, ch=%d)", YJ_LINK_CH_DEFAULT);
+    return ESP_OK;
+}
+
+esp_err_t yjc_link_status(yjc_link_status_t *out)
+{
+    if (out == NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    portENTER_CRITICAL(&s_status_mux);
+    *out = s_status;
+    portEXIT_CRITICAL(&s_status_mux);
     return ESP_OK;
 }

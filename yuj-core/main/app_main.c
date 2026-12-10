@@ -1,10 +1,14 @@
 #include <inttypes.h>
 
 #include "board.h"
-#include "demo.h"
 #include "esp_chip_info.h"
 #include "esp_idf_version.h"
 #include "esp_log.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
+#include "hal_input.h"
+#include "hal_radio.h"
+#include "svc_link.h"
 #include "svc_storage.h"
 
 static const char *TAG = "yjc";
@@ -20,6 +24,17 @@ void app_main(void)
     ESP_ERROR_CHECK(yjc_storage_init());
     ESP_ERROR_CHECK(yjc_board_init());
 
-    /* bring-up：逐个初始化并验证各模块；正式任务骨架（链路 4ms > 输入 > UI）留待后续段 */
-    yjc_demo_run();
+    /* 链路主站：输入采样 → 控制帧 TX → 心跳 RX 窗口（4ms 节拍） */
+    ESP_ERROR_CHECK(yjc_input_init());
+    ESP_ERROR_CHECK(yjc_radio_init());
+    ESP_ERROR_CHECK(yjc_link_init());
+    ESP_ERROR_CHECK(yjc_link_start());
+
+    for (;;) {
+        yjc_link_status_t st;
+        ESP_ERROR_CHECK(yjc_link_status(&st));
+        ESP_LOGI(TAG, "link tx=%lu rx=%lu hop=%u lq down=%u up=%u batt=%u.%02uV up=%d", (unsigned long)st.tx,
+                 (unsigned long)st.rx, st.hop, st.lq_down, st.lq_up, st.batt_cv / 100, st.batt_cv % 100, st.up);
+        vTaskDelay(pdMS_TO_TICKS(1000));
+    }
 }
