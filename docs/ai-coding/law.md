@@ -76,6 +76,7 @@
 | 分支 | `main`（稳定可烧录）/ `[feature|fix]/<日期>/<scope>-<desc>`（日期 YYYYMMDD，如 `feature/20261104/schematic`） |
 | Commit | `type(scope): 一行描述`；type = feat/fix/refactor/docs/test/chore/hw(硬件)；scope = common/core/rx/docs/pcb |
 | 节奏 | 一个最小可验证改动（测试+实现）一次 commit，不攒大包 |
+| Tag 版本 | **v0.x = 阶段性里程碑（未交付）**，记录一段工作（如 v0.3-pcb-3d、v0.4-core）；**v1.x+ = 可交付版本**（阶段验收达成，如 v1.0-stage1）；tag 用 annotated，打在 main 合入提交上 |
 
 ### 3.2 PR 检查单
 
