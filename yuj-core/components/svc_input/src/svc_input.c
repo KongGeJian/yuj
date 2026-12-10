@@ -25,22 +25,35 @@ ESP_EVENT_DEFINE_BASE(YJC_EVENT_INPUT);
 #define INPUT_FAULT_SAMPLES    3 /* I2C 连续失败 ≥3 拍 → unhealthy */
 
 /* ---- 轴：raw 12bit → ±1000（零点采集 + 行程分段映射） ---- */
-#define AXIS_LIMIT 1000
+#define AXIS_LIMIT              1000
+#define AXIS_RAW_MAX            4095
+#define AXIS_ZERO_TRACK_DIV     1024 /* 运行时零点慢跟踪：每拍 (raw-zero)/1024，限幅 ±1 码 */
+#define AXIS_ZERO_CAPTURE_MS    2000u
+
 typedef struct {
     int16_t zero;
     int16_t min_raw;
     int16_t max_raw;
 } axis_cal_t;
 
+/* 校准表：采样任务写 zero、UI 任务写端点/读取，统一用 s_cal_mux 保护 */
 static axis_cal_t s_cal[YJC_AXIS_COUNT] = {
-    {2048, 0, 4095}, {2048, 0, 4095}, {2048, 0, 4095},
-    {2048, 0, 4095}, {2048, 0, 4095}, {2048, 0, 4095},
+    {2048, 0, AXIS_RAW_MAX}, {2048, 0, AXIS_RAW_MAX}, {2048, 0, AXIS_RAW_MAX},
+    {2048, 0, AXIS_RAW_MAX}, {2048, 0, AXIS_RAW_MAX}, {2048, 0, AXIS_RAW_MAX},
 };
-static bool s_zero_done;
+static portMUX_TYPE s_cal_mux = portMUX_INITIALIZER_UNLOCKED;
+
+/*
+ * 零点采集控制：UI 只投递请求（原子），采样任务独占累计与收敛。
+ * 上电自动采集两次 init 不可重复触发，故请求只在首次 init 投递。
+ */
+static atomic_bool s_zero_req;
+static atomic_uint s_zero_req_ms;
+static atomic_bool s_zero_done;
+static bool s_zero_active; /* 仅采样任务写 */
 static int64_t s_zero_start_us;
 static int64_t s_zero_acc[YJC_AXIS_COUNT];
 static uint32_t s_zero_n;
-static uint32_t s_zero_ms = 2000u;
 
 /* ---- 去抖器 ---- */
 typedef struct {
@@ -148,33 +161,47 @@ static void apply_key(uint8_t id, bool raw_pressed, int64_t now_us)
 }
 
 /*
- * 拨杆解码：TCA2 P0 每位对一根杆（board.h：4 杆 × 2 输入占 P0_0..P0_7），
- * 2-3-3-2 布局按 3 档编码：A 侧低 → -1、B 侧低 → +1、双高（中位）→ 0。
- * 双低视作异常/未接，按 0 处理；2 档杆未接的那一输入恒高，故只出 0 与单侧。
+ * 拨杆解码表：TCA2 P0 每位对一根杆（board.h：4 杆 × 2 输入占 P0_0..P0_7）。
+ * 2-3-3-2 布局按 3 档编码：A 侧有效 → -1、B 侧有效 → +1、双无效（中位）→ 0。
+ * 双有效视作异常/未接，按 0 处理；2 档杆未接的那一输入恒为无效电平，故只出 0 与单侧。
+ * 极性与杆位待实物确认，换杆/改档位只改此表。
  */
+typedef struct {
+    uint8_t bit_a;
+    uint8_t bit_b;
+    uint8_t active_level; /* 选中侧的有效电平，本板待实物确认（当前低有效） */
+} lever_map_t;
+
+static const lever_map_t s_lever_map[YJC_SWITCH_COUNT] = {
+    {.bit_a = 0, .bit_b = 1, .active_level = 0}, /* LEV1 = P0_0/1 */
+    {.bit_a = 2, .bit_b = 3, .active_level = 0}, /* LEV2 = P0_2/3 */
+    {.bit_a = 4, .bit_b = 5, .active_level = 0}, /* LEV3 = P0_4/5 */
+    {.bit_a = 6, .bit_b = 7, .active_level = 0}, /* LEV4 = P0_6/7 */
+};
+
 static int8_t decode_switch(uint16_t tca2_p0, uint8_t idx)
 {
-    uint8_t a = (uint8_t)((tca2_p0 >> (idx * 2)) & 1u);
-    uint8_t b = (uint8_t)((tca2_p0 >> (idx * 2 + 1)) & 1u);
-    if (a == 0 && b != 0) {
-        return -1;
+    const lever_map_t *m = &s_lever_map[idx];
+    bool a_sel = (((tca2_p0 >> m->bit_a) & 1u) == m->active_level);
+    bool b_sel = (((tca2_p0 >> m->bit_b) & 1u) == m->active_level);
+    if (a_sel == b_sel) {
+        return 0;
     }
-    if (a != 0 && b == 0) {
-        return 1;
-    }
-    return 0;
+    return a_sel ? -1 : 1;
 }
 
-static int16_t axis_from_cal(uint8_t idx, uint16_t raw)
+/* 分段映射：以零点为界，两侧各自按端点行程归一，clamp ±1000。 */
+static int16_t axis_from_cal(const axis_cal_t *cal, uint16_t raw)
 {
-    const axis_cal_t *cal = &s_cal[idx];
     int32_t v;
-    if (raw >= (uint16_t)cal->zero) {
+    if (raw > (uint16_t)cal->zero) {
         int32_t span = (int32_t)cal->max_raw - cal->zero;
-        v = (span > 0) ? ((int32_t)raw - cal->zero) * AXIS_LIMIT / span : 0;
-    } else {
+        v = (span > 0) ? ((int32_t)raw - cal->zero) * AXIS_LIMIT / span : AXIS_LIMIT;
+    } else if (raw < (uint16_t)cal->zero) {
         int32_t span = (int32_t)cal->zero - cal->min_raw;
-        v = (span > 0) ? -((int32_t)cal->zero - raw) * AXIS_LIMIT / span : 0;
+        v = (span > 0) ? -((int32_t)cal->zero - raw) * AXIS_LIMIT / span : -AXIS_LIMIT;
+    } else {
+        v = 0;
     }
     if (v > AXIS_LIMIT) {
         v = AXIS_LIMIT;
@@ -186,18 +213,15 @@ static int16_t axis_from_cal(uint8_t idx, uint16_t raw)
 
 void yjc_input_calib_start_zero(uint32_t duration_ms)
 {
-    s_zero_ms = (duration_ms == 0u) ? 2000u : duration_ms;
-    s_zero_start_us = 0;
-    s_zero_n = 0u;
-    for (uint8_t i = 0; i < YJC_AXIS_COUNT; i++) {
-        s_zero_acc[i] = 0;
-    }
-    s_zero_done = false;
+    /* UI 侧只投递请求；累计/收敛由采样任务独占，避免跨任务裸共享 */
+    atomic_store(&s_zero_req_ms, (duration_ms == 0u) ? AXIS_ZERO_CAPTURE_MS : duration_ms);
+    atomic_store(&s_zero_done, false);
+    atomic_store(&s_zero_req, true);
 }
 
 bool yjc_input_calib_zero_done(void)
 {
-    return s_zero_done;
+    return atomic_load(&s_zero_done);
 }
 
 void yjc_input_calib_set_axis_range(uint8_t axis, int16_t min_raw, int16_t max_raw)
@@ -205,8 +229,10 @@ void yjc_input_calib_set_axis_range(uint8_t axis, int16_t min_raw, int16_t max_r
     if (axis >= YJC_AXIS_COUNT || min_raw >= max_raw) {
         return;
     }
+    portENTER_CRITICAL(&s_cal_mux);
     s_cal[axis].min_raw = min_raw;
     s_cal[axis].max_raw = max_raw;
+    portEXIT_CRITICAL(&s_cal_mux);
 }
 
 void yjc_input_calib_get(uint8_t axis, int16_t *zero, int16_t *min_raw, int16_t *max_raw)
@@ -214,40 +240,58 @@ void yjc_input_calib_get(uint8_t axis, int16_t *zero, int16_t *min_raw, int16_t 
     if (axis >= YJC_AXIS_COUNT) {
         return;
     }
+    portENTER_CRITICAL(&s_cal_mux);
+    int16_t z = s_cal[axis].zero;
+    int16_t lo = s_cal[axis].min_raw;
+    int16_t hi = s_cal[axis].max_raw;
+    portEXIT_CRITICAL(&s_cal_mux);
+
     if (zero != NULL) {
-        *zero = s_cal[axis].zero;
+        *zero = z;
     }
     if (min_raw != NULL) {
-        *min_raw = s_cal[axis].min_raw;
+        *min_raw = lo;
     }
     if (max_raw != NULL) {
-        *max_raw = s_cal[axis].max_raw;
+        *max_raw = hi;
     }
 }
 
-/* 零点采集：累计静止样本；完成后置零。采集期间轴输出 0。 */
-static bool zero_capture_tick(int64_t now_us)
+/* 零点采集：累计静止样本；完成后置零。返回 true 表示可输出轴值。 */
+static bool zero_capture_tick(int64_t now_us, bool adc_ok)
 {
-    if (s_zero_done) {
+    if (atomic_exchange(&s_zero_req, false)) {
+        s_zero_active = true;
+        s_zero_start_us = now_us;
+        s_zero_n = 0u;
+        for (uint8_t i = 0; i < YJC_AXIS_COUNT; i++) {
+            s_zero_acc[i] = 0;
+        }
+        atomic_store(&s_zero_done, false);
+    }
+    if (!s_zero_active) {
         return true;
     }
-    if (s_zero_start_us == 0) {
-        s_zero_start_us = now_us;
-        return false;
+    if (!adc_ok) {
+        return false; /* 读失败不污染均值；采集期间轴输出 0 */
     }
     for (uint8_t i = 0; i < YJC_AXIS_COUNT; i++) {
         s_zero_acc[i] += s_raw[i];
     }
     s_zero_n++;
-    if ((now_us - s_zero_start_us) < (int64_t)s_zero_ms * 1000) {
+    uint32_t duration_ms = atomic_load(&s_zero_req_ms);
+    if ((now_us - s_zero_start_us) < (int64_t)duration_ms * 1000) {
         return false;
     }
     if (s_zero_n > 0u) {
+        portENTER_CRITICAL(&s_cal_mux);
         for (uint8_t i = 0; i < YJC_AXIS_COUNT; i++) {
-            s_cal[i].zero = (int16_t)(s_zero_acc[i] / (int64_t)s_zero_n);
+            s_cal[i].zero = (int16_t)((s_zero_acc[i] + (int64_t)s_zero_n / 2) / (int64_t)s_zero_n);
         }
+        portEXIT_CRITICAL(&s_cal_mux);
     }
-    s_zero_done = true;
+    s_zero_active = false;
+    atomic_store(&s_zero_done, true);
     return true;
 }
 
@@ -301,7 +345,8 @@ static void input_tick(void)
     /* 轴：先复制旧值，读失败/中途失败时未更新通道沿用上一拍 */
     uint16_t raw[INPUT_ADC_CHANNELS];
     memcpy(raw, s_raw, sizeof(raw));
-    if (input_read_all_fast(raw) == ESP_OK) {
+    bool adc_ok = input_read_all_fast(raw) == ESP_OK;
+    if (adc_ok) {
         memcpy(s_raw, raw, sizeof(s_raw));
     } else {
         i2c_ok = false;
@@ -345,18 +390,31 @@ static void input_tick(void)
     }
 
     /* ADS7828 CH0..5 → LX/LY/RX/RY/KNOB_L/KNOB_R（零点采集期间输出 0） */
-    if (zero_capture_tick(now_us)) {
+    if (zero_capture_tick(now_us, adc_ok)) {
+        axis_cal_t cal[YJC_AXIS_COUNT];
+        portENTER_CRITICAL(&s_cal_mux);
+        memcpy(cal, s_cal, sizeof(cal));
+        portEXIT_CRITICAL(&s_cal_mux);
+
         for (uint8_t i = 0; i < YJC_AXIS_COUNT; i++) {
-            /* 运行时慢跟踪：每拍最多 ±1 码 */
-            int32_t delta = ((int32_t)s_raw[i] - s_cal[i].zero) / 1024;
-            if (delta > 1) {
-                delta = 1;
-            } else if (delta < -1) {
-                delta = -1;
+            if (adc_ok) {
+                /* 运行时慢跟踪：每拍 (raw-zero)/1024，限幅 ±1 码 */
+                int32_t delta = ((int32_t)s_raw[i] - cal[i].zero) / AXIS_ZERO_TRACK_DIV;
+                if (delta > 1) {
+                    delta = 1;
+                } else if (delta < -1) {
+                    delta = -1;
+                }
+                cal[i].zero = (int16_t)(cal[i].zero + delta);
             }
-            s_cal[i].zero = (int16_t)(s_cal[i].zero + delta);
-            s_axes[i] = axis_from_cal(i, s_raw[i]);
+            s_axes[i] = axis_from_cal(&cal[i], s_raw[i]);
         }
+
+        portENTER_CRITICAL(&s_cal_mux);
+        for (uint8_t i = 0; i < YJC_AXIS_COUNT; i++) {
+            s_cal[i].zero = cal[i].zero;
+        }
+        portEXIT_CRITICAL(&s_cal_mux);
     } else {
         for (uint8_t i = 0; i < YJC_AXIS_COUNT; i++) {
             s_axes[i] = 0;
@@ -379,7 +437,6 @@ static void input_task(void *arg)
 
 esp_err_t yjc_input_service_init(void)
 {
-    yjc_input_calib_start_zero(2000u);
     if (s_inited) {
         return ESP_OK;
     }
@@ -408,6 +465,8 @@ esp_err_t yjc_input_service_init(void)
     atomic_store(&s_healthy, true);
     atomic_store(&s_started, false);
     s_task = NULL;
+    /* 上电自动零点采集；仅首次 init 投递，重复 init 不得重启采集 */
+    yjc_input_calib_start_zero(AXIS_ZERO_CAPTURE_MS);
     s_inited = true;
     return ESP_OK;
 }
