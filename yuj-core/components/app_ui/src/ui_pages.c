@@ -47,6 +47,8 @@ static uint8_t s_set_count;
 static uint8_t s_cal_step;
 static uint8_t s_cal_axis;
 static bool s_newbie;
+static bool s_muted;
+static uint32_t s_refresh_s;
 static char s_log[6][40];
 static uint8_t s_log_n;
 
@@ -586,6 +588,7 @@ static void settings_page_build(void)
     } else if (s_set_view == 3) {
         lv_snprintf(labels[n++], 40, "背光: A 切换开关");
         lv_snprintf(labels[n++], 40, "提示常驻: %s (A)", s_newbie ? "开" : "关");
+        lv_snprintf(labels[n++], 40, "震动静音: %s (A)", s_muted ? "开" : "关");
         lv_snprintf(labels[n++], 40, "View 返回");
     } else if (s_set_view == 4) {
         yjc_link_status_t lk;
@@ -631,6 +634,27 @@ static void settings_page_build(void)
     }
 }
 
+static void cfg_set_u8(const char *key, uint8_t v)
+{
+    nvs_handle_t h;
+    if (nvs_open(YJC_NVS_CFG, NVS_READWRITE, &h) == ESP_OK) {
+        (void)nvs_set_u8(h, key, v);
+        (void)nvs_commit(h);
+        nvs_close(h);
+    }
+}
+
+static uint8_t cfg_get_u8(const char *key, uint8_t def)
+{
+    nvs_handle_t h;
+    uint8_t v = def;
+    if (nvs_open(YJC_NVS_CFG, NVS_READONLY, &h) == ESP_OK) {
+        (void)nvs_get_u8(h, key, &v);
+        nvs_close(h);
+    }
+    return v;
+}
+
 static void factory_reset(void)
 {
     nvs_handle_t h;
@@ -673,6 +697,7 @@ static bool settings_page_key(uint8_t key_id)
             } else if (s_set_sel == 3) {
                 s_newbie = !s_newbie;
                 ui_hint_set_persistent(s_newbie);
+                cfg_set_u8("newbie", s_newbie ? 1u : 0u);
             } else if (s_set_sel == 4) {
                 s_set_view = 4;
             } else if (s_set_sel == 5) {
@@ -717,6 +742,11 @@ static bool settings_page_key(uint8_t key_id)
             } else if (s_set_sel == 1) {
                 s_newbie = !s_newbie;
                 ui_hint_set_persistent(s_newbie);
+                cfg_set_u8("newbie", s_newbie ? 1u : 0u);
+            } else if (s_set_sel == 2) {
+                s_muted = !s_muted;
+                yjc_feedback_set_mute(s_muted);
+                cfg_set_u8("mute", s_muted ? 1u : 0u);
             }
             settings_page_build();
         } else if (s_set_view == 6) {
@@ -741,6 +771,12 @@ static bool settings_page_key(uint8_t key_id)
 
 static void settings_page_tick(void)
 {
+    extern uint32_t xTaskGetTickCount(void);
+    uint32_t now_s = xTaskGetTickCount() / 1000u;
+    if (s_set_view == 2 && now_s != s_refresh_s) {
+        s_refresh_s = now_s;
+        settings_page_build();
+    }
     if (s_set_view == 1 && s_cal_step == 1 && yjc_input_calib_zero_done()) {
         s_cal_step = 2;
         s_cal_axis = 0;
@@ -795,6 +831,10 @@ static void on_log_event(void *arg, esp_event_base_t base, int32_t event_id, voi
 
 void ui_pages_init(void)
 {
+    s_newbie = cfg_get_u8("newbie", 0u) != 0u;
+    s_muted = cfg_get_u8("mute", 0u) != 0u;
+    ui_hint_set_persistent(s_newbie);
+    yjc_feedback_set_mute(s_muted);
     (void)esp_event_handler_register(YJC_EVENT_LINK, ESP_EVENT_ANY_ID, on_log_event, NULL);
     (void)esp_event_handler_register(YJC_EVENT_POWER, ESP_EVENT_ANY_ID, on_log_event, NULL);
     (void)esp_event_handler_register(YJC_EVENT_INPUT, ESP_EVENT_ANY_ID, on_log_event, NULL);
@@ -859,7 +899,10 @@ void ui_pages_tick(void)
         center = k_menu_titles[s_level2_page];
     }
 
-    int lq_dn = 0, lq_up = 0;
+    yjc_link_status_t lk;
+    (void)yjc_link_status(&lk);
+    int lq_dn = lk.lq_down;
+    int lq_up = lk.lq_up;
     uint8_t pct = pw_ok ? pw.level : 0;
     ui_batt_state_t bs = pw_ok ? batt_state(&pw) : UI_BATT_NORMAL;
     ui_statusbar_update(&s_sb, lq_dn, lq_up, center, pct, bs);
@@ -870,6 +913,8 @@ void ui_pages_tick(void)
 
     if (s_mode == MODE_MAIN_A) {
         lv_label_set_text(s_model_lbl, yjc_model_current()->name);
+        lv_label_set_text(s_link_lbl, lk.up ? "在线" : "搜索");
+        lv_obj_set_style_text_color(s_link_lbl, ui_color(lk.up ? UI_COLOR_GREEN : UI_COLOR_TEXT2), 0);
         for (int i = 0; i < 4; i++) {
             int pos = in.switches[i] + 1; /* -1..1 → 0..2 */
             for (int p = 0; p < 3; p++) {
@@ -891,8 +936,8 @@ void ui_pages_tick(void)
         lv_obj_set_pos(s_stick_dot[0], 32 + 28 + x0, 190 + 28 + y0);
         lv_obj_set_pos(s_stick_dot[1], 144 + 28 + x1, 190 + 28 + y1);
     } else if (s_mode == MODE_MAIN_B) {
-        lv_arc_set_value(s_lq_arc[0], 98);
-        lv_arc_set_value(s_lq_arc[1], 97);
+        lv_arc_set_value(s_lq_arc[0], lk.lq_down);
+        lv_arc_set_value(s_lq_arc[1], lk.lq_up);
         char b[32];
         lv_snprintf(b, sizeof(b), "TX %u.%02uV  RX --", pw.mv / 100, pw.mv % 100);
         lv_label_set_text(s_v_lbl, b);
