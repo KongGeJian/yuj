@@ -5,6 +5,7 @@
 #include "esp_check.h"
 #include "esp_log.h"
 #include "esp_rom_sys.h"
+#include "esp_timer.h"
 
 static const char *TAG = "hal_input";
 
@@ -36,24 +37,59 @@ esp_err_t yjc_input_init(void)
     return ESP_OK;
 }
 
-esp_err_t input_read_raw(uint8_t channel, uint16_t *raw)
+/* 单次 ADS7828 事务：写命令字后读 2 字节，解包为 12bit 原始码值。静默（不打印）。 */
+static esp_err_t ads7828_read(uint8_t ch, uint16_t *raw, int timeout_ms)
 {
-    if (!s_adc || channel >= INPUT_ADC_CHANNELS) {
+    if (!s_adc || ch >= INPUT_ADC_CHANNELS) {
         return ESP_ERR_INVALID_ARG;
     }
     /* 命令字：SD=1 单端 | C2..C0 通道 | PD1=0 PD0=1（外部基准 ON、ADC ON） */
-    uint8_t cmd = 0x84 | ((channel & 0x07) << 4);
+    uint8_t cmd = 0x84 | ((ch & 0x07) << 4);
     uint8_t buf[2] = {0};
-    ESP_RETURN_ON_ERROR(i2c_master_transmit_receive(s_adc, &cmd, 1, buf, sizeof(buf), 100), TAG, "ads7828 read ch%d",
-                        channel);
+    esp_err_t err = i2c_master_transmit_receive(s_adc, &cmd, 1, buf, sizeof(buf), timeout_ms);
+    if (err != ESP_OK) {
+        return err;
+    }
     *raw = (uint16_t)(((buf[0] & 0x0F) << 8) | buf[1]);
+    return ESP_OK;
+}
+
+esp_err_t input_read_raw(uint8_t channel, uint16_t *raw)
+{
+    if (!s_adc || !raw) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    ESP_RETURN_ON_ERROR(ads7828_read(channel, raw, 100), TAG, "ads7828 read ch%d", channel);
     return ESP_OK;
 }
 
 esp_err_t input_read_all(uint16_t raw[INPUT_ADC_CHANNELS])
 {
     for (uint8_t ch = 0; ch < INPUT_ADC_CHANNELS; ch++) {
-        ESP_RETURN_ON_ERROR(input_read_raw(ch, &raw[ch]), TAG, "read ch%d", ch);
+        esp_err_t err = ads7828_read(ch, &raw[ch], 100);
+        if (err != ESP_OK) {
+            ESP_LOGE(TAG, "read ch%d: %s", ch, esp_err_to_name(err));
+            return err;
+        }
+    }
+    return ESP_OK;
+}
+
+/* 静默快速读：实时任务用 1ms/事务，总预算 2ms；超预算返回超时。 */
+esp_err_t input_read_all_fast(uint16_t raw[INPUT_ADC_CHANNELS])
+{
+    if (!s_adc) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    int64_t start = esp_timer_get_time();
+    for (uint8_t ch = 0; ch < INPUT_ADC_CHANNELS; ch++) {
+        esp_err_t err = ads7828_read(ch, &raw[ch], 1);
+        if (err != ESP_OK) {
+            return err;
+        }
+        if (esp_timer_get_time() - start >= 2000) {
+            return ESP_ERR_TIMEOUT;
+        }
     }
     return ESP_OK;
 }
