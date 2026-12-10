@@ -19,7 +19,7 @@
 
 - [ ] 电池电压单点校准（分压 68K/15K + ADC 曲线校准，NVS 存修正系数）
 - [ ] 音量服务：软件数字音量 + 按喇叭 1W 限幅（GAIN 由硬件跳线定最大档）
-- [ ] svc_input 迁移（P4）：ADS7828 移出链路任务；当前直读在 ADC 故障时最坏 ~800ms（8×100ms I2C 超时）阻塞 4ms 链路
+- [ ] svc_input 迁移（P4）：ADS7828 移出链路任务；现走 input_read_all_fast（1ms/事务、静默），最坏 ≈8ms；800ms 为旧 input_read_all 假设
 - [ ] demo.c 去留：P3 起 app_main 不再调用，保留作 bring-up 工具，待 G 段整理
 
 ### 1.4. 首件/固件验证（首版硬件到货后）

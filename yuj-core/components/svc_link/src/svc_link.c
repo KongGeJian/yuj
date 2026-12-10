@@ -48,7 +48,7 @@ static void link_task(void *arg)
         vTaskDelayUntil(&next, pdMS_TO_TICKS(4));
 
         /* P3 取舍：ADS7828 在链路任务内直读（0.8ms 预算内）；正式骨架归 svc_input 自持节拍。
-         * 用静默快速读取：5ms 超时、失败不打日志，避免实时任务被 I2C 故障拖慢/刷屏。 */
+         * 用静默快速读取：1ms/事务（input_read_all_fast）、失败不打日志，避免实时任务被 I2C 故障拖慢/刷屏。 */
         esp_err_t in_err = input_read_all_fast(adc);
 
         yj_ctrl_frame_t f;

@@ -37,8 +37,8 @@ link tx=<n> tx_fail=<n> rx=<n> hop=<n> ch=<n> echo_mismatch=<n> lq_down=<n> lq_u
 | tx_fail | **0**（切信道/发射失败计数） |
 | rx | 每秒增量 ≈250（心跳实收数），与 rx 侧 hb_tx 增量对应 |
 | hop | 每帧 +1；与 rx `hop` 相差 ≤1（见 §4） |
-| ch | 当前发射信道，**2–121 轮转**，与 rx `ch` 一致（见 §4） |
-| echo_mismatch | **0**（诊断量，单主站下恒 0，见 §4） |
+| ch | 当前发射信道，在 2–121 内按跳频序列变化（xorshift 序列，非顺序轮转）；两端 `ch` 均落在 2–121 跳频表（rx 收到帧后提前一跳守听，且各自 1s/2s 采样，**打印值不要求相等**）（见 §4） |
+| echo_mismatch | **0**（诊断量，正常恒 0，见 §4） |
 | lq_down / lq_up | ≈100（下行/上行实收率 %）；lq_down 启动后首个完整窗口前为 0 |
 | link | **1**（1s 内有心跳） |
 | batt | 原型 rx 无电池采样（回传 0），显示 `0.00V` 属正常 |
@@ -54,7 +54,7 @@ rx alive <ms> ms, frames=<n> bad=<n> hop=<n> ch=<n> lq_up=<n>% hb_tx=<n> hb_fail
 | frames | **每 2s 增量 ≈500**（即 ≈250/s；累计值） |
 | bad | 0（累计值） |
 | hop | 每帧 +1；与 core `hop` 相差 ≤1（见 §4） |
-| ch | 当前信道，**2–121 轮转**（见 §4） |
+| ch | 当前信道，在 2–121 内按跳频序列变化（xorshift 序列，非顺序轮转）（见 §4） |
 | lq_up | ≈99（打印期间不轮询，非射频丢包） |
 | hb_tx | **每 2s 增量 ≈500**（即 ≈250/s；累计值） |
 | hb_fail | 0（仅 800µs 发送超时；EN_AA=0，无 ACK 机制） |
@@ -66,8 +66,8 @@ rx alive <ms> ms, frames=<n> bad=<n> hop=<n> ch=<n> lq_up=<n>% hb_tx=<n> hb_fail
 | 项 | 内容 |
 |---|---|
 | 信道序列 | `yj_hop_channel(seed, hop)`，**120 信道（2–121）**，seed = `YJ_LINK_SEED_DEFAULT`（[yj_link.h](../../yuj-common/include/yj_link.h)），公式见 [protocol.md](../../docs/protocol.md) §3 |
-| 观测 | rx `hop` 每帧 +1、`ch` 在 2–121 轮转；core `ch` 跟随；core 状态行含 `tx_fail` |
-| 失步自愈 | 拔 core **≥20ms** 再恢复：rx 按 **1.5ms/信道**扫频重同步（`ch` 轮转恢复）；core `echo_mismatch` 为**诊断量**，单主站下应恒 **0**（rx 回传的是本帧 hop，主站不自校正） |
+| 观测 | rx `hop` 每帧 +1、`ch` 在 2–121 内按跳频序列变化（xorshift 序列，非顺序轮转）；两端 `ch` 均落在 2–121 跳频表（rx 收到帧后提前一跳守听，且各自 1s/2s 采样，**打印值不要求相等**）；core 状态行含 `tx_fail` |
+| 失步自愈 | 拔 core **≥20ms** 再恢复：rx 按 **1.5ms/信道**扫频重同步（`ch` 轮转恢复）；core `echo_mismatch` 为**诊断量**，正常恒 **0**（rx 回传帧内 hop）；不等时仅计数并作防御性 hop 回退，不承担重同步；失步仍由 rx 扫频自愈 |
 | 已知 | 扫频非阻塞：每轮 120×1.5ms≈**180ms**，期间主循环持续喂狗/刷状态；与 master 4ms 节拍非整除，靠多次扫频收敛；P5 结合 failsafe 评估 |
 
 ## 5. 失败判读
