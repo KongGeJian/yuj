@@ -61,8 +61,9 @@ static int32_t apply_expo(int32_t v, uint16_t expo)
         return v;
     }
     int32_t a = (v < 0) ? -v : v;
-    /* v' = a*(1000-e) + a^2*e/1000，结果范围 0..1000 */
-    int32_t out = a * (1000 - (int32_t)expo) / 1000 + a * a / 1000 * (int32_t)expo / 1000;
+    /* 三次 EXPO：out = a*(1-e) + a^3*e（归一化千分比），结果范围 0..1000 */
+    int32_t a3 = a * a / 1000 * a / 1000; /* a^3 / 1e6 */
+    int32_t out = a * (1000 - (int32_t)expo) / 1000 + a3 * (int32_t)expo / 1000;
     return (v < 0) ? -out : out;
 }
 
