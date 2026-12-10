@@ -21,6 +21,18 @@ esp_err_t yjc_radio_init(void);
  */
 esp_err_t radio_selftest(uint8_t *status, uint8_t *config);
 
+/* 链路参数配置：5 字节地址 + 信道（1Mbps / 0dBm / CRC 2 字节）。 */
+esp_err_t radio_config(const uint8_t addr[5], uint8_t channel);
+
+/* PTX 单包发送，≤2ms 超时；返回 ESP_ERR_TIMEOUT 表示 MAX_RT 或等待超时。 */
+esp_err_t radio_tx(const uint8_t *buf, uint8_t len);
+
+/* PRX 窗口接收：CE 拉高等待 RX_DR，timeout_us 内无包返回 ESP_ERR_TIMEOUT。 */
+esp_err_t radio_rx(uint8_t *buf, uint8_t max_len, uint32_t timeout_us, uint8_t *got_len);
+
+/* 读 STATUS(0x07) 原始值（命令 0xFF 的第一个 MISO 字节）。 */
+uint8_t radio_status(void);
+
 #ifdef __cplusplus
 }
 #endif

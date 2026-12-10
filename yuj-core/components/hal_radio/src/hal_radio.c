@@ -5,6 +5,7 @@
 #include "driver/spi_master.h"
 #include "esp_check.h"
 #include "esp_log.h"
+#include "esp_rom_sys.h"
 
 static const char *TAG = "hal_radio";
 
@@ -13,8 +14,16 @@ static const char *TAG = "hal_radio";
 
 /* nRF24 命令 */
 #define NRF_CMD_R_REGISTER 0x00
-#define NRF_REG_CONFIG     0x00
-#define NRF_REG_STATUS     0x07
+#define NRF_CMD_W_REGISTER 0x20
+#define NRF_CMD_R_RX_PAYLOAD 0x61
+#define NRF_CMD_W_TX_PAYLOAD 0xA0
+#define NRF_CMD_FLUSH_TX 0xE1
+#define NRF_CMD_FLUSH_RX 0xE2
+#define NRF_REG_CONFIG 0x00
+#define NRF_REG_STATUS 0x07
+#define NRF_ST_RX_DR (1u << 6)
+#define NRF_ST_TX_DS (1u << 5)
+#define NRF_ST_MAX_RT (1u << 4)
 
 static spi_device_handle_t s_dev;
 
@@ -92,5 +101,115 @@ esp_err_t radio_selftest(uint8_t *status, uint8_t *config)
     if ((*status == 0x00 || *status == 0xFF) && (*config == 0x00 || *config == 0xFF)) {
         return ESP_ERR_INVALID_RESPONSE;
     }
+    return ESP_OK;
+}
+
+static esp_err_t nrf_xfer(const uint8_t *tx, uint8_t *rx, size_t len)
+{
+    spi_transaction_t t = {.length = len * 8, .tx_buffer = tx, .rx_buffer = rx};
+    return spi_device_polling_transmit(s_dev, &t);
+}
+
+static esp_err_t nrf_write_reg(uint8_t reg, uint8_t v)
+{
+    uint8_t tx[2] = {(uint8_t)(NRF_CMD_W_REGISTER | (reg & 0x1F)), v};
+    uint8_t rx[2];
+    return nrf_xfer(tx, rx, 2);
+}
+
+static esp_err_t nrf_write_buf(uint8_t reg, const uint8_t *buf, size_t len)
+{
+    uint8_t tx[1 + 8] = {(uint8_t)(NRF_CMD_W_REGISTER | (reg & 0x1F))};
+    uint8_t rx[1 + 8];
+    if (len > 8) {
+        return ESP_ERR_INVALID_SIZE;
+    }
+    for (size_t i = 0; i < len; i++) {
+        tx[1 + i] = buf[i];
+    }
+    return nrf_xfer(tx, rx, len + 1);
+}
+
+static esp_err_t nrf_flush(uint8_t cmd)
+{
+    uint8_t tx[1] = {cmd};
+    uint8_t rx[1];
+    return nrf_xfer(tx, rx, 1);
+}
+
+uint8_t radio_status(void)
+{
+    uint8_t tx[1] = {0xFF};
+    uint8_t rx[1] = {0};
+    (void)nrf_xfer(tx, rx, 1);
+    return rx[0];
+}
+
+esp_err_t radio_config(const uint8_t addr[5], uint8_t channel)
+{
+    ESP_RETURN_ON_ERROR(nrf_write_reg(0x00, 0x0E), TAG, "cfg");
+    ESP_RETURN_ON_ERROR(nrf_write_reg(0x01, 0x00), TAG, "aa");
+    ESP_RETURN_ON_ERROR(nrf_write_reg(0x02, 0x01), TAG, "rxaddr");
+    ESP_RETURN_ON_ERROR(nrf_write_reg(0x03, 0x03), TAG, "aw");
+    ESP_RETURN_ON_ERROR(nrf_write_reg(0x05, channel), TAG, "ch");
+    ESP_RETURN_ON_ERROR(nrf_write_reg(0x06, 0x26), TAG, "rate");
+    ESP_RETURN_ON_ERROR(nrf_write_buf(0x0A, addr, 5), TAG, "rx_p0");
+    ESP_RETURN_ON_ERROR(nrf_write_buf(0x10, addr, 5), TAG, "tx_addr");
+    ESP_RETURN_ON_ERROR(nrf_write_reg(0x11, 5), TAG, "pw_p0"); /* 心跳宽度 */
+    ESP_RETURN_ON_ERROR(nrf_write_reg(0x1D, 0x00), TAG, "feature");
+    ESP_RETURN_ON_ERROR(nrf_flush(NRF_CMD_FLUSH_TX), TAG, "ftx");
+    ESP_RETURN_ON_ERROR(nrf_flush(NRF_CMD_FLUSH_RX), TAG, "frx");
+    return nrf_write_reg(0x07, 0x70);
+}
+
+esp_err_t radio_tx(const uint8_t *buf, uint8_t len)
+{
+    ESP_RETURN_ON_ERROR(nrf_write_reg(0x00, 0x0E), TAG, "ptx");
+    ESP_RETURN_ON_ERROR(gpio_set_level(BOARD_NRF_PIN_CE, 0), TAG, "ce0");
+    ESP_RETURN_ON_ERROR(nrf_flush(NRF_CMD_FLUSH_TX), TAG, "ftx");
+    uint8_t tx[1 + 32] = {NRF_CMD_W_TX_PAYLOAD};
+    uint8_t rx[1 + 32];
+    for (uint8_t i = 0; i < len; i++) {
+        tx[1 + i] = buf[i];
+    }
+    ESP_RETURN_ON_ERROR(nrf_xfer(tx, rx, len + 1), TAG, "payload");
+    ESP_RETURN_ON_ERROR(gpio_set_level(BOARD_NRF_PIN_CE, 1), TAG, "ce1");
+    esp_rom_delay_us(15);
+    ESP_RETURN_ON_ERROR(gpio_set_level(BOARD_NRF_PIN_CE, 0), TAG, "ce0");
+    for (int i = 0; i < 2000; i++) { /* ≤2ms */
+        uint8_t st = radio_status();
+        if (st & NRF_ST_TX_DS) {
+            return nrf_write_reg(0x07, NRF_ST_TX_DS);
+        }
+        if (st & NRF_ST_MAX_RT) {
+            (void)nrf_write_reg(0x07, NRF_ST_MAX_RT);
+            return ESP_ERR_TIMEOUT;
+        }
+        esp_rom_delay_us(1);
+    }
+    return ESP_ERR_TIMEOUT;
+}
+
+esp_err_t radio_rx(uint8_t *buf, uint8_t max_len, uint32_t timeout_us, uint8_t *got_len)
+{
+    ESP_RETURN_ON_ERROR(nrf_write_reg(0x00, 0x0F), TAG, "prx");
+    ESP_RETURN_ON_ERROR(nrf_flush(NRF_CMD_FLUSH_RX), TAG, "frx");
+    ESP_RETURN_ON_ERROR(gpio_set_level(BOARD_NRF_PIN_CE, 1), TAG, "ce1");
+    uint32_t waited = 0;
+    while (!(radio_status() & NRF_ST_RX_DR)) {
+        if (waited >= timeout_us) {
+            return ESP_ERR_TIMEOUT;
+        }
+        esp_rom_delay_us(10);
+        waited += 10;
+    }
+    uint8_t tx[1 + 32] = {NRF_CMD_R_RX_PAYLOAD};
+    uint8_t rx[1 + 32];
+    ESP_RETURN_ON_ERROR(nrf_xfer(tx, rx, max_len + 1), TAG, "read");
+    for (uint8_t i = 0; i < max_len; i++) {
+        buf[i] = rx[1 + i];
+    }
+    *got_len = max_len;
+    ESP_RETURN_ON_ERROR(nrf_write_reg(0x07, NRF_ST_RX_DR), TAG, "clr");
     return ESP_OK;
 }
