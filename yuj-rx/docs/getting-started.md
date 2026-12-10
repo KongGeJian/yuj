@@ -66,7 +66,7 @@ st-flash reset   # 烧录后复位运行
 USB-TTL 接 USART1，**115200 8N1**：
 
 ```bash
-ls /dev/cu.usbserial-*              # 先确认设备名（可能列出多个）
+ls /dev/cu.usbserial* 2>/dev/null || echo "no device"   # 先确认设备名（可能列出多个）
 screen /dev/cu.usbserial-XXXX 115200   # 退出：Ctrl-A 然后 K
 ```
 
@@ -75,7 +75,7 @@ screen /dev/cu.usbserial-XXXX 115200   # 退出：Ctrl-A 然后 K
 | 命令 | 作用 | 要点 |
 |---|---|---|
 | `stat` | 打印 uptime（`rx alive, ms=...`） | 心跳/存活检查 |
-| `pwm <1-8> <us>` | 设置单路脉宽 | 1000–2000，越界钳位；回显实际值 |
+| `pwm <1-8> <us>` | 单路脉宽（µs 越界钳位 1000–2000）；通道非法打印 usage | 回显实际值 |
 | `pwm all <us>` | 8 路统一设置 | 同上 |
 | `radio` | nRF24 自检 | 打印 STATUS / CONFIG / RF_CH |
 

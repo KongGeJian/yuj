@@ -24,7 +24,7 @@ cmake -S . -B build -G "Unix Makefiles" -DCMAKE_TOOLCHAIN_FILE=arm-none-eabi.cma
 cmake --build build
 st-flash write build/yuj-rx.bin 0x08000000
 st-flash reset
-ls /dev/cu.usbserial-*              # 先确认设备名（可能列出多个）
+ls /dev/cu.usbserial* 2>/dev/null || echo "no device"   # 先确认设备名（可能列出多个）
 screen /dev/cu.usbserial-XXXX 115200   # 退出：Ctrl-A 然后 K
 ```
 
