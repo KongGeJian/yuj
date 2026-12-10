@@ -18,7 +18,7 @@ esp_err_t yjc_audio_init(void);
 /** 播放单频正弦音（阻塞到播放完成）。 */
 esp_err_t audio_tone(uint32_t freq_hz, uint32_t duration_ms);
 
-/** bring-up 用：三音阶提示音。 */
+/** 自检用：三音阶提示音。 */
 esp_err_t audio_melody(void);
 
 #ifdef __cplusplus

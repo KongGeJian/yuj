@@ -10,7 +10,7 @@
 static const char *TAG = "hal_audio";
 
 #define AUDIO_SAMPLE_RATE      16000
-#define AUDIO_AMPLITUDE        6000 /* 约 18% 满幅，bring-up 控制音量 */
+#define AUDIO_AMPLITUDE        6000 /* 约 18% 满幅，自检控制音量 */
 #define AUDIO_FRAMES_PER_CHUNK 256
 
 static i2s_chan_handle_t s_tx;

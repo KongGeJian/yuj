@@ -70,7 +70,7 @@ idf.py -p <PORT> erase-otadata  # 只擦除 OTA 数据
 > - **改配置改 `sdkconfig.defaults`，不要只改 menuconfig**（`sdkconfig` 已 gitignore）。
 > - 更多 `idf.py` 命令，参见：https://docs.espressif.com/projects/esp-idf/zh_CN/v6.1.1/esp32s3/api-guides/tools/idf-py.html
 
-### 硬件自检模式（bring-up self-test）
+### 硬件自检模式（self-test）
 
 用于新板首测或外设故障隔离。开启后固件**跳过服务/UI/链路**，逐项初始化并验证全部 HAL，
 串口输出 `PASS/FAIL` 汇总，随后进入 1Hz 循环监控（输入/电源/充电状态）。
@@ -79,7 +79,7 @@ idf.py -p <PORT> erase-otadata  # 只擦除 OTA 数据
 
 ```sh
 # 方式 A：menuconfig 临时开启
-idf.py menuconfig      # yuj-core → Bring-up self-test
+idf.py menuconfig      # yuj-core → Self-test
 # 方式 B：临时在 sdkconfig.defaults 追加
 echo "CONFIG_YJC_SELFTEST=y" >> sdkconfig.defaults
 ```
@@ -115,7 +115,7 @@ FAILED: ...
   马达（死区补偿后 30/60%）、电池 ADC、ADS7828 8 通道、MPU6050、nRF24 SPI 自检
 - 自检模式会驱动马达/喇叭/屏幕，请确认装配安全；测试完成后关闭 `CONFIG_YJC_SELFTEST`
   并重烧正式固件
-- 自检结果可对照 [首件验收清单](docs/bringup-checklist.md) 记录
+- 自检结果可对照 [首件验收清单](docs/acceptance-checklist.md) 记录
 
 ### 代码格式化
 

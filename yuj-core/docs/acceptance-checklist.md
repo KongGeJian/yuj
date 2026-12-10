@@ -1,11 +1,11 @@
-# 遥控端验收清单 - bringup-checklist.md（yuj-core）
+# 遥控端验收清单 - acceptance-checklist.md（yuj-core）
 
-> 作用域：仅 yuj-core 独立功能。双向联调项见 [总清单](../../docs/bringup-checklist.md)；接收机项见 [yuj-rx/docs/bringup-checklist.md](../../yuj-rx/docs/bringup-checklist.md)。
+> 作用域：仅 yuj-core 独立功能。双向联调项见 [总清单](../../docs/acceptance-checklist.md)；接收机项见 [yuj-rx/docs/acceptance-checklist.md](../../yuj-rx/docs/acceptance-checklist.md)。
 > 生命周期与 [todo.md](../../docs/todo.md) 一致：通过后打勾并回写说明文档，完成项按 todo 生命周期删除。
 
 ## 0. 烧录前置
 
-> 硬件自检（怀疑某外设/新板）：`idf.py menuconfig` → yuj-core → Bring-up self-test，烧录后串口逐项 PASS/FAIL；测完关掉再烧正式固件。
+> 硬件自检（怀疑某外设/新板）：`idf.py menuconfig` → yuj-core → Self-test，烧录后串口逐项 PASS/FAIL；测完关掉再烧正式固件。
 
 
 - [ ] `idf.py -p /dev/cu.usbmodem* flash monitor` 正常启动（无 panic/reboot）
@@ -75,7 +75,7 @@
 | # | 测点 | 预期 | 实测 |
 |---|---|---|---|
 | L-1 | 无接收机 | `tx` 增长、超时计入 `tx_fail`，4ms 节拍不崩 | |
-| L-2 | 与 rx 联调 | 见 [总清单](../../docs/bringup-checklist.md) §链路 | |
+| L-2 | 与 rx 联调 | 见 [总清单](../../docs/acceptance-checklist.md) §链路 | |
 
 ## 6. 记录规范
 

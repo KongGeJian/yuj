@@ -40,7 +40,7 @@ void app_main(void)
 
 #if CONFIG_YJC_SELFTEST
     /* 硬件自检模式：跳过服务/UI/链路，逐项 PASS/FAIL 后进入循环监控 */
-    ESP_LOGW(TAG, "BRING-UP SELF-TEST mode");
+    ESP_LOGW(TAG, "SELF-TEST mode");
     ESP_ERROR_CHECK(yjc_storage_init());
     ESP_ERROR_CHECK(yjc_board_init());
     yjc_selftest_run();

@@ -29,7 +29,7 @@ yuj-core/
 ├── CMakeLists.txt              # 顶层：EXTRA_COMPONENT_DIRS=components + project()
 ├── sdkconfig.defaults          # 配置基线（§4.1；sdkconfig 是产物，已 gitignore）
 ├── partitions.csv              # OTA×2 3MB / NVS 96K / assets 9M / coredump 64K
-├── main/                       # 入口组件：app_main.c（初始化顺序）+ demo.c（bring-up 验证）
+├── main/                       # 入口组件：app_main.c（初始化顺序）+ selftest.c（硬件自检）
 ├── components/                 # 自有组件：一模块一 component
 │   ├── board/                  # 引脚表唯一真源（include/board.h）
 │   ├── hal_radio/              # nRF24（SPI3）
@@ -125,7 +125,7 @@ components/ > EXTRA_COMPONENT_DIRS > managed_components/ > IDF_PATH/components
 | `app_ui` 输入事件 | **统一走 `svc_input`**，UI 不直连 `hal_input` | 去抖/解码/映射只有一份 |
 | `app_ui` 背光 | **直连 `hal_io`（例外）** | 背光是纯 UI 开关（TCA2 P1_0），无域逻辑；`hal_display` 不依赖 `hal_io` |
 
-> bring-up demo 位于 `main/demo.c`，按顺序验证 NVS / RGB / LCD / 音频 / 马达 / 电池 ADC / ADS7828 / TCA / nRF24。
+> 硬件自检位于 `main/selftest.c`，按顺序验证 NVS / RGB / LCD / 音频 / 马达 / 电池 ADC / ADS7828 / TCA / nRF24。
 
 ## 3. 构建与 yuj-common 接线
 

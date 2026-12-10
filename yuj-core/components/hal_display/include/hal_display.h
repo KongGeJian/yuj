@@ -23,7 +23,7 @@ esp_lcd_panel_handle_t display_panel(void);
 /** 整屏填充 RGB565 颜色。 */
 esp_err_t display_fill(uint16_t rgb565);
 
-/** bring-up 用：8 色竖条。 */
+/** 自检用：8 色竖条。 */
 esp_err_t display_color_bars(void);
 
 #ifdef __cplusplus

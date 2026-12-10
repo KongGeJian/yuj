@@ -26,7 +26,7 @@
 
  review 已关闭但必须在首件上验证的项；逐项打勾，结果回写 parts.md/pcb.md/system-design.md，完成一项按 todo 生命周期删除。
 >
-> **验收清单（统一入口，按作用域拆分）**：遥控端 [yuj-core/docs/bringup-checklist.md](../yuj-core/docs/bringup-checklist.md)；接收机 [yuj-rx/docs/bringup-checklist.md](../yuj-rx/docs/bringup-checklist.md)；双板联调 [bringup-checklist.md](bringup-checklist.md)。清单项与本台账同生命周期。
+> **验收清单（统一入口，按作用域拆分）**：遥控端 [yuj-core/docs/acceptance-checklist.md](../yuj-core/docs/acceptance-checklist.md)；接收机 [yuj-rx/docs/acceptance-checklist.md](../yuj-rx/docs/acceptance-checklist.md)；双板联调 [acceptance-checklist.md](acceptance-checklist.md)。清单项与本台账同生命周期。
 >
 > **首板 demo 电气连通性（2026-12-08，10/10 通过）**：NVS、TCA9555×2 + 14 键 + 4 拨杆 + View/Menu/BOOT、WS2812、ST7789 刷屏、MAX98357 提示音、马达 PWM、电池 ADC（≈8.0V）、ADS7828 8ch、MPU6050（WHO_AM_I=0x68，Z≈1g）、nRF24 SPI 寄存器；I2C0=ADS7828+MPU6050、I2C1=TCA9555×2 全部 ACK；**拔 USB 纯电池运行正常**。
 

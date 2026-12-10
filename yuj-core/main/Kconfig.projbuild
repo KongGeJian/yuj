@@ -1,7 +1,7 @@
 menu "yuj-core"
 
 config YJC_SELFTEST
-    bool "Bring-up self-test (bypass services/UI, verify all HALs)"
+    bool "Self-test (bypass services/UI, verify all HALs)"
     default n
     help
         开启后 app_main 直接运行 selftest.c：逐项初始化并自检各 HAL（NVS/TCA/LED/LCD/

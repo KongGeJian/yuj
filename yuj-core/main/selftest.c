@@ -58,7 +58,7 @@ static void st_record(const char *name, esp_err_t err, const char *fmt, ...)
 
 static void st_print_results(void)
 {
-    printf("\r\n======== yuj-core bring-up self-test ========\r\n");
+    printf("\r\n======== yuj-core self-test ========\r\n");
     for (int i = 0; i < s_count; i++) {
         const st_item_t *it = &s_items[i];
         printf("[%2d/%2d] %-22s %s%s%s\r\n", i + 1, s_count, it->name, it->err == ESP_OK ? "PASS" : "FAIL",
@@ -236,7 +236,7 @@ static void check_radio(void)
 
 void yjc_selftest_run(void)
 {
-    ESP_LOGW(TAG, "======== bring-up self-test mode ========");
+    ESP_LOGW(TAG, "======== self-test mode ========");
     printf("\r\nyuj-core self-test, build %s %s\r\n", __DATE__, __TIME__);
 
     bool io_ok = false;

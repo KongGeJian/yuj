@@ -1,6 +1,6 @@
-# 接收机验收清单 - bringup-checklist.md（yuj-rx）
+# 接收机验收清单 - acceptance-checklist.md（yuj-rx）
 
-> 作用域：yuj-rx 独立功能（Blue Pill + E01）。联调项见 [总清单](../../docs/bringup-checklist.md)；遥控端项见 [yuj-core/docs/bringup-checklist.md](../../yuj-core/docs/bringup-checklist.md)。
+> 作用域：yuj-rx 独立功能（Blue Pill + E01）。联调项见 [总清单](../../docs/acceptance-checklist.md)；遥控端项见 [yuj-core/docs/acceptance-checklist.md](../../yuj-core/docs/acceptance-checklist.md)。
 > 联调详细步骤与日志判读见 [link-test.md](link-test.md)；生命周期与 [todo.md](../../docs/todo.md) 一致。
 
 ## 0. 烧录与启动

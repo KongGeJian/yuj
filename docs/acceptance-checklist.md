@@ -1,8 +1,8 @@
-# 联调验收清单 - bringup-checklist.md（joint）
+# 联调验收清单 - acceptance-checklist.md（joint）
 
 > 现状（2026-12-10）：core 侧服务层、UI 骨架、链路占位均已实现；待双板联合调试按本清单逐项验证。
 
-> 作用域：**双板联调**（yuj-core ↔ yuj-rx）与跨模块验收；单端项见 [yuj-core](../../yuj-core/docs/bringup-checklist.md) / [yuj-rx](../../yuj-rx/docs/bringup-checklist.md) 清单。
+> 作用域：**双板联调**（yuj-core ↔ yuj-rx）与跨模块验收；单端项见 [yuj-core](../../yuj-core/docs/acceptance-checklist.md) / [yuj-rx](../../yuj-rx/docs/acceptance-checklist.md) 清单。
 > 生命周期与 [todo.md](todo.md) 一致：通过后回写 PRD/protocol/system-design，完成项按 todo 生命周期删除。
 
 ## 1. 链路（PRD §4 验收 #1/#2/#3）

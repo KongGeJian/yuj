@@ -22,7 +22,7 @@ esp_err_t yjc_storage_init(void);
 /** 确保 meta/schema 存在；缺失时写入当前版本。返回是否需要迁移。 */
 esp_err_t yjc_storage_ensure_schema(void);
 
-/** 写读校验一次（bring-up 用，验证 NVS 分区可读写）。 */
+/** 写读校验一次（自检用，验证 NVS 分区可读写）。 */
 esp_err_t storage_self_test(void);
 
 #ifdef __cplusplus
