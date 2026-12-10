@@ -4,7 +4,6 @@
 #include <string.h>
 
 #include "rx_hw.h"
-#include "yj_fhss.h"
 #include "yj_link.h"
 #include "yj_protocol.h"
 
@@ -121,7 +120,7 @@ bool yjr_flashcfg_save(void)
 
     if (memcmp(&c, page_cfg(), sizeof c) == 0) {
         s_cfg.crc = c.crc;
-        return true; /* 内容未变化，不擦写，避免磨损 */
+        return false; /* 内容未变化，不擦写，避免磨损 */
     }
 
     /* Flash 擦写期间取指停顿且中断会被推迟：关中断保证节拍不落到半字编程中间 */

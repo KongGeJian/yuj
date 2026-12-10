@@ -1,7 +1,9 @@
+#include <stdbool.h>
 #include <stdio.h>
 #include <string.h>
 
 #include "clk.h"
+#include "flashcfg.h"
 #include "iwdg.h"
 #include "link.h"
 #include "nrf24.h"
@@ -12,6 +14,7 @@
 void SysTick_Handler(void)
 {
     yjr_g_ms++;
+    yjr_link_tick_1ms(); /* 只置 failsafe 标志，不碰 SPI/串口 */
 }
 
 static void led_init(void)
@@ -90,22 +93,37 @@ int main(void)
     yjr_clk_init_72mhz();
     led_init();
     yjr_uart_init();
-    yjr_pwm_init();
+    yjr_pwm_init(); /* 末尾 CCER=0：上电未收到有效控制帧前不输出 */
+    bool cfg_ok = yjr_flashcfg_load(); /* 绑定/failsafe 预设，坏则回默认安全值 */
     yjr_nrf24_init();
     yjr_link_init(); /* 依赖 SPI 已初始化，故在 nrf24_init 之后 */
+    yjr_link_set_failsafe(yjr_flashcfg()->failsafe_us, yjr_flashcfg()->failsafe_ms);
     setvbuf(stdout, NULL, _IONBF, 0); /* nano+nosys 默认全缓冲 */
     yjr_systick_init_1ms();
 
     printf("\r\nyuj-rx boot: 72MHz, build %s %s\r\n", __DATE__, __TIME__);
+    printf("rx cfg: %s, failsafe=%ums\r\n", cfg_ok ? "flash" : "defaults",
+           (unsigned)yjr_flashcfg()->failsafe_ms);
     yjr_iwdg_init_ms(1000u);
 
-    uint32_t last = 0;
+    uint32_t last_lq = 0;
+    uint32_t last_led = 0;
     uint32_t last_print = 0;
     for (;;) {
         yjr_iwdg_feed();
-        if (yjr_g_ms - last >= 1000u) {
-            last = yjr_g_ms;
+        if (yjr_link_failsafe_take()) {
+            for (unsigned ch = 1; ch <= 8u; ch++) {
+                yjr_pwm_set(ch, yjr_link_failsafe_us(ch));
+            }
+        }
+        if (yjr_g_ms - last_lq >= 1000u) {
+            last_lq = yjr_g_ms;
             yjr_link_tick_1s(yjr_g_ms);
+        }
+        /* PC13：failsafe 中 2Hz 快闪，否则 1s 慢闪 */
+        uint32_t led_half_ms = yjr_link_failsafe_active() ? 250u : 1000u;
+        if (yjr_g_ms - last_led >= led_half_ms) {
+            last_led = yjr_g_ms;
             GPIOC->ODR ^= (1u << 13);
         }
         /* 状态行 2s 一次：打印本身阻塞轮询，缩短高频丢帧窗口 */
@@ -113,9 +131,9 @@ int main(void)
             last_print = yjr_g_ms;
             yjr_link_stat_t st;
             yjr_link_stat(&st);
-            printf("rx alive %lu ms, frames=%lu bad=%u hop=%u ch=%u lq_up=%u%% hb_tx=%lu hb_fail=%u\r\n",
+            printf("rx alive %lu ms, frames=%lu bad=%u hop=%u ch=%u lq_up=%u%% hb_tx=%lu hb_fail=%u fs=%u\r\n",
                    (unsigned long)yjr_g_ms, (unsigned long)st.rx_frames, st.rx_bad, st.last_hop, st.channel,
-                   st.lq_up, (unsigned long)st.hb_tx, st.hb_fail);
+                   st.lq_up, (unsigned long)st.hb_tx, st.hb_fail, yjr_link_failsafe_active() ? 1u : 0u);
         }
         yjr_link_poll();
         poll_uart();
