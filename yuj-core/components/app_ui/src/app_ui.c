@@ -6,10 +6,33 @@
 #include "hal_display.h"
 #include "hal_io.h"
 #include "lvgl.h"
+#include "svc_input.h"
+#include "ui_pages.h"
+#include "yjc_events.h"
 
 static const char *TAG = "app_ui";
 
 static lv_display_t *s_disp;
+
+static void ui_tick_timer_cb(lv_timer_t *t)
+{
+    (void)t;
+    ui_pages_tick();
+}
+
+static void on_input_event(void *arg, esp_event_base_t base, int32_t event_id, void *data)
+{
+    (void)arg;
+    (void)base;
+    const yjc_key_event_t *ev = (const yjc_key_event_t *)data;
+    if (ev == NULL) {
+        return;
+    }
+    if (lvgl_port_lock(10)) {
+        ui_pages_key(ev->key_id, (int)event_id);
+        lvgl_port_unlock();
+    }
+}
 
 esp_err_t yjc_ui_init(void)
 {
