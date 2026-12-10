@@ -26,6 +26,37 @@
 
 /* ---------- FLASH ---------- */
 #define FLASH_ACR (*(volatile uint32_t *)0x40022000u)
+#define FLASH_KEYR (*(volatile uint32_t *)0x40022004u)
+#define FLASH_SR   (*(volatile uint32_t *)0x4002200Cu)
+#define FLASH_CR   (*(volatile uint32_t *)0x40022010u)
+#define FLASH_AR   (*(volatile uint32_t *)0x40022014u)
+
+#define FLASH_KEY1 0x45670123u
+#define FLASH_KEY2 0xCDEF89ABu
+
+#define FLASH_SR_BSY      (1u << 0)
+#define FLASH_SR_PGERR    (1u << 2)
+#define FLASH_SR_WRPRTERR (1u << 4)
+#define FLASH_SR_EOP      (1u << 5)
+
+#define FLASH_CR_PG   (1u << 0)
+#define FLASH_CR_PER  (1u << 1)
+#define FLASH_CR_STRT (1u << 6)
+#define FLASH_CR_LOCK (1u << 7)
+
+/* ---------- 中断临界区（裸机无 CMSIS：用 PRIMASK 存取） ---------- */
+static inline uint32_t rx_irq_save(void)
+{
+    uint32_t primask;
+    __asm volatile("mrs %0, primask" : "=r"(primask) : : "memory");
+    __asm volatile("cpsid i" : : : "memory");
+    return primask;
+}
+
+static inline void rx_irq_restore(uint32_t primask)
+{
+    __asm volatile("msr primask, %0" : : "r"(primask) : "memory");
+}
 
 /* ---------- GPIO ---------- */
 typedef struct {

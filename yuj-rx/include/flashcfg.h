@@ -24,8 +24,8 @@ typedef struct {
  *  返回 true = 页内容有效，false = 已回填默认值。 */
 bool yjr_flashcfg_load(void);
 
-/** 将 RAM 单例写入末页；内容与页一致时不擦写。
- *  返回 true = 页内容已是最新（含“未变化”），false = 擦写失败。 */
+/** 将 RAM 单例写入末页；内容未变则不写。
+ *  返回 true = 真正写入，false = 内容未变（未写）或擦写失败。 */
 bool yjr_flashcfg_save(void);
 
 /** RAM 单例（load 前为零值；调用方应先 load）。 */

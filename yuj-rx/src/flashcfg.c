@@ -3,108 +3,143 @@
 #include <stddef.h>
 #include <string.h>
 
+#include "rx_hw.h"
+#include "yj_fhss.h"
 #include "yj_link.h"
+#include "yj_protocol.h"
 
-#define YJR_CFG_MAGIC 0x594A5243u
-#define YJR_CFG_VERSION 1u
-#define YJR_FLASH_PAGE 0x0800FC00u /* 64K flash 的最后一页（1KB） */
+/* 64KB Flash 末页（1KB 页），与固件镜像隔离（linker 脚本 64K 上限） */
+#define YJR_FLASHCFG_PAGE 0x0800FC00u
+#define YJR_FLASHCFG_PAGE_SIZE 1024u
+#define YJR_FLASHCFG_MAGIC 0x594A5243u /* "YJRC" */
+#define YJR_FLASHCFG_VERSION 1u
+#define YJR_FLASHCFG_DEFAULT_MS 500u
 
-/* ---------- FLASH 寄存器（STM32F103，基址 0x40022000） ---------- */
-#define FLASH_KEYR (*(volatile uint32_t *)0x40022004u)
-#define FLASH_SR (*(volatile uint32_t *)0x4002200Cu)
-#define FLASH_CR (*(volatile uint32_t *)0x40022010u)
-#define FLASH_AR (*(volatile uint32_t *)0x40022014u)
-
-#define FLASH_KEY1 0x45670123u
-#define FLASH_KEY2 0xCDEF89ABu
-
-#define FLASH_SR_BSY (1u << 0)
-#define FLASH_SR_PGERR (1u << 2)
-#define FLASH_SR_WRPRTERR (1u << 4)
-#define FLASH_SR_EOP (1u << 5)
-
-#define FLASH_CR_PG (1u << 0)
-#define FLASH_CR_PER (1u << 1)
-#define FLASH_CR_STRT (1u << 6)
-#define FLASH_CR_LOCK (1u << 7)
+_Static_assert(YJ_LINK_ADDR_LEN == 5, "yjr_cfg_t.addr 固定 5B，须与 BIND 帧一致");
+_Static_assert(YJ_CH_COUNT == 12, "CFG 帧与 failsafe_us 固定 12 通道");
+_Static_assert(sizeof(((yjr_cfg_t *)0)->failsafe_us) == YJ_CH_COUNT * sizeof(uint16_t),
+               "failsafe_us 通道数须与 CFG 帧一致");
+_Static_assert(sizeof(yjr_cfg_t) % 2u == 0u, "Flash 按半字编程，结构须偶数长度");
+_Static_assert(offsetof(yjr_cfg_t, failsafe_us) % 2u == 0u, "半字编程要求字段半字对齐");
+_Static_assert(sizeof(yjr_cfg_t) <= YJR_FLASHCFG_PAGE_SIZE, "配置不得超出末页");
 
 static yjr_cfg_t s_cfg;
 
+/* CRC-32（反射多项式 0xEDB88320，初值/终值异或 0xFFFFFFFF，与 zlib 一致） */
 static uint32_t crc32(const void *data, size_t len)
 {
-    const uint8_t *p = (const uint8_t *)data;
+    const uint8_t *p = data;
     uint32_t crc = 0xFFFFFFFFu;
     for (size_t i = 0; i < len; i++) {
         crc ^= p[i];
         for (unsigned b = 0; b < 8u; b++) {
-            crc = (crc & 1u) ? (crc >> 1) ^ 0xEDB88320u : (crc >> 1);
+            crc = (crc >> 1) ^ (0xEDB88320u & (0u - (crc & 1u)));
         }
     }
     return ~crc;
 }
 
-static void cfg_defaults(yjr_cfg_t *c)
+static const yjr_cfg_t *page_cfg(void)
 {
-    static const uint8_t addr[YJ_LINK_ADDR_LEN] = YJ_LINK_ADDR;
-    memset(c, 0, sizeof(*c));
-    c->magic = YJR_CFG_MAGIC;
-    c->version = YJR_CFG_VERSION;
-    c->failsafe_ms = 500u;
-    memcpy(c->addr, addr, sizeof(c->addr));
-    c->seed = YJ_LINK_SEED_DEFAULT;
-    for (unsigned i = 0; i < 12u; i++) {
-        c->failsafe_us[i] = (i == 0u) ? 1000u : 1500u;
+    return (const yjr_cfg_t *)YJR_FLASHCFG_PAGE;
+}
+
+static void fill_defaults(void)
+{
+    static const uint8_t addr[5] = YJ_LINK_ADDR;
+    s_cfg.magic = YJR_FLASHCFG_MAGIC;
+    s_cfg.version = YJR_FLASHCFG_VERSION;
+    s_cfg.failsafe_ms = YJR_FLASHCFG_DEFAULT_MS;
+    memcpy(s_cfg.addr, addr, sizeof s_cfg.addr);
+    memset(s_cfg.pad, 0, sizeof s_cfg.pad);
+    s_cfg.seed = YJ_LINK_SEED_DEFAULT;
+    for (unsigned i = 0; i < YJ_CH_COUNT; i++) {
+        s_cfg.failsafe_us[i] = 1500u;
     }
+    s_cfg.failsafe_us[0] = 1000u; /* 油门最低 */
+    s_cfg.crc = crc32(&s_cfg, offsetof(yjr_cfg_t, crc));
 }
 
 bool yjr_flashcfg_load(void)
 {
-    yjr_cfg_t tmp;
-    memcpy(&tmp, (const void *)YJR_FLASH_PAGE, sizeof(tmp));
-    if (tmp.magic == YJR_CFG_MAGIC && tmp.version == YJR_CFG_VERSION &&
-        tmp.crc == crc32(&tmp, offsetof(yjr_cfg_t, crc))) {
-        s_cfg = tmp;
+    const yjr_cfg_t *p = page_cfg();
+    if (p->magic == YJR_FLASHCFG_MAGIC && p->version == YJR_FLASHCFG_VERSION &&
+        p->crc == crc32(p, offsetof(yjr_cfg_t, crc))) {
+        /* 校验通过后再整体拷入，避免 RAM 出现半新半旧 */
+        memcpy(&s_cfg, p, sizeof s_cfg);
         return true;
     }
-    cfg_defaults(&s_cfg);
+    fill_defaults();
     return false;
-}
-
-bool yjr_flashcfg_save(void)
-{
-    s_cfg.crc = crc32(&s_cfg, offsetof(yjr_cfg_t, crc));
-    if (memcmp(&s_cfg, (const void *)YJR_FLASH_PAGE, sizeof(s_cfg)) == 0) {
-        return false;
-    }
-
-    FLASH_KEYR = FLASH_KEY1;
-    FLASH_KEYR = FLASH_KEY2;
-    while (FLASH_SR & FLASH_SR_BSY) {
-    }
-
-    FLASH_CR |= FLASH_CR_PER;
-    FLASH_AR = YJR_FLASH_PAGE;
-    FLASH_CR |= FLASH_CR_STRT;
-    while (FLASH_SR & FLASH_SR_BSY) {
-    }
-    FLASH_CR &= ~FLASH_CR_PER;
-
-    const uint16_t *src = (const uint16_t *)&s_cfg;
-    volatile uint16_t *dst = (volatile uint16_t *)YJR_FLASH_PAGE;
-    FLASH_CR |= FLASH_CR_PG;
-    for (size_t i = 0; i < sizeof(s_cfg) / 2u; i++) {
-        dst[i] = src[i];
-        while (FLASH_SR & FLASH_SR_BSY) {
-        }
-    }
-    FLASH_CR &= ~FLASH_CR_PG;
-
-    FLASH_SR = FLASH_SR_EOP | FLASH_SR_PGERR | FLASH_SR_WRPRTERR;
-    FLASH_CR |= FLASH_CR_LOCK;
-    return true;
 }
 
 yjr_cfg_t *yjr_flashcfg(void)
 {
     return &s_cfg;
+}
+
+/* 等本次操作结束，返回无错误；随后清 EOP/PGERR/WRPRTERR */
+static bool flash_finish(void)
+{
+    while ((FLASH_SR & FLASH_SR_BSY) != 0u) {
+    }
+    bool ok = (FLASH_SR & (FLASH_SR_PGERR | FLASH_SR_WRPRTERR)) == 0u;
+    FLASH_SR = FLASH_SR_PGERR | FLASH_SR_WRPRTERR | FLASH_SR_EOP;
+    return ok;
+}
+
+static bool flash_erase_page(uint32_t addr)
+{
+    FLASH_CR |= FLASH_CR_PER;
+    FLASH_AR = addr;
+    FLASH_CR |= FLASH_CR_STRT;
+    bool ok = flash_finish();
+    FLASH_CR &= ~FLASH_CR_PER;
+    return ok;
+}
+
+static bool flash_program(uint32_t addr, const uint8_t *src, size_t len)
+{
+    volatile uint16_t *dst = (volatile uint16_t *)addr;
+    bool ok = true;
+    FLASH_CR |= FLASH_CR_PG;
+    for (size_t i = 0; i < len / 2u; i++) {
+        dst[i] = (uint16_t)(src[2u * i] | ((uint16_t)src[2u * i + 1u] << 8));
+        if (!flash_finish()) {
+            ok = false;
+            break;
+        }
+    }
+    FLASH_CR &= ~FLASH_CR_PG;
+    return ok;
+}
+
+bool yjr_flashcfg_save(void)
+{
+    yjr_cfg_t c = s_cfg;
+    c.crc = crc32(&c, offsetof(yjr_cfg_t, crc));
+
+    if (memcmp(&c, page_cfg(), sizeof c) == 0) {
+        s_cfg.crc = c.crc;
+        return true; /* 内容未变化，不擦写，避免磨损 */
+    }
+
+    /* Flash 擦写期间取指停顿且中断会被推迟：关中断保证节拍不落到半字编程中间 */
+    uint32_t primask = rx_irq_save();
+    if ((FLASH_CR & FLASH_CR_LOCK) != 0u) {
+        FLASH_KEYR = FLASH_KEY1;
+        FLASH_KEYR = FLASH_KEY2;
+    }
+    bool ok = (FLASH_CR & FLASH_CR_LOCK) == 0u;
+    if (ok) {
+        ok = flash_erase_page(YJR_FLASHCFG_PAGE) &&
+             flash_program(YJR_FLASHCFG_PAGE, (const uint8_t *)&c, sizeof c);
+    }
+    FLASH_CR |= FLASH_CR_LOCK;
+    rx_irq_restore(primask);
+
+    if (ok) {
+        s_cfg = c; /* 写成功才同步 RAM 中的 CRC 字段 */
+    }
+    return ok;
 }
