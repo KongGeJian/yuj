@@ -17,6 +17,7 @@
 #include "svc_storage.h"
 #include "yuj_version.h"
 #include "hal_io.h"
+#include "esp_timer.h"
 
 typedef enum { MODE_MAIN_A = 0, MODE_MAIN_B, MODE_MENU, MODE_LEVEL2 } ui_mode_t;
 
@@ -49,6 +50,8 @@ static uint8_t s_cal_axis;
 static bool s_newbie;
 static bool s_muted;
 static uint32_t s_refresh_s;
+static uint16_t s_bl_timeout_s; /* 0=关 */
+static int64_t s_last_activity_us;
 static char s_log[6][40];
 static uint8_t s_log_n;
 
@@ -285,8 +288,8 @@ static void model_page_build(void)
     } else {
         const yjc_model_t *m = yjc_model_current();
         for (uint8_t ch = 0; ch < YJC_MODEL_CHANNELS && n < 8; ch++) {
-            lv_snprintf(labels[n++], 32, "CH%u 源%u 反%d E%u %u-%u T%d", ch + 1u, m->source[ch], m->invert[ch],
-                        m->expo[ch], m->min_us[ch], m->max_us[ch], m->trim[ch]);
+            lv_snprintf(labels[n++], 32, "CH%u S%u I%d E%u %u-%u T%d F%u", ch + 1u, m->source[ch], m->invert[ch],
+                        m->expo[ch], m->min_us[ch], m->max_us[ch], m->trim[ch], m->failsafe_us[ch]);
         }
     }
     s_l2_row_count = n;
@@ -422,17 +425,22 @@ static bool model_page_key(uint8_t key_id)
                 if (m->max_us[ch] > 2000u) m->max_us[ch] = 2000u;
                 if (m->max_us[ch] <= m->min_us[ch]) m->max_us[ch] = m->min_us[ch] + 50u;
                 break;
-            default:
+            case 5:
                 m->trim[ch] = (int16_t)((int)m->trim[ch] + dir * 5);
                 if (m->trim[ch] > 100) m->trim[ch] = 100;
                 if (m->trim[ch] < -100) m->trim[ch] = -100;
+                break;
+            default:
+                m->failsafe_us[ch] = (uint16_t)((int)m->failsafe_us[ch] + dir * 50);
+                if (m->failsafe_us[ch] < 1000u) m->failsafe_us[ch] = 1000u;
+                if (m->failsafe_us[ch] > 2000u) m->failsafe_us[ch] = 2000u;
                 break;
             }
             model_page_build();
             return true;
         }
         if (key_id == YJC_KEY_A_ID) {
-            s_edit_field = (uint8_t)((s_edit_field + 1u) % 6u);
+            s_edit_field = (uint8_t)((s_edit_field + 1u) % 7u);
             model_page_build();
             return true;
         }
@@ -589,6 +597,11 @@ static void settings_page_build(void)
         lv_snprintf(labels[n++], 40, "背光: A 切换开关");
         lv_snprintf(labels[n++], 40, "提示常驻: %s (A)", s_newbie ? "开" : "关");
         lv_snprintf(labels[n++], 40, "震动静音: %s (A)", s_muted ? "开" : "关");
+        if (s_bl_timeout_s == 0u) {
+            lv_snprintf(labels[n++], 40, "背光超时: 关 (A)");
+        } else {
+            lv_snprintf(labels[n++], 40, "背光超时: %us (A)", s_bl_timeout_s);
+        }
         lv_snprintf(labels[n++], 40, "View 返回");
     } else if (s_set_view == 4) {
         yjc_link_status_t lk;
@@ -747,6 +760,9 @@ static bool settings_page_key(uint8_t key_id)
                 s_muted = !s_muted;
                 yjc_feedback_set_mute(s_muted);
                 cfg_set_u8("mute", s_muted ? 1u : 0u);
+            } else if (s_set_sel == 3) {
+                s_bl_timeout_s = (s_bl_timeout_s == 0u) ? 30u : ((s_bl_timeout_s == 30u) ? 60u : 0u);
+                cfg_set_u8("blto", s_bl_timeout_s == 0u ? 0u : (s_bl_timeout_s == 30u ? 30u : 60u));
             }
             settings_page_build();
         } else if (s_set_view == 6) {
@@ -833,6 +849,8 @@ void ui_pages_init(void)
 {
     s_newbie = cfg_get_u8("newbie", 0u) != 0u;
     s_muted = cfg_get_u8("mute", 0u) != 0u;
+    s_bl_timeout_s = cfg_get_u8("blto", 0u);
+    s_last_activity_us = esp_timer_get_time();
     ui_hint_set_persistent(s_newbie);
     yjc_feedback_set_mute(s_muted);
     (void)esp_event_handler_register(YJC_EVENT_LINK, ESP_EVENT_ANY_ID, on_log_event, NULL);
@@ -878,8 +896,20 @@ static ui_batt_state_t batt_state(const yjc_power_snapshot_t *pw)
     return UI_BATT_NORMAL;
 }
 
+static void backlight_activity(void)
+{
+    s_last_activity_us = esp_timer_get_time();
+    (void)io_backlight_set(true);
+}
+
 void ui_pages_tick(void)
 {
+    if (s_bl_timeout_s > 0u) {
+        int64_t idle_us = esp_timer_get_time() - s_last_activity_us;
+        if (idle_us > (int64_t)s_bl_timeout_s * 1000000) {
+            (void)io_backlight_set(false);
+        }
+    }
     if (s_mode == MODE_LEVEL2 && s_level2_page == 4) {
         settings_page_tick();
     }
@@ -955,6 +985,7 @@ void ui_pages_key(uint8_t key_id, int event_id)
     if (event_id != YJC_KEY_DOWN) {
         return;
     }
+    backlight_activity();
     switch (key_id) {
     case YJC_KEY_UP_ID:
     case YJC_KEY_DOWN_ID:
