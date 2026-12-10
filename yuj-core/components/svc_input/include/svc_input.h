@@ -87,6 +87,17 @@ bool yjc_input_key(uint8_t id, yjc_key_state_t *out);
 /** I2C 连续失败 ≥3 拍 → false（恢复后自动回 true）。 */
 bool yjc_input_healthy(void);
 
+/**
+ * 校准（零点/行程）：上电自动 ZERO_CAPTURE 2s（期间轴输出 0）；运行中零点一阶低通慢跟踪。
+ * 端点范围默认 0/4095，由 UI 校准向导写入。
+ * 拨杆位映射：LEV1=P0_0/1、LEV2=P0_2/3、LEV3=P0_4/5、LEV4=P0_6/7（成对 2i/2i+1）；
+ * 方向极性待实物确认，解码表后续配置化。
+ */
+void yjc_input_calib_start_zero(uint32_t duration_ms);
+bool yjc_input_calib_zero_done(void);
+void yjc_input_calib_set_axis_range(uint8_t axis, int16_t min_raw, int16_t max_raw);
+void yjc_input_calib_get(uint8_t axis, int16_t *zero, int16_t *min_raw, int16_t *max_raw);
+
 #ifdef __cplusplus
 }
 #endif

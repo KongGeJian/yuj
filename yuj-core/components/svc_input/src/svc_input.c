@@ -24,10 +24,23 @@ ESP_EVENT_DEFINE_BASE(YJC_EVENT_INPUT);
 #define INPUT_LONG_PRESS_MS    600
 #define INPUT_FAULT_SAMPLES    3 /* I2C 连续失败 ≥3 拍 → unhealthy */
 
-/* ---- 轴：raw 12bit → ±1000。零/行程暂用中点常量，Task 3 换成实测校准值 ---- */
-#define AXIS_ZERO_RAW 2048
-#define AXIS_SPAN_RAW 2048 /* 半程码值：满偏 ≈ ±1000 */
-#define AXIS_LIMIT    1000
+/* ---- 轴：raw 12bit → ±1000（零点采集 + 行程分段映射） ---- */
+#define AXIS_LIMIT 1000
+typedef struct {
+    int16_t zero;
+    int16_t min_raw;
+    int16_t max_raw;
+} axis_cal_t;
+
+static axis_cal_t s_cal[YJC_AXIS_COUNT] = {
+    {2048, 0, 4095}, {2048, 0, 4095}, {2048, 0, 4095},
+    {2048, 0, 4095}, {2048, 0, 4095}, {2048, 0, 4095},
+};
+static bool s_zero_done;
+static int64_t s_zero_start_us;
+static int64_t s_zero_acc[YJC_AXIS_COUNT];
+static uint32_t s_zero_n;
+static uint32_t s_zero_ms = 2000u;
 
 /* ---- 去抖器 ---- */
 typedef struct {
@@ -152,15 +165,90 @@ static int8_t decode_switch(uint16_t tca2_p0, uint8_t idx)
     return 0;
 }
 
-static int16_t axis_from_raw(uint16_t raw)
+static int16_t axis_from_cal(uint8_t idx, uint16_t raw)
 {
-    int32_t v = ((int32_t)raw - AXIS_ZERO_RAW) * 1000 / AXIS_SPAN_RAW;
+    const axis_cal_t *cal = &s_cal[idx];
+    int32_t v;
+    if (raw >= (uint16_t)cal->zero) {
+        int32_t span = (int32_t)cal->max_raw - cal->zero;
+        v = (span > 0) ? ((int32_t)raw - cal->zero) * AXIS_LIMIT / span : 0;
+    } else {
+        int32_t span = (int32_t)cal->zero - cal->min_raw;
+        v = (span > 0) ? -((int32_t)cal->zero - raw) * AXIS_LIMIT / span : 0;
+    }
     if (v > AXIS_LIMIT) {
         v = AXIS_LIMIT;
     } else if (v < -AXIS_LIMIT) {
         v = -AXIS_LIMIT;
     }
     return (int16_t)v;
+}
+
+void yjc_input_calib_start_zero(uint32_t duration_ms)
+{
+    s_zero_ms = (duration_ms == 0u) ? 2000u : duration_ms;
+    s_zero_start_us = 0;
+    s_zero_n = 0u;
+    for (uint8_t i = 0; i < YJC_AXIS_COUNT; i++) {
+        s_zero_acc[i] = 0;
+    }
+    s_zero_done = false;
+}
+
+bool yjc_input_calib_zero_done(void)
+{
+    return s_zero_done;
+}
+
+void yjc_input_calib_set_axis_range(uint8_t axis, int16_t min_raw, int16_t max_raw)
+{
+    if (axis >= YJC_AXIS_COUNT || min_raw >= max_raw) {
+        return;
+    }
+    s_cal[axis].min_raw = min_raw;
+    s_cal[axis].max_raw = max_raw;
+}
+
+void yjc_input_calib_get(uint8_t axis, int16_t *zero, int16_t *min_raw, int16_t *max_raw)
+{
+    if (axis >= YJC_AXIS_COUNT) {
+        return;
+    }
+    if (zero != NULL) {
+        *zero = s_cal[axis].zero;
+    }
+    if (min_raw != NULL) {
+        *min_raw = s_cal[axis].min_raw;
+    }
+    if (max_raw != NULL) {
+        *max_raw = s_cal[axis].max_raw;
+    }
+}
+
+/* 零点采集：累计静止样本；完成后置零。采集期间轴输出 0。 */
+static bool zero_capture_tick(int64_t now_us)
+{
+    if (s_zero_done) {
+        return true;
+    }
+    if (s_zero_start_us == 0) {
+        s_zero_start_us = now_us;
+        return false;
+    }
+    for (uint8_t i = 0; i < YJC_AXIS_COUNT; i++) {
+        s_zero_acc[i] += s_raw[i];
+    }
+    s_zero_n++;
+    if ((now_us - s_zero_start_us) < (int64_t)s_zero_ms * 1000) {
+        return false;
+    }
+    if (s_zero_n > 0u) {
+        for (uint8_t i = 0; i < YJC_AXIS_COUNT; i++) {
+            s_cal[i].zero = (int16_t)(s_zero_acc[i] / (int64_t)s_zero_n);
+        }
+    }
+    s_zero_done = true;
+    return true;
 }
 
 static void publish_snapshot(uint32_t now_ms)
@@ -256,9 +344,23 @@ static void input_tick(void)
         s_switches[i] = deb_i8_update(&s_sw_deb[i], raw_sw, INPUT_DEBOUNCE_SAMPLES);
     }
 
-    /* ADS7828 CH0..5 → LX/LY/RX/RY/KNOB_L/KNOB_R */
-    for (uint8_t i = 0; i < YJC_AXIS_COUNT; i++) {
-        s_axes[i] = axis_from_raw(s_raw[i]);
+    /* ADS7828 CH0..5 → LX/LY/RX/RY/KNOB_L/KNOB_R（零点采集期间输出 0） */
+    if (zero_capture_tick(now_us)) {
+        for (uint8_t i = 0; i < YJC_AXIS_COUNT; i++) {
+            /* 运行时慢跟踪：每拍最多 ±1 码 */
+            int32_t delta = ((int32_t)s_raw[i] - s_cal[i].zero) / 1024;
+            if (delta > 1) {
+                delta = 1;
+            } else if (delta < -1) {
+                delta = -1;
+            }
+            s_cal[i].zero = (int16_t)(s_cal[i].zero + delta);
+            s_axes[i] = axis_from_cal(i, s_raw[i]);
+        }
+    } else {
+        for (uint8_t i = 0; i < YJC_AXIS_COUNT; i++) {
+            s_axes[i] = 0;
+        }
     }
 
     update_health(i2c_ok);
@@ -277,6 +379,7 @@ static void input_task(void *arg)
 
 esp_err_t yjc_input_service_init(void)
 {
+    yjc_input_calib_start_zero(2000u);
     if (s_inited) {
         return ESP_OK;
     }
@@ -293,7 +396,7 @@ esp_err_t yjc_input_service_init(void)
     memset(s_sw_deb, 0, sizeof(s_sw_deb));
     memset(s_switches, 0, sizeof(s_switches));
     for (uint8_t i = 0; i < INPUT_ADC_CHANNELS; i++) {
-        s_raw[i] = AXIS_ZERO_RAW;
+        s_raw[i] = 2048u;
     }
     s_tca1_ports = 0xFFFF;
     s_tca2_ports = 0xFFFF;
