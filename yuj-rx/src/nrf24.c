@@ -131,6 +131,16 @@ void yjr_nrf24_mode_rx(void)
     NRF_CE_HIGH();
 }
 
+void yjr_nrf24_set_channel(uint8_t ch)
+{
+    yjr_nrf24_write_reg(NRF_REG_RF_CH, (uint8_t)(ch & 0x7Fu)); /* RF_CH 为 7bit */
+}
+
+void yjr_nrf24_ce_low(void)
+{
+    NRF_CE_LOW();
+}
+
 void yjr_nrf24_config(const uint8_t addr[5], uint8_t channel)
 {
     NRF_CE_LOW();

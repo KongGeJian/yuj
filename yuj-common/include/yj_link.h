@@ -11,3 +11,5 @@
 #define YJ_LINK_HB_WIDTH 5    /* 心跳帧 */
 
 #define YJ_LINK_REPLY_GUARD_US 300 /* 从机应答_offset：等主站切到 PRX（protocol §1 t≈0.5ms 窗口）*/
+
+#define YJ_LINK_SEED_DEFAULT 0xA5A55A5Au /* P5 绑定后两端交换覆盖 */
