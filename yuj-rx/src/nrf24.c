@@ -121,8 +121,8 @@ void yjr_nrf24_flush(uint8_t flush_cmd)
 
 void yjr_nrf24_mode_tx(void)
 {
+    NRF_CE_LOW();                      /* 切换 PRIM_RX 须 CE 低 */
     yjr_nrf24_write_reg(0x00u, 0x0Eu); /* PWR_UP + EN_CRC + CRCO(2B)，PRIM_RX=0 */
-    NRF_CE_LOW();
 }
 
 void yjr_nrf24_mode_rx(void)

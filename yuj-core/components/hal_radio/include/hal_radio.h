@@ -10,7 +10,7 @@ extern "C" {
 
 /**
  * 射频 HAL：nRF24（SPI3 专用，E01 模块）。
- * bring-up 阶段只做总线初始化与寄存器自检；链路调度在 svc_link（后续段实现）。
+ * 收发已实现（P3）：radio_tx 单包发送、radio_rx PRX 窗口接收；调度在 svc_link。
  */
 
 esp_err_t yjc_radio_init(void);
@@ -27,7 +27,7 @@ esp_err_t radio_selftest(uint8_t *status, uint8_t *config);
  */
 esp_err_t radio_config(const uint8_t addr[5], uint8_t channel, uint8_t rx_width);
 
-/* PTX 单包发送，≤2ms 超时；返回 ESP_ERR_TIMEOUT 表示 MAX_RT 或等待超时。 */
+/* PTX 单包发送，≤1.2ms（19B@250kbps）超时；返回 ESP_ERR_TIMEOUT 表示 MAX_RT 或等待超时。 */
 esp_err_t radio_tx(const uint8_t *buf, uint8_t len);
 
 /*

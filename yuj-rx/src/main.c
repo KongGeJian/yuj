@@ -100,14 +100,19 @@ int main(void)
     yjr_iwdg_init_ms(1000u);
 
     uint32_t last = 0;
+    uint32_t last_print = 0;
     for (;;) {
         yjr_iwdg_feed();
         if (yjr_g_ms - last >= 1000u) {
             last = yjr_g_ms;
             yjr_link_tick_1s(yjr_g_ms);
+            GPIOC->ODR ^= (1u << 13);
+        }
+        /* 状态行 2s 一次：打印本身阻塞轮询，缩短高频丢帧窗口 */
+        if (yjr_g_ms - last_print >= 2000u) {
+            last_print = yjr_g_ms;
             yjr_link_stat_t st;
             yjr_link_stat(&st);
-            GPIOC->ODR ^= (1u << 13);
             printf("rx alive %lu ms, frames=%lu bad=%u hop=%u lq_up=%u%% hb_tx=%lu hb_fail=%u\r\n",
                    (unsigned long)yjr_g_ms, (unsigned long)st.rx_frames, st.rx_bad, st.last_hop, st.lq_up,
                    (unsigned long)st.hb_tx, st.hb_fail);

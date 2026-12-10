@@ -18,6 +18,8 @@ void yjr_nrf24_flush(uint8_t flush_cmd);
 void yjr_nrf24_mode_tx(void);
 void yjr_nrf24_mode_rx(void);
 void yjr_nrf24_config(const uint8_t addr[5], uint8_t channel);
+/* PTX 单包发送。timeout_us 必须大于 payload 空中时间（5B≈0.45ms、19B≈1.0ms）；
+ * 调用者负责发送后切回 PRX（yjr_nrf24_mode_rx）。 */
 bool yjr_nrf24_send(const uint8_t *buf, uint8_t len, uint32_t timeout_us);
 bool yjr_nrf24_rx_ready(void);
 bool yjr_nrf24_get_payload(uint8_t *buf, uint8_t len);

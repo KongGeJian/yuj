@@ -1,9 +1,13 @@
 #include "link.h"
 
+#include "clk.h"
 #include "nrf24.h"
 #include "pwm.h"
 #include "yj_link.h"
 #include "yj_protocol.h"
+
+_Static_assert(YJ_LINK_CTRL_WIDTH == YJ_CTRL_MIN_LEN, "ctrl width mismatch");
+_Static_assert(YJ_LINK_HB_WIDTH == YJ_HB_LEN, "hb width mismatch");
 
 static yjr_link_stat_t s_stat;
 static uint32_t s_win_frames;
@@ -34,6 +38,7 @@ void yjr_link_poll(void)
     if (!yjr_nrf24_get_payload(buf, sizeof(buf))) {
         return;
     }
+    uint32_t t_rx = yjr_us_now();
     yj_ctrl_frame_t f;
     if (!yj_ctrl_decode(buf, sizeof(buf), &f)) {
         s_stat.rx_bad++;
@@ -47,7 +52,9 @@ void yjr_link_poll(void)
         yjr_pwm_set(i + 1u, ch_to_us(f.ch[i]));
     }
 
-    /* 心跳回传：固定窗口内立即应答 */
+    /* 心跳回传：等主站切到 PRX 后立即应答（应答保护窗） */
+    while ((yjr_us_now() - t_rx) < YJ_LINK_REPLY_GUARD_US) {
+    }
     yj_hb_frame_t hb = {
         .batt_cv = 0u, /* 原型无电池采样，占位 */
         .flags = 0u,

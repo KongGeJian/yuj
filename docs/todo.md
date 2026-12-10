@@ -6,7 +6,7 @@
 
 ### 1.1. 开发前置
 
-- [ ] **链路原型验证**：yuj-core 不搭面包板，按 datasheet 直投 PCB（打样前做好校验/核算/审查）；yuj-rx 用 F103 最小系统板 + E01 面包板联动验证；core 侧验收口径 = **250Hz 稳定 + failsafe 可靠**（PRD-stage-1 §4）。**core 侧 SPI/寄存器已通（2026-12-08），真收发待 rx 原型**；**core 主站 + rx 从机 P3 已实现（2026-12-10），待双板实测 250Hz/心跳**（步骤见 [link-test.md](../yuj-rx/docs/link-test.md)）
+- [ ] **链路原型验证**：yuj-core 不搭面包板，按 datasheet 直投 PCB（打样前做好校验/核算/审查）；yuj-rx 用 F103 最小系统板 + E01 面包板联动验证；core 侧验收口径 = **250Hz 稳定 + failsafe 可靠**（PRD-stage-1 §4）。**core 侧 SPI/寄存器已通（2026-12-08）；core 主站 + rx 从机 P3 已实现（2026-12-10），待双板实测 250Hz/心跳**（步骤见 [link-test.md](../yuj-rx/docs/link-test.md)）
 - [ ] ESP-IDF / arm-none-eabi 工具链环境搭建验证
 - [ ] CI 双端构建流水线（动 yuj-common 必双端构建）
 
@@ -19,6 +19,8 @@
 
 - [ ] 电池电压单点校准（分压 68K/15K + ADC 曲线校准，NVS 存修正系数）
 - [ ] 音量服务：软件数字音量 + 按喇叭 1W 限幅（GAIN 由硬件跳线定最大档）
+- [ ] svc_input 迁移（P4）：ADS7828 移出链路任务；当前直读在 ADC 故障时最坏 ~800ms（8×100ms I2C 超时）阻塞 4ms 链路
+- [ ] demo.c 去留：P3 起 app_main 不再调用，保留作 bring-up 工具，待 G 段整理
 
 ### 1.4. 首件/固件验证（首版硬件到货后）
 

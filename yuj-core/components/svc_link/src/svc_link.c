@@ -62,6 +62,8 @@ static void link_task(void *arg)
         if (yj_ctrl_encode(frame, sizeof(frame), &f) == YJ_CTRL_MIN_LEN) {
             if (radio_tx(frame, sizeof(frame)) == ESP_OK) {
                 st.tx++;
+            } else {
+                st.tx_fail++;
             }
         }
 

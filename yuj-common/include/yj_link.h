@@ -9,3 +9,5 @@
 
 #define YJ_LINK_CTRL_WIDTH 19 /* 12ch 控制帧（无 cmd） */
 #define YJ_LINK_HB_WIDTH 5    /* 心跳帧 */
+
+#define YJ_LINK_REPLY_GUARD_US 300 /* 从机应答_offset：等主站切到 PRX（protocol §1 t≈0.5ms 窗口）*/

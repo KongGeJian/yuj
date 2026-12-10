@@ -17,6 +17,7 @@ extern "C" {
 /** 链路状态快照（yjc_link_status 原子拷贝，勿直接引用内部变量）。 */
 typedef struct {
     uint32_t tx;       /* 已发送控制帧数 */
+    uint32_t tx_fail;  /* 控制帧发送失败数 */
     uint32_t rx;       /* 已解码心跳帧数 */
     uint8_t lq_down;   /* 下行 LQ（上一完整 1s 窗口，0–100） */
     uint8_t lq_up;     /* 上行 LQ（心跳帧携带，0–100）；仅 link=1 时有效（断链后保留最后值） */
