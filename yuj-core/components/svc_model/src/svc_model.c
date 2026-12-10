@@ -1,13 +1,263 @@
 #include "svc_model.h"
 
+#include <stdio.h>
 #include <string.h>
 
+#include "esp_check.h"
+#include "esp_log.h"
+#include "nvs.h"
 #include "svc_input.h"
+#include "svc_storage.h"
 #include "yjc_events.h"
 
 ESP_EVENT_DEFINE_BASE(YJC_EVENT_MODEL);
 
-static yjc_model_snapshot_t s_model;
+static const char *TAG = "svc_model";
+
+#define MODEL_NVS_KEY "list"
+#define MODEL_BLOB_MAGIC 0x594D4F44u /* "YMOD" */
+#define MODEL_BLOB_VER 1u
+
+typedef struct {
+    uint32_t magic;
+    uint16_t ver;
+    uint8_t count;
+    uint8_t cur;
+    yjc_model_t list[YJC_MODEL_MAX];
+} model_blob_t;
+
+static model_blob_t s_db = {.magic = MODEL_BLOB_MAGIC, .ver = MODEL_BLOB_VER};
+
+static const char *k_tpl_names[YJC_TPL_COUNT] = {
+    "多旋翼", "固定翼", "轮式车", "履带差速", "工程车", "快艇", "潜艇", "自定义",
+};
+
+const char *yjc_model_template_name(uint8_t tpl)
+{
+    return (tpl < YJC_TPL_COUNT) ? k_tpl_names[tpl] : "未知";
+}
+
+static void set_center_defaults(yjc_model_t *m)
+{
+    for (uint8_t ch = 0; ch < YJC_MODEL_CHANNELS; ch++) {
+        m->source[ch] = 10; /* 固定中位 */
+        m->invert[ch] = 0;
+        m->trim[ch] = 0;
+        m->min_us[ch] = 1000;
+        m->max_us[ch] = 2000;
+        m->expo[ch] = 0;
+        m->failsafe_us[ch] = 1500;
+    }
+}
+
+static void map_axis(yjc_model_t *m, uint8_t ch, uint8_t axis)
+{
+    m->source[ch] = axis;
+}
+
+static void map_switch(yjc_model_t *m, uint8_t ch, uint8_t sw)
+{
+    m->source[ch] = (uint8_t)(YJC_AXIS_COUNT + sw);
+}
+
+static void template_defaults(uint8_t tpl, yjc_model_t *m)
+{
+    memset(m, 0, sizeof(*m));
+    m->tpl = tpl;
+    set_center_defaults(m);
+    switch (tpl) {
+    case YJC_TPL_MULTIROTOR:
+        map_axis(m, 0, YJC_AXIS_LY);
+        map_axis(m, 1, YJC_AXIS_LX);
+        map_axis(m, 2, YJC_AXIS_RY);
+        map_axis(m, 3, YJC_AXIS_RX);
+        map_axis(m, 4, YJC_AXIS_KNOB_L);
+        map_axis(m, 5, YJC_AXIS_KNOB_R);
+        map_switch(m, 6, 0);
+        map_switch(m, 7, 1);
+        m->failsafe_us[0] = 1000;
+        break;
+    case YJC_TPL_FIXEDWING:
+        map_axis(m, 0, YJC_AXIS_LY);
+        map_axis(m, 1, YJC_AXIS_RX);
+        map_axis(m, 2, YJC_AXIS_RY);
+        map_axis(m, 3, YJC_AXIS_LX);
+        map_axis(m, 4, YJC_AXIS_KNOB_L);
+        map_axis(m, 5, YJC_AXIS_KNOB_R);
+        map_switch(m, 6, 0);
+        m->expo[1] = 300;
+        m->expo[2] = 300;
+        m->expo[3] = 200;
+        m->failsafe_us[0] = 1000;
+        break;
+    case YJC_TPL_WHEELED:
+    case YJC_TPL_BOAT:
+        map_axis(m, 0, YJC_AXIS_LY);
+        map_axis(m, 1, YJC_AXIS_RX);
+        map_axis(m, 4, YJC_AXIS_KNOB_L);
+        map_axis(m, 5, YJC_AXIS_KNOB_R);
+        m->expo[1] = 100;
+        break;
+    case YJC_TPL_TRACKED:
+        map_axis(m, 0, YJC_AXIS_LY);
+        map_axis(m, 1, YJC_AXIS_RY);
+        map_axis(m, 4, YJC_AXIS_KNOB_L);
+        map_axis(m, 5, YJC_AXIS_KNOB_R);
+        break;
+    case YJC_TPL_ENGINEERING:
+        map_axis(m, 0, YJC_AXIS_LY);
+        map_axis(m, 1, YJC_AXIS_RX);
+        map_axis(m, 2, YJC_AXIS_KNOB_L);
+        map_axis(m, 3, YJC_AXIS_KNOB_R);
+        map_axis(m, 4, YJC_AXIS_RY);
+        map_axis(m, 5, YJC_AXIS_LX);
+        map_switch(m, 6, 0);
+        map_switch(m, 7, 1);
+        break;
+    case YJC_TPL_SUBMARINE:
+        map_axis(m, 0, YJC_AXIS_LY);
+        map_axis(m, 1, YJC_AXIS_RX);
+        map_axis(m, 2, YJC_AXIS_KNOB_L);
+        map_axis(m, 3, YJC_AXIS_KNOB_R);
+        break;
+    case YJC_TPL_CUSTOM:
+    default:
+        for (uint8_t ch = 0; ch < YJC_MODEL_CHANNELS; ch++) {
+            m->source[ch] = ch;
+        }
+        break;
+    }
+}
+
+static void default_name(uint8_t tpl, uint8_t idx, char *out, size_t len)
+{
+    const char *t = yjc_model_template_name(tpl);
+    snprintf(out, len, "%s %02u", t, (unsigned)idx + 1u);
+}
+
+static esp_err_t db_store(void)
+{
+    nvs_handle_t h;
+    esp_err_t err = nvs_open(YJC_NVS_MODEL, NVS_READWRITE, &h);
+    if (err != ESP_OK) {
+        return err;
+    }
+    err = nvs_set_blob(h, MODEL_NVS_KEY, &s_db, sizeof(s_db));
+    if (err == ESP_OK) {
+        err = nvs_commit(h);
+    }
+    nvs_close(h);
+    return err;
+}
+
+static esp_err_t db_load(void)
+{
+    nvs_handle_t h;
+    esp_err_t err = nvs_open(YJC_NVS_MODEL, NVS_READWRITE, &h);
+    if (err != ESP_OK) {
+        return err;
+    }
+    model_blob_t tmp;
+    size_t len = sizeof(tmp);
+    err = nvs_get_blob(h, MODEL_NVS_KEY, &tmp, &len);
+    nvs_close(h);
+    if (err == ESP_OK && len == sizeof(tmp) && tmp.magic == MODEL_BLOB_MAGIC && tmp.ver == MODEL_BLOB_VER &&
+        tmp.count >= 1u && tmp.count <= YJC_MODEL_MAX && tmp.cur < tmp.count) {
+        s_db = tmp;
+        return ESP_OK;
+    }
+    return ESP_ERR_NOT_FOUND;
+}
+
+esp_err_t yjc_model_init(void)
+{
+    if (db_load() == ESP_OK) {
+        ESP_LOGI(TAG, "models loaded: %u, current=%u", s_db.count, s_db.cur);
+        return ESP_OK;
+    }
+    memset(&s_db, 0, sizeof(s_db));
+    s_db.magic = MODEL_BLOB_MAGIC;
+    s_db.ver = MODEL_BLOB_VER;
+    s_db.count = 1;
+    s_db.cur = 0;
+    template_defaults(YJC_TPL_MULTIROTOR, &s_db.list[0]);
+    default_name(YJC_TPL_MULTIROTOR, 0, s_db.list[0].name, sizeof(s_db.list[0].name));
+    (void)db_store();
+    ESP_LOGI(TAG, "default model created");
+    return ESP_OK;
+}
+
+uint8_t yjc_model_count(void)
+{
+    return s_db.count;
+}
+
+const yjc_model_t *yjc_model_at(uint8_t idx)
+{
+    return (idx < s_db.count) ? &s_db.list[idx] : NULL;
+}
+
+uint8_t yjc_model_current_index(void)
+{
+    return s_db.cur;
+}
+
+const yjc_model_t *yjc_model_current(void)
+{
+    return &s_db.list[s_db.cur];
+}
+
+esp_err_t yjc_model_select(uint8_t idx)
+{
+    if (idx >= s_db.count) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    s_db.cur = idx;
+    esp_err_t err = db_store();
+    if (err == ESP_OK) {
+        (void)esp_event_post(YJC_EVENT_MODEL, YJC_MODEL_CHANGED, NULL, 0, 0);
+    }
+    return err;
+}
+
+esp_err_t yjc_model_create(uint8_t tpl, const char *name, uint8_t *out_idx)
+{
+    if (tpl >= YJC_TPL_COUNT || s_db.count >= YJC_MODEL_MAX) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    uint8_t idx = s_db.count;
+    template_defaults(tpl, &s_db.list[idx]);
+    if (name != NULL && name[0] != '\0') {
+        strncpy(s_db.list[idx].name, name, YJC_MODEL_NAME_MAX - 1u);
+    } else {
+        default_name(tpl, idx, s_db.list[idx].name, sizeof(s_db.list[idx].name));
+    }
+    s_db.count++;
+    esp_err_t err = db_store();
+    if (err != ESP_OK) {
+        s_db.count--;
+        return err;
+    }
+    if (out_idx != NULL) {
+        *out_idx = idx;
+    }
+    return ESP_OK;
+}
+
+esp_err_t yjc_model_delete(uint8_t idx)
+{
+    if (s_db.count <= 1u || idx >= s_db.count) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    for (uint8_t i = idx; i + 1u < s_db.count; i++) {
+        s_db.list[i] = s_db.list[i + 1u];
+    }
+    s_db.count--;
+    if (s_db.cur >= s_db.count) {
+        s_db.cur = (uint8_t)(s_db.count - 1u);
+    }
+    return db_store();
+}
 
 static int32_t clamp1000(int32_t v)
 {
@@ -20,49 +270,13 @@ static int32_t clamp1000(int32_t v)
     return v;
 }
 
-esp_err_t yjc_model_init(void)
-{
-    memset(&s_model, 0, sizeof(s_model));
-    strncpy(s_model.name, "默认模型", YJC_MODEL_NAME_MAX - 1u);
-    for (uint8_t ch = 0; ch < YJC_MODEL_CHANNELS; ch++) {
-        s_model.source[ch] = ch; /* 0–5 轴、6–9 拨杆、10–11 固定中位 */
-        s_model.invert[ch] = 0;
-        s_model.trim[ch] = 0;
-        s_model.min_us[ch] = 1000;
-        s_model.max_us[ch] = 2000;
-        s_model.expo[ch] = 0;
-        s_model.failsafe_us[ch] = (ch == 0u) ? 1000u : 1500u;
-    }
-    return ESP_OK;
-}
-
-const yjc_model_snapshot_t *yjc_model_current(void)
-{
-    return &s_model;
-}
-
-static int32_t channel_raw(const yjc_input_snapshot_t *in, uint8_t ch)
-{
-    uint8_t src = s_model.source[ch];
-    int32_t v;
-    if (src < YJC_AXIS_COUNT) {
-        v = in->axes[src];
-    } else if (src < YJC_AXIS_COUNT + YJC_SWITCH_COUNT) {
-        v = (int32_t)in->switches[src - YJC_AXIS_COUNT] * 1000;
-    } else {
-        v = 0;
-    }
-    return v;
-}
-
 static int32_t apply_expo(int32_t v, uint16_t expo)
 {
     if (expo == 0u || v == 0) {
         return v;
     }
     int32_t a = (v < 0) ? -v : v;
-    /* 三次 EXPO：out = a*(1-e) + a^3*e（归一化千分比），结果范围 0..1000 */
-    int32_t a3 = a * a / 1000 * a / 1000; /* a^3 / 1e6 */
+    int32_t a3 = a * a / 1000 * a / 1000;
     int32_t out = a * (1000 - (int32_t)expo) / 1000 + a3 * (int32_t)expo / 1000;
     return (v < 0) ? -out : out;
 }
@@ -73,21 +287,30 @@ bool yjc_model_apply_channels(uint16_t us_out[YJC_MODEL_CHANNELS])
     if (!yjc_input_snapshot(&in)) {
         return false;
     }
+    const yjc_model_t *m = &s_db.list[s_db.cur];
     for (uint8_t ch = 0; ch < YJC_MODEL_CHANNELS; ch++) {
-        int32_t v = channel_raw(&in, ch);
-        if (s_model.invert[ch]) {
+        uint8_t src = m->source[ch];
+        int32_t v;
+        if (src < YJC_AXIS_COUNT) {
+            v = in.axes[src];
+        } else if (src < YJC_AXIS_COUNT + YJC_SWITCH_COUNT) {
+            v = (int32_t)in.switches[src - YJC_AXIS_COUNT] * 1000;
+        } else {
+            v = 0;
+        }
+        if (m->invert[ch]) {
             v = -v;
         }
-        v += (int32_t)s_model.trim[ch] * 10;
+        v += (int32_t)m->trim[ch] * 10;
         v = clamp1000(v);
-        v = apply_expo(v, s_model.expo[ch]);
+        v = apply_expo(v, m->expo[ch]);
         v = clamp1000(v);
 
         int32_t us;
         if (v >= 0) {
-            us = 1500 + v * ((int32_t)s_model.max_us[ch] - 1500) / 1000;
+            us = 1500 + v * ((int32_t)m->max_us[ch] - 1500) / 1000;
         } else {
-            us = 1500 + v * (1500 - (int32_t)s_model.min_us[ch]) / 1000;
+            us = 1500 + v * (1500 - (int32_t)m->min_us[ch]) / 1000;
         }
         if (us < 1000) {
             us = 1000;
@@ -98,4 +321,9 @@ bool yjc_model_apply_channels(uint16_t us_out[YJC_MODEL_CHANNELS])
         us_out[ch] = (uint16_t)us;
     }
     return true;
+}
+
+esp_err_t yjc_model_save(void)
+{
+    return db_store();
 }

@@ -19,6 +19,11 @@ static const char *k_menu_titles[MENU_PAGES] = {"模型管理", "游戏大厅", 
 static ui_mode_t s_mode = MODE_MAIN_A;
 static uint8_t s_menu_page;
 static uint8_t s_level2_page;
+static uint8_t s_model_view; /* 0 主 / 1 列表 / 2 模板 / 3 设置 */
+static uint8_t s_model_sel;
+static lv_obj_t *s_l2_rows[8];
+static uint8_t s_l2_row_count;
+static lv_obj_t *s_l2_hdr;
 
 static ui_statusbar_t s_sb;
 static lv_obj_t *s_page_area;
@@ -211,12 +216,82 @@ static void menu_show_page(uint8_t page)
     ui_indicators_update(&s_ind, page);
 }
 
-static void level2_build(uint8_t page)
+static void model_page_build(void)
 {
     if (s_level2 != NULL) {
         lv_obj_del(s_level2);
+        s_level2 = NULL;
     }
+    s_level2 = lv_obj_create(s_page_area);
+    lv_obj_remove_style_all(s_level2);
+    lv_obj_set_size(s_level2, 240, 300);
+    lv_obj_set_style_bg_color(s_level2, ui_color(UI_COLOR_BG), 0);
+    lv_obj_set_style_bg_opa(s_level2, LV_OPA_COVER, 0);
+
+    const char *hdr = "模型管理";
+    if (s_model_view == 1) {
+        hdr = "模型列表";
+    } else if (s_model_view == 2) {
+        hdr = "新建模型";
+    } else if (s_model_view == 3) {
+        hdr = "模型设置";
+    }
+    s_l2_hdr = title(s_level2, hdr);
+    lv_obj_set_pos(s_l2_hdr, 12, 6);
+
+    char labels[8][32];
+    uint8_t n = 0;
+    if (s_model_view == 0) {
+        lv_snprintf(labels[n++], 32, "当前: %.20s", yjc_model_current()->name);
+        lv_snprintf(labels[n++], 32, "模型列表 (%u)", yjc_model_count());
+        lv_snprintf(labels[n++], 32, "新建模型");
+        lv_snprintf(labels[n++], 32, "模型设置");
+    } else if (s_model_view == 1) {
+        for (uint8_t i = 0; i < yjc_model_count() && n < 8; i++) {
+            lv_snprintf(labels[n++], 32, "%s%.20s", (i == yjc_model_current_index()) ? "* " : "",
+                        yjc_model_at(i)->name);
+        }
+    } else if (s_model_view == 2) {
+        for (uint8_t t = 0; t < YJC_TPL_COUNT && n < 8; t++) {
+            lv_snprintf(labels[n++], 32, "%s", yjc_model_template_name(t));
+        }
+    } else {
+        const yjc_model_t *m = yjc_model_current();
+        lv_snprintf(labels[n++], 32, "模板: %s", yjc_model_template_name(m->tpl));
+        lv_snprintf(labels[n++], 32, "通道 1: 源%u 反向%d", m->source[0], m->invert[0]);
+        lv_snprintf(labels[n++], 32, "通道 2: 源%u 反向%d", m->source[1], m->invert[1]);
+        lv_snprintf(labels[n++], 32, "EXPO ch1 %u", m->expo[1]);
+    }
+    s_l2_row_count = n;
+    if (s_model_sel >= n) {
+        s_model_sel = 0;
+    }
+    for (uint8_t i = 0; i < n; i++) {
+        lv_obj_t *row = plain(s_level2, i == s_model_sel ? UI_COLOR_SEL : UI_COLOR_CARD, UI_RADIUS_ROW);
+        lv_obj_set_size(row, 216, 36);
+        lv_obj_set_pos(row, 12, 34 + i * 42);
+        lv_obj_set_style_border_width(row, 1, 0);
+        lv_obj_set_style_border_color(row, ui_color(UI_COLOR_BORDER), 0);
+        lv_obj_t *rl = text(row, labels[i], UI_COLOR_TEXT);
+        lv_obj_align(rl, LV_ALIGN_LEFT_MID, 8, 0);
+        lv_obj_t *arrow = text(row, ">", UI_COLOR_TEXT2);
+        lv_obj_align(arrow, LV_ALIGN_RIGHT_MID, -8, 0);
+        s_l2_rows[i] = row;
+    }
+}
+
+static void level2_build(uint8_t page)
+{
     s_level2_page = page;
+    if (page == 0) {
+        s_model_view = 0;
+        s_model_sel = 0;
+        model_page_build();
+        return;
+    }
+    if (s_level2 != NULL) {
+        lv_obj_del(s_level2);
+    }
     s_level2 = lv_obj_create(s_page_area);
     lv_obj_remove_style_all(s_level2);
     lv_obj_set_size(s_level2, 240, 300);
@@ -229,14 +304,14 @@ static void level2_build(uint8_t page)
     lv_obj_set_pos(t, 12, 6);
 
     static const char *rows[5][4] = {
-        {"当前模型", "模型列表", "新建模型", "模型设置"},
+        {"", "", "", ""},
         {"贪吃蛇", "打砖块", "2048", "俄罗斯方块"},
         {"USB 手柄", "蓝牙手柄", "按键映射", "PC 联机"},
         {"WiFi", "天气", "NTP 时间", ""},
         {"校准", "绑定管理", "显示设置", "关于"},
     };
-    for (int i = 0; i < 6; i++) {
-        const char *label = (i < 4) ? rows[page][i] : "";
+    for (int i = 0; i < 4; i++) {
+        const char *label = rows[page][i];
         if (label[0] == '\0') {
             continue;
         }
@@ -250,6 +325,63 @@ static void level2_build(uint8_t page)
         lv_obj_t *arrow = text(row, ">", UI_COLOR_TEXT2);
         lv_obj_align(arrow, LV_ALIGN_RIGHT_MID, -8, 0);
     }
+}
+
+/* 模型管理页按键；返回 true 表示已处理 */
+static bool model_page_key(uint8_t key_id)
+{
+    if (key_id == YJC_KEY_DOWN_ID) {
+        if (s_l2_row_count > 0u) {
+            s_model_sel = (uint8_t)((s_model_sel + 1u) % s_l2_row_count);
+            model_page_build();
+        }
+        return true;
+    }
+    if (key_id == YJC_KEY_UP_ID) {
+        if (s_l2_row_count > 0u) {
+            s_model_sel = (uint8_t)((s_model_sel + s_l2_row_count - 1u) % s_l2_row_count);
+            model_page_build();
+        }
+        return true;
+    }
+    if (key_id == YJC_KEY_A_ID) {
+        if (s_model_view == 0) {
+            if (s_model_sel == 1) {
+                s_model_view = 1;
+            } else if (s_model_sel == 2) {
+                s_model_view = 2;
+            } else if (s_model_sel == 3) {
+                s_model_view = 3;
+            } else {
+                return true;
+            }
+            s_model_sel = 0;
+            model_page_build();
+        } else if (s_model_view == 1) {
+            (void)yjc_model_select(s_model_sel);
+            s_model_view = 0;
+            s_model_sel = 0;
+            model_page_build();
+        } else if (s_model_view == 2) {
+            uint8_t idx = 0;
+            (void)yjc_model_create((uint8_t)s_model_sel, NULL, &idx);
+            (void)yjc_model_select(idx);
+            s_model_view = 1;
+            s_model_sel = idx < 8 ? idx : 0;
+            model_page_build();
+        }
+        return true;
+    }
+    if (key_id == YJC_KEY_VIEW_ID) {
+        if (s_model_view != 0) {
+            s_model_view = 0;
+            s_model_sel = 0;
+            model_page_build();
+            return true;
+        }
+        return false; /* 主视图：交给外层返回菜单 */
+    }
+    return true;
 }
 
 static void show_mode(ui_mode_t m)
@@ -348,6 +480,7 @@ void ui_pages_tick(void)
     }
 
     if (s_mode == MODE_MAIN_A) {
+        lv_label_set_text(s_model_lbl, yjc_model_current()->name);
         for (int i = 0; i < 4; i++) {
             int pos = in.switches[i] + 1; /* -1..1 → 0..2 */
             for (int p = 0; p < 3; p++) {
@@ -419,6 +552,10 @@ void ui_pages_key(uint8_t key_id, int event_id)
         }
         break;
     case MODE_LEVEL2:
+        if (s_level2_page == 0 && model_page_key(key_id)) {
+            ui_hint_show(s_model_view == 0 ? "上下 选择   A 进入   View 返回" : "上下 选择   A 确认   View 返回");
+            break;
+        }
         if (key_id == YJC_KEY_VIEW_ID) {
             show_mode(MODE_MENU);
             ui_hint_show("左右 切页   A 进入   View 返回");
