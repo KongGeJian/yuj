@@ -26,3 +26,10 @@ void yjr_systick_init_1ms(void)
     SYST_CVR = 0u;
     SYST_CSR = 0x7u; /* CLKSOURCE | TICKINT | ENABLE */
 }
+
+uint32_t yjr_us_now(void)
+{
+    uint32_t ms = yjr_g_ms;
+    uint32_t sub = (SYST_RVR - SYST_CVR) / 72u; /* 72MHz → µs */
+    return ms * 1000u + sub;
+}

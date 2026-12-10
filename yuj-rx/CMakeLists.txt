@@ -8,7 +8,7 @@ add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../yuj-common
                  ${CMAKE_CURRENT_BINARY_DIR}/yuj-common)
 
 # 父工程 flag 不会自动下传子工程；不补则编成 ARMv4T（ARM 模式），Cortex-M3 无法执行
-target_compile_options(yuj-common PRIVATE ${YJR_MCU_FLAGS})
+target_compile_options(yuj-common PRIVATE ${YJR_MCU_FLAGS} -O2 -g)
 
 add_executable(yuj-rx.elf
     src/startup.c

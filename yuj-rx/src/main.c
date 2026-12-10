@@ -108,8 +108,9 @@ int main(void)
             yjr_link_stat_t st;
             yjr_link_stat(&st);
             GPIOC->ODR ^= (1u << 13);
-            printf("rx alive %lu ms, frames=%lu bad=%u hop=%u lq_up=%u%%\r\n",
-                   (unsigned long)yjr_g_ms, (unsigned long)st.rx_frames, st.rx_bad, st.last_hop, st.lq_up);
+            printf("rx alive %lu ms, frames=%lu bad=%u hop=%u lq_up=%u%% hb_tx=%lu hb_fail=%u\r\n",
+                   (unsigned long)yjr_g_ms, (unsigned long)st.rx_frames, st.rx_bad, st.last_hop, st.lq_up,
+                   (unsigned long)st.hb_tx, st.hb_fail);
         }
         yjr_link_poll();
         poll_uart();

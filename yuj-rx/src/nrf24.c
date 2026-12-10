@@ -2,6 +2,7 @@
 
 #include <stdbool.h>
 
+#include "clk.h"
 #include "rx_hw.h"
 #include "yj_link.h"
 
@@ -149,17 +150,12 @@ void yjr_nrf24_config(const uint8_t addr[5], uint8_t channel)
     yjr_nrf24_write_reg(0x07u, 0x70u);     /* 清 RX_DR/TX_DS/MAX_RT */
 }
 
-/* SysTick 未用于延时；按 ≈18 次空循环/µs（72MHz，-O2）粗略计时 */
-static void delay_us_approx(uint32_t us)
-{
-    for (volatile uint32_t i = 0; i < us * 18u; i++) { /* ≈1µs @72MHz, -O2 */
-    }
-}
-
 bool yjr_nrf24_send(const uint8_t *buf, uint8_t len, uint32_t timeout_us)
 {
     yjr_nrf24_mode_tx();
     yjr_nrf24_flush(NRF_CMD_FLUSH_TX);
+    /* 预清残留 TX_DS/MAX_RT，避免上一次超时的旧标志把本次误判成功 */
+    yjr_nrf24_write_reg(NRF_REG_STATUS, NRF_ST_TX_DS | NRF_ST_MAX_RT);
     NRF_CSN_LOW();
     (void)spi_xfer(NRF_CMD_W_TX_PAYLOAD);
     for (uint8_t i = 0; i < len; i++) {
@@ -167,10 +163,12 @@ bool yjr_nrf24_send(const uint8_t *buf, uint8_t len, uint32_t timeout_us)
     }
     NRF_CSN_HIGH();
     NRF_CE_HIGH();
-    for (volatile unsigned i = 0; i < 180u; i++) { /* ≈12µs @72MHz */
+    for (volatile unsigned i = 0; i < 360u; i++) { /* ≈20µs @72MHz（>10µs 要求） */
     }
     NRF_CE_LOW();
-    for (uint32_t elapsed = 0u;; elapsed += 10u) {
+
+    uint32_t t0 = yjr_us_now();
+    while ((yjr_us_now() - t0) < timeout_us) {
         uint8_t st = yjr_nrf24_status();
         if (st & NRF_ST_TX_DS) {
             yjr_nrf24_write_reg(NRF_REG_STATUS, NRF_ST_TX_DS);
@@ -178,15 +176,15 @@ bool yjr_nrf24_send(const uint8_t *buf, uint8_t len, uint32_t timeout_us)
         }
         if (st & NRF_ST_MAX_RT) {
             yjr_nrf24_flush(NRF_CMD_FLUSH_TX);
-            yjr_nrf24_write_reg(NRF_REG_STATUS, NRF_ST_MAX_RT);
+            yjr_nrf24_write_reg(NRF_REG_STATUS, NRF_ST_MAX_RT | NRF_ST_TX_DS);
             return false;
         }
-        if (elapsed >= timeout_us) {
-            yjr_nrf24_flush(NRF_CMD_FLUSH_TX);
-            return false;
+        /* ~20µs 轮询间隔：读 20 次 STATUS 的估计不可靠，用短忙等 */
+        for (volatile unsigned i = 0; i < 360u; i++) {
         }
-        delay_us_approx(10u);
     }
+    yjr_nrf24_flush(NRF_CMD_FLUSH_TX);
+    return false;
 }
 
 bool yjr_nrf24_rx_ready(void)

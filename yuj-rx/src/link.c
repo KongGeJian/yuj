@@ -56,7 +56,12 @@ void yjr_link_poll(void)
     };
     uint8_t out[YJ_LINK_HB_WIDTH];
     if (yj_hb_encode(out, sizeof(out), &hb) == YJ_LINK_HB_WIDTH) {
-        (void)yjr_nrf24_send(out, sizeof(out), 400u);
+        /* 5B@250kbps 空中时长 ≈452µs，800µs 超时留足余量且远小于 4ms 帧周期 */
+        if (yjr_nrf24_send(out, sizeof(out), 800u)) {
+            s_stat.hb_tx++;
+        } else {
+            s_stat.hb_fail++;
+        }
     }
     yjr_nrf24_mode_rx();
 }
@@ -66,7 +71,7 @@ void yjr_link_stat(yjr_link_stat_t *out)
     *out = s_stat;
 }
 
-/* 1s 窗口：上行 LQ（由主循环每秒调用一次） */
+/* 1s 窗口：上行 LQ（由主循环每秒调用一次）；原型用 1s 墙钟窗口近似；完整 yj_lq 滑窗用于 core 侧/P4 */
 void yjr_link_tick_1s(uint32_t now_ms)
 {
     (void)now_ms;
