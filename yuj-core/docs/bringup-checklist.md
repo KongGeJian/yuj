@@ -5,7 +5,7 @@
 
 ## 0. 烧录前置
 
-> 硬件自检（怀疑某外设/新板）：`idf.py menuconfig` → yuj-core → Bring-up demo，烧录后串口逐项 PASS/FAIL；测完关掉再烧正式固件。
+> 硬件自检（怀疑某外设/新板）：`idf.py menuconfig` → yuj-core → Bring-up self-test，烧录后串口逐项 PASS/FAIL；测完关掉再烧正式固件。
 
 
 - [ ] `idf.py -p /dev/cu.usbmodem* flash monitor` 正常启动（无 panic/reboot）
