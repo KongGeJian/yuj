@@ -89,7 +89,7 @@ INIT ──有效帧──▶ LINKED ──500ms 无有效帧──▶ FAILSAFE
 | 2 | `stat` | 返回递增 uptime |
 | 3 | `radio` | STATUS=0x0E、CONFIG=0x08、RF_CH=0x02（复位默认） |
 | 4 | `pwm all 1000` / `pwm 5 2000` | 8 路 / 单路输出对应脉宽，无半新半旧 |
-| 5 | （P3）关闭主站 | 500ms 后各路进预设值；重启主站恢复（原型无 LINK LED，双闪指示随整机板落地；failsafe 属 P4 实现） |
+| 5 | （P4）关闭主站 | 500ms 后各路进预设值；重启主站恢复（原型无 LINK LED，双闪指示随整机板落地；failsafe 属 P4 实现） |
 
 ## 8. 扩展点
 

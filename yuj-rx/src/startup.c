@@ -43,3 +43,7 @@ __attribute__((section(".isr_vector"), used)) void (*const yjr_vectors[16])(void
     Default_Handler,
     SysTick_Handler,
 };
+
+/* 注意（P3）：启用任何外设中断（nRF24 EXTI、4ms 定时器、USART1）前，必须先把本表
+ * 扩展到对应 IRQ 号（USART1=37 等），中间项填 Default_Handler；当前仅 16 个内核向量，
+ * 表外 IRQ 取向量会落到未定义地址。 */
