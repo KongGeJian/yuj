@@ -30,12 +30,20 @@ void app_main(void)
     ESP_ERROR_CHECK(yjc_link_init());
     ESP_ERROR_CHECK(yjc_link_start());
 
+    /* P5 过渡入口：无绑定记录时自动绑定（正式入口在 UI 菜单）；rx 需按住 PB11 进入绑定 */
+    yjc_link_status_t st;
+    ESP_ERROR_CHECK(yjc_link_status(&st));
+    if (!st.bind_valid) {
+        ESP_LOGI(TAG, "no binding record, auto bind (hold PB11 on rx)");
+        ESP_ERROR_CHECK(yjc_link_bind_start());
+    }
+
     for (;;) {
-        yjc_link_status_t st;
         ESP_ERROR_CHECK(yjc_link_status(&st));
-        ESP_LOGI(TAG, "link tx=%lu tx_fail=%lu rx=%lu hop=%u ch=%u echo_mismatch=%lu lq_down=%u lq_up=%u batt=%u.%02uV link=%d",
+        ESP_LOGI(TAG, "link tx=%lu tx_fail=%lu rx=%lu hop=%u ch=%u echo_mismatch=%lu lq_down=%u lq_up=%u batt=%u.%02uV link=%d bind=%u valid=%d",
                  (unsigned long)st.tx, (unsigned long)st.tx_fail, (unsigned long)st.rx, st.hop, st.channel,
-                 (unsigned long)st.echo_mismatch, st.lq_down, st.lq_up, st.batt_cv / 100, st.batt_cv % 100, st.up);
+                 (unsigned long)st.echo_mismatch, st.lq_down, st.lq_up, st.batt_cv / 100, st.batt_cv % 100, st.up,
+                 st.bind, st.bind_valid);
         vTaskDelay(pdMS_TO_TICKS(1000));
     }
 }
