@@ -27,7 +27,7 @@ esp_err_t radio_selftest(uint8_t *status, uint8_t *config);
  */
 esp_err_t radio_config(const uint8_t addr[5], uint8_t channel, uint8_t rx_width);
 
-/* 切信道（0x05）；跳频用，只写 RF_CH，不动其他配置。 */
+/* 切信道（0x05）；跳频用，只写 RF_CH，不动其他配置。内部保证写前 CE 为低。 */
 esp_err_t radio_set_channel(uint8_t channel);
 
 /* PTX 单包发送，≤1.2ms（19B@250kbps）超时；返回 ESP_ERR_TIMEOUT 表示 MAX_RT 或等待超时。 */

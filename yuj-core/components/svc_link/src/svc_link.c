@@ -38,7 +38,8 @@ static int16_t adc_to_ch(uint16_t raw)
 static void link_task(void *arg)
 {
     (void)arg;
-    uint16_t adc[INPUT_ADC_CHANNELS] = {0};
+    /* 初值取中位：输入故障时首帧即为中性，不会把 0 当满舵发出去 */
+    uint16_t adc[INPUT_ADC_CHANNELS] = {2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048};
     yjc_link_status_t st = {0};
     uint8_t hop = 0;
     TickType_t next = xTaskGetTickCount();
@@ -46,15 +47,17 @@ static void link_task(void *arg)
     for (;;) {
         vTaskDelayUntil(&next, pdMS_TO_TICKS(4));
 
-        /* P3 取舍：ADS7828 在链路任务内直读（0.8ms 预算内）；正式骨架归 svc_input 自持节拍 */
-        esp_err_t in_err = input_read_all(adc);
+        /* P3 取舍：ADS7828 在链路任务内直读（0.8ms 预算内）；正式骨架归 svc_input 自持节拍。
+         * 用静默快速读取：5ms 超时、失败不打日志，避免实时任务被 I2C 故障拖慢/刷屏。 */
+        esp_err_t in_err = input_read_all_fast(adc);
 
         yj_ctrl_frame_t f;
         memset(&f, 0, sizeof(f));
         f.type = YJ_TYPE_CTRL;
         f.hop = hop;
         if (in_err != ESP_OK) {
-            /* 输入不可用：沿用上一帧通道值，置 STALE 提示接收机 */
+            /* 输入不可用：沿用上一帧通道值，置 STALE 提示接收机。
+             * 本拍仅置位，消费方在 P5 failsafe/后续处理。 */
             f.flags |= YJ_CTRL_INPUT_STALE;
         }
         for (unsigned i = 0; i < 8u && i < YJ_CH_COUNT; i++) {
@@ -64,10 +67,11 @@ static void link_task(void *arg)
         uint8_t frame[YJ_CTRL_MIN_LEN];
         if (yj_ctrl_encode(frame, sizeof(frame), &f) == YJ_CTRL_MIN_LEN) {
             uint8_t ch = yj_hop_channel(YJ_LINK_SEED_DEFAULT, hop);
-            if (radio_set_channel(ch) != ESP_OK) {
+            if (radio_set_channel(ch) == ESP_OK) {
+                st.channel = ch;
+            } else {
                 st.tx_fail++;
             }
-            st.channel = ch;
             if (radio_tx(frame, sizeof(frame)) == ESP_OK) {
                 st.tx++;
             } else {
@@ -84,8 +88,10 @@ static void link_task(void *arg)
                 st.lq_up = hb.lq_up;
                 st.batt_cv = hb.batt_cv;
                 if (hb.hop_echo != hop) {
-                    hop = hb.hop_echo; /* 下一拍跳到 echo+1 */
-                    st.resync++;
+                    /* 诊断计数：正常恒 0（rx 回传帧内 hop，主站恒等）。
+                     * 失步自愈由 rx 扫频完成，这里不声称能校正跳频。 */
+                    hop = hb.hop_echo;
+                    st.echo_mismatch++;
                 }
                 yj_lq_add(&s_lq, true);
                 last_hb_us = esp_timer_get_time();

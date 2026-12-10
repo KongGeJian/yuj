@@ -178,6 +178,8 @@ esp_err_t radio_set_channel(uint8_t channel)
     if (channel > 125) {
         return ESP_ERR_INVALID_ARG;
     }
+    /* 写 RF_CH 前先拉低 CE（nRF24 要求 CE 低时改配置），内部保证不与收发时序冲突 */
+    ESP_RETURN_ON_ERROR(gpio_set_level(BOARD_NRF_PIN_CE, 0), TAG, "ce0");
     return nrf_write_reg(0x05, channel);
 }
 

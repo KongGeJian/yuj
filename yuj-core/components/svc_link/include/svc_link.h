@@ -21,9 +21,9 @@ typedef struct {
     uint32_t rx;       /* 已解码心跳帧数 */
     uint8_t lq_down;   /* 下行 LQ（上一完整 1s 窗口，0–100） */
     uint8_t lq_up;     /* 上行 LQ（心跳帧携带，0–100）；仅 link=1 时有效（断链后保留最后值） */
-    uint8_t hop;       /* 当前跳频计数 */
+    uint8_t hop;       /* 本拍发送 hop（失步拍可能已被 echo 覆盖，仅诊断） */
     uint8_t channel;   /* 本拍实际使用的 nRF24 信道 */
-    uint32_t resync;   /* hop-echo 失步校正次数 */
+    uint32_t echo_mismatch; /* 诊断：正常为 0（rx 回传帧内 hop，主站恒等） */
     uint16_t batt_cv;  /* 接收机电压，0.01V */
     bool up;           /* 链路是否在线：1s 内有有效心跳 */
 } yjc_link_status_t;

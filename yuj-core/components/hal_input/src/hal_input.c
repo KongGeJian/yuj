@@ -58,6 +58,24 @@ esp_err_t input_read_all(uint16_t raw[INPUT_ADC_CHANNELS])
     return ESP_OK;
 }
 
+/* 静默快速读：实时任务用 5ms 事务超时，失败直接返回且不打日志，最坏 8×5ms = 40ms。 */
+esp_err_t input_read_all_fast(uint16_t raw[INPUT_ADC_CHANNELS])
+{
+    if (!s_adc) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    for (uint8_t ch = 0; ch < INPUT_ADC_CHANNELS; ch++) {
+        uint8_t cmd = 0x84 | ((ch & 0x07) << 4);
+        uint8_t buf[2] = {0};
+        esp_err_t err = i2c_master_transmit_receive(s_adc, &cmd, 1, buf, sizeof(buf), 5);
+        if (err != ESP_OK) {
+            return err;
+        }
+        raw[ch] = (uint16_t)(((buf[0] & 0x0F) << 8) | buf[1]);
+    }
+    return ESP_OK;
+}
+
 static esp_err_t mpu_add_device(void)
 {
     if (s_mpu) {
