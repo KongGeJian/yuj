@@ -12,4 +12,24 @@ CMake + arm-none-eabi-gcc 裸机固件。链路从站（TDMA 应答方）、8 �
 
 ## 开发环境 & 运行
 
-[TODO 你来书写，可等创建代码后完成书写]
+| 依赖 | 安装 |
+|---|---|
+| arm-none-eabi-gcc（含 newlib，≥13.2） | `brew tap osx-cross/arm && brew install osx-cross/arm/arm-gcc-bin@13 stlink`；`export PATH=/opt/homebrew/opt/arm-gcc-bin@13/bin:$PATH` |
+| stlink（st-flash ≥1.7） | 随上一行同一 brew 命令安装 |
+| USB-TTL | 任意 3.3V 电平串口模块（CH340/CP2102），115200 |
+
+```bash
+cd yuj-rx
+cmake -S . -B build -G "Unix Makefiles" -DCMAKE_TOOLCHAIN_FILE=arm-none-eabi.cmake
+cmake --build build
+st-flash write build/yuj-rx.bin 0x08000000
+```
+
+串口命令（115200 8N1）：
+
+| 命令 | 作用 |
+|---|---|
+| `stat` | 运行状态 |
+| `pwm <1-8> <us>` | 设置单路脉宽（1000–2000） |
+| `pwm all <us>` | 8 路统一设置 |
+| `radio` | nRF24 STATUS/CONFIG/RF_CH 自检 |
