@@ -2,6 +2,12 @@
 
 #include "lvgl.h"
 
+LV_FONT_DECLARE(yj_font_14);
+LV_FONT_DECLARE(yj_font_20);
+
+#define UI_FONT_BODY  (&yj_font_14)
+#define UI_FONT_TITLE (&yj_font_20)
+
 /* 主题常量（architecture §4.1） */
 #define UI_COLOR_BG       0x0F172A
 #define UI_COLOR_CARD     0x1E293B

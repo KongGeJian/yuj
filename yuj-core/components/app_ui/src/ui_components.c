@@ -49,12 +49,12 @@ void ui_statusbar_create(ui_statusbar_t *sb, lv_obj_t *parent)
 
     sb->lq = lv_label_create(sb->bar);
     lv_label_set_text(sb->lq, "--");
-    label_style(sb->lq, UI_COLOR_TEXT, NULL);
+    label_style(sb->lq, UI_COLOR_TEXT, UI_FONT_BODY);
     lv_obj_set_pos(sb->lq, 22, 3);
 
     sb->center = lv_label_create(sb->bar);
     lv_label_set_text(sb->center, "");
-    label_style(sb->center, UI_COLOR_TEXT, NULL);
+    label_style(sb->center, UI_COLOR_TEXT, UI_FONT_BODY);
     lv_obj_align(sb->center, LV_ALIGN_TOP_MID, 0, 3);
 
     /* 电池：描边体 + 正极帽 + 填充 + 数字 + 闪电/故障覆盖 */
@@ -208,7 +208,7 @@ void ui_hint_create(lv_obj_t *parent)
 
     s_hint_label = lv_label_create(s_hint_box);
     lv_label_set_text(s_hint_label, "");
-    label_style(s_hint_label, UI_COLOR_TEXT, NULL);
+    label_style(s_hint_label, UI_COLOR_TEXT, UI_FONT_BODY);
     lv_obj_center(s_hint_label);
 
     s_hint_timer = lv_timer_create(hint_timer_cb, 5000, NULL);

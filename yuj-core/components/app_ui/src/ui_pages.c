@@ -14,7 +14,7 @@
 typedef enum { MODE_MAIN_A = 0, MODE_MAIN_B, MODE_MENU, MODE_LEVEL2 } ui_mode_t;
 
 #define MENU_PAGES 5
-static const char *k_menu_titles[MENU_PAGES] = {"MODEL", "GAMES", "PAD", "NET", "SETTINGS"};
+static const char *k_menu_titles[MENU_PAGES] = {"模型管理", "游戏大厅", "模拟手柄", "网络信息", "系统设置"};
 
 static ui_mode_t s_mode = MODE_MAIN_A;
 static uint8_t s_menu_page;
@@ -58,6 +58,14 @@ static lv_obj_t *text(lv_obj_t *parent, const char *s, uint32_t color)
     lv_obj_t *l = lv_label_create(parent);
     lv_label_set_text(l, s);
     lv_obj_set_style_text_color(l, ui_color(color), 0);
+    lv_obj_set_style_text_font(l, UI_FONT_BODY, 0);
+    return l;
+}
+
+static lv_obj_t *title(lv_obj_t *parent, const char *s)
+{
+    lv_obj_t *l = text(parent, s, UI_COLOR_TEXT);
+    lv_obj_set_style_text_font(l, UI_FONT_TITLE, 0);
     return l;
 }
 
@@ -96,9 +104,9 @@ static void main_a_build(lv_obj_t *parent)
     }
 
     /* 模型与链路摘要 */
-    s_model_lbl = text(s_main_a, "MODEL 01", UI_COLOR_TEXT);
+    s_model_lbl = text(s_main_a, "轮式车 车01", UI_COLOR_TEXT);
     lv_obj_set_pos(s_model_lbl, 75, 60);
-    s_link_lbl = text(s_main_a, "LINK --", UI_COLOR_GREEN);
+    s_link_lbl = text(s_main_a, "在线 --", UI_COLOR_GREEN);
     lv_obj_set_pos(s_link_lbl, 75, 80);
 
     /* 摇杆 */
@@ -175,6 +183,7 @@ static void menu_build(lv_obj_t *parent)
         lv_obj_set_user_data(tile, (void *)(intptr_t)(i + 1));
         lv_obj_t *lbl = lv_label_create(s_menu);
         lv_label_set_text(lbl, k_menu_titles[i]);
+        lv_obj_set_style_text_font(lbl, UI_FONT_TITLE, 0);
         lv_obj_set_style_text_color(lbl, ui_color(UI_COLOR_TEXT), 0);
         lv_obj_set_pos(lbl, 120 - (int)strlen(k_menu_titles[i]) * 3, 140);
         lv_obj_add_flag(lbl, LV_OBJ_FLAG_HIDDEN);
@@ -214,17 +223,17 @@ static void level2_build(uint8_t page)
     lv_obj_set_style_bg_color(s_level2, ui_color(UI_COLOR_BG), 0);
     lv_obj_set_style_bg_opa(s_level2, LV_OPA_COVER, 0);
 
-    char title[24];
-    lv_snprintf(title, sizeof(title), "%s", k_menu_titles[page]);
-    lv_obj_t *t = text(s_level2, title, UI_COLOR_TEXT);
+    char tbuf[24];
+    lv_snprintf(tbuf, sizeof(tbuf), "%s", k_menu_titles[page]);
+    lv_obj_t *t = title(s_level2, tbuf);
     lv_obj_set_pos(t, 12, 6);
 
     static const char *rows[5][4] = {
-        {"Current model", "Model list", "New model", "Model settings"},
-        {"Snake", "Breakout", "2048", "Tetris"},
-        {"USB HID", "BLE HID", "Key mapping", "PC link"},
-        {"WiFi", "Weather", "NTP", ""},
-        {"Calibration", "Binding", "Display", "About"},
+        {"当前模型", "模型列表", "新建模型", "模型设置"},
+        {"贪吃蛇", "打砖块", "2048", "俄罗斯方块"},
+        {"USB 手柄", "蓝牙手柄", "按键映射", "PC 联机"},
+        {"WiFi", "天气", "NTP 时间", ""},
+        {"校准", "绑定管理", "显示设置", "关于"},
     };
     for (int i = 0; i < 6; i++) {
         const char *label = (i < 4) ? rows[page][i] : "";
@@ -288,7 +297,7 @@ void ui_pages_init(void)
     ui_hint_create(scr);
     show_mode(MODE_MAIN_A);
     menu_show_page(0);
-    ui_hint_show("MENU MENU    VIEW DETAIL");
+    ui_hint_show("Menu 菜单    View 详情");
 }
 
 static ui_batt_state_t batt_state(const yjc_power_snapshot_t *pw)
@@ -383,16 +392,16 @@ void ui_pages_key(uint8_t key_id, int event_id)
     case MODE_MAIN_A:
         if (key_id == YJC_KEY_VIEW_ID) {
             show_mode(MODE_MAIN_B);
-            ui_hint_show("VIEW BACK TO A");
+            ui_hint_show("View 返回 A");
         } else if (key_id == YJC_KEY_MENU_ID) {
             show_mode(MODE_MENU);
-            ui_hint_show("LEFT/RIGHT PAGE   A ENTER   VIEW BACK");
+            ui_hint_show("左右 切页   A 进入   View 返回");
         }
         break;
     case MODE_MAIN_B:
         if (key_id == YJC_KEY_VIEW_ID) {
             show_mode(MODE_MAIN_A);
-            ui_hint_show("MENU MENU    VIEW DETAIL");
+            ui_hint_show("Menu 菜单    View 详情");
         }
         break;
     case MODE_MENU:
@@ -403,16 +412,16 @@ void ui_pages_key(uint8_t key_id, int event_id)
         } else if (key_id == YJC_KEY_A_ID) {
             level2_build(s_menu_page);
             show_mode(MODE_LEVEL2);
-            ui_hint_show("VIEW BACK");
+            ui_hint_show("View 返回");
         } else if (key_id == YJC_KEY_VIEW_ID) {
             show_mode(MODE_MAIN_A);
-            ui_hint_show("MENU MENU    VIEW DETAIL");
+            ui_hint_show("Menu 菜单    View 详情");
         }
         break;
     case MODE_LEVEL2:
         if (key_id == YJC_KEY_VIEW_ID) {
             show_mode(MODE_MENU);
-            ui_hint_show("LEFT/RIGHT PAGE   A ENTER   VIEW BACK");
+            ui_hint_show("左右 切页   A 进入   View 返回");
         }
         break;
     default:
