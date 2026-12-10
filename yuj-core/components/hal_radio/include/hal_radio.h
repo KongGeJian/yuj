@@ -21,8 +21,11 @@ esp_err_t yjc_radio_init(void);
  */
 esp_err_t radio_selftest(uint8_t *status, uint8_t *config);
 
-/* 链路参数配置：5 字节地址 + 信道（1Mbps / 0dBm / CRC 2 字节）。 */
-esp_err_t radio_config(const uint8_t addr[5], uint8_t channel);
+/*
+ * 链路参数配置：5 字节地址 + 信道 + 接收载荷宽度（1Mbps / 0dBm / CRC 2 字节）。
+ * rx_width = 本端接收载荷宽度（心跳帧 5B，由 svc_link 传入）。
+ */
+esp_err_t radio_config(const uint8_t addr[5], uint8_t channel, uint8_t rx_width);
 
 /* PTX 单包发送，≤2ms 超时；返回 ESP_ERR_TIMEOUT 表示 MAX_RT 或等待超时。 */
 esp_err_t radio_tx(const uint8_t *buf, uint8_t len);

@@ -145,8 +145,12 @@ uint8_t radio_status(void)
     return rx[0];
 }
 
-esp_err_t radio_config(const uint8_t addr[5], uint8_t channel)
+esp_err_t radio_config(const uint8_t addr[5], uint8_t channel, uint8_t rx_width)
 {
+    if (!s_dev) {
+        return ESP_ERR_INVALID_STATE;
+    }
+
     ESP_RETURN_ON_ERROR(nrf_write_reg(0x00, 0x0E), TAG, "cfg");
     ESP_RETURN_ON_ERROR(nrf_write_reg(0x01, 0x00), TAG, "aa");
     ESP_RETURN_ON_ERROR(nrf_write_reg(0x02, 0x01), TAG, "rxaddr");
@@ -155,7 +159,7 @@ esp_err_t radio_config(const uint8_t addr[5], uint8_t channel)
     ESP_RETURN_ON_ERROR(nrf_write_reg(0x06, 0x26), TAG, "rate");
     ESP_RETURN_ON_ERROR(nrf_write_buf(0x0A, addr, 5), TAG, "rx_p0");
     ESP_RETURN_ON_ERROR(nrf_write_buf(0x10, addr, 5), TAG, "tx_addr");
-    ESP_RETURN_ON_ERROR(nrf_write_reg(0x11, 5), TAG, "pw_p0"); /* 心跳宽度 */
+    ESP_RETURN_ON_ERROR(nrf_write_reg(0x11, rx_width), TAG, "pw_p0");
     ESP_RETURN_ON_ERROR(nrf_write_reg(0x1D, 0x00), TAG, "feature");
     ESP_RETURN_ON_ERROR(nrf_flush(NRF_CMD_FLUSH_TX), TAG, "ftx");
     ESP_RETURN_ON_ERROR(nrf_flush(NRF_CMD_FLUSH_RX), TAG, "frx");
@@ -164,8 +168,17 @@ esp_err_t radio_config(const uint8_t addr[5], uint8_t channel)
 
 esp_err_t radio_tx(const uint8_t *buf, uint8_t len)
 {
-    ESP_RETURN_ON_ERROR(nrf_write_reg(0x00, 0x0E), TAG, "ptx");
+    if (!s_dev) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    if (len == 0 || len > 32) {
+        return ESP_ERR_INVALID_SIZE;
+    }
+
     ESP_RETURN_ON_ERROR(gpio_set_level(BOARD_NRF_PIN_CE, 0), TAG, "ce0");
+    ESP_RETURN_ON_ERROR(nrf_write_reg(0x00, 0x0E), TAG, "ptx");
+    /* 预清上一包的 TX_DS/MAX_RT，避免其残留影响本次结果判定 */
+    ESP_RETURN_ON_ERROR(nrf_write_reg(0x07, NRF_ST_TX_DS | NRF_ST_MAX_RT), TAG, "clr");
     ESP_RETURN_ON_ERROR(nrf_flush(NRF_CMD_FLUSH_TX), TAG, "ftx");
     uint8_t tx[1 + 32] = {NRF_CMD_W_TX_PAYLOAD};
     uint8_t rx[1 + 32];
@@ -192,17 +205,28 @@ esp_err_t radio_tx(const uint8_t *buf, uint8_t len)
 
 esp_err_t radio_rx(uint8_t *buf, uint8_t max_len, uint32_t timeout_us, uint8_t *got_len)
 {
+    if (!s_dev) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    if (max_len == 0 || max_len > 32) {
+        return ESP_ERR_INVALID_SIZE;
+    }
+
     ESP_RETURN_ON_ERROR(nrf_write_reg(0x00, 0x0F), TAG, "prx");
     ESP_RETURN_ON_ERROR(nrf_flush(NRF_CMD_FLUSH_RX), TAG, "frx");
     ESP_RETURN_ON_ERROR(gpio_set_level(BOARD_NRF_PIN_CE, 1), TAG, "ce1");
     uint32_t waited = 0;
     while (!(radio_status() & NRF_ST_RX_DR)) {
         if (waited >= timeout_us) {
+            /* 超时也必须拉低 CE，避免残留高电平影响下一阶段 */
+            ESP_RETURN_ON_ERROR(gpio_set_level(BOARD_NRF_PIN_CE, 0), TAG, "ce0");
             return ESP_ERR_TIMEOUT;
         }
         esp_rom_delay_us(10);
         waited += 10;
     }
+    /* 收包完成即撤 CE；PRIM_RX 保留，radio_tx 会自行切 PTX */
+    ESP_RETURN_ON_ERROR(gpio_set_level(BOARD_NRF_PIN_CE, 0), TAG, "ce0");
     uint8_t tx[1 + 32] = {NRF_CMD_R_RX_PAYLOAD};
     uint8_t rx[1 + 32];
     ESP_RETURN_ON_ERROR(nrf_xfer(tx, rx, max_len + 1), TAG, "read");
