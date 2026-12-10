@@ -6,6 +6,7 @@
 #include "esp_check.h"
 #include "esp_log.h"
 #include "esp_rom_sys.h"
+#include "esp_timer.h"
 
 static const char *TAG = "hal_radio";
 
@@ -35,7 +36,7 @@ esp_err_t yjc_radio_init(void)
         .sclk_io_num = BOARD_NRF_PIN_SCK,
         .quadwp_io_num = -1,
         .quadhd_io_num = -1,
-        .max_transfer_sz = 32,
+        .max_transfer_sz = 64,
     };
     ESP_RETURN_ON_ERROR(spi_bus_initialize(NRF_SPI_HOST, &bus_cfg, SPI_DMA_CH_AUTO), TAG, "spi3 bus init");
 
@@ -150,6 +151,9 @@ esp_err_t radio_config(const uint8_t addr[5], uint8_t channel, uint8_t rx_width)
     if (!s_dev) {
         return ESP_ERR_INVALID_STATE;
     }
+    if (channel > 125) {
+        return ESP_ERR_INVALID_ARG;
+    }
 
     ESP_RETURN_ON_ERROR(nrf_write_reg(0x00, 0x0E), TAG, "cfg");
     ESP_RETURN_ON_ERROR(nrf_write_reg(0x01, 0x00), TAG, "aa");
@@ -189,7 +193,8 @@ esp_err_t radio_tx(const uint8_t *buf, uint8_t len)
     ESP_RETURN_ON_ERROR(gpio_set_level(BOARD_NRF_PIN_CE, 1), TAG, "ce1");
     esp_rom_delay_us(15);
     ESP_RETURN_ON_ERROR(gpio_set_level(BOARD_NRF_PIN_CE, 0), TAG, "ce0");
-    for (int i = 0; i < 2000; i++) { /* ≤2ms */
+    int64_t t0 = esp_timer_get_time();
+    while ((esp_timer_get_time() - t0) < 2000) { /* ≤2ms */
         uint8_t st = radio_status();
         if (st & NRF_ST_TX_DS) {
             return nrf_write_reg(0x07, NRF_ST_TX_DS);
@@ -198,7 +203,7 @@ esp_err_t radio_tx(const uint8_t *buf, uint8_t len)
             (void)nrf_write_reg(0x07, NRF_ST_MAX_RT);
             return ESP_ERR_TIMEOUT;
         }
-        esp_rom_delay_us(1);
+        esp_rom_delay_us(20);
     }
     return ESP_ERR_TIMEOUT;
 }
@@ -211,19 +216,21 @@ esp_err_t radio_rx(uint8_t *buf, uint8_t max_len, uint32_t timeout_us, uint8_t *
     if (max_len == 0 || max_len > 32) {
         return ESP_ERR_INVALID_SIZE;
     }
+    *got_len = 0;
 
     ESP_RETURN_ON_ERROR(nrf_write_reg(0x00, 0x0F), TAG, "prx");
     ESP_RETURN_ON_ERROR(nrf_flush(NRF_CMD_FLUSH_RX), TAG, "frx");
+    /* 清掉上一窗口残留的 RX_DR，避免 CE 拉高后误判为已收包 */
+    ESP_RETURN_ON_ERROR(nrf_write_reg(0x07, NRF_ST_RX_DR), TAG, "clr");
     ESP_RETURN_ON_ERROR(gpio_set_level(BOARD_NRF_PIN_CE, 1), TAG, "ce1");
-    uint32_t waited = 0;
+    int64_t deadline = esp_timer_get_time() + (int64_t)timeout_us;
     while (!(radio_status() & NRF_ST_RX_DR)) {
-        if (waited >= timeout_us) {
+        if (esp_timer_get_time() >= deadline) {
             /* 超时也必须拉低 CE，避免残留高电平影响下一阶段 */
             ESP_RETURN_ON_ERROR(gpio_set_level(BOARD_NRF_PIN_CE, 0), TAG, "ce0");
             return ESP_ERR_TIMEOUT;
         }
         esp_rom_delay_us(10);
-        waited += 10;
     }
     /* 收包完成即撤 CE；PRIM_RX 保留，radio_tx 会自行切 PTX */
     ESP_RETURN_ON_ERROR(gpio_set_level(BOARD_NRF_PIN_CE, 0), TAG, "ce0");
