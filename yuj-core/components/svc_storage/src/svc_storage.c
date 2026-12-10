@@ -41,3 +41,19 @@ esp_err_t storage_self_test(void)
     }
     return readback == magic ? ESP_OK : ESP_ERR_INVALID_STATE;
 }
+
+esp_err_t yjc_storage_ensure_schema(void)
+{
+    nvs_handle_t handle;
+    ESP_RETURN_ON_ERROR(nvs_open(YJC_NVS_META, NVS_READWRITE, &handle), TAG, "meta open");
+    uint32_t ver = 0;
+    esp_err_t err = nvs_get_u32(handle, YJC_NVS_KEY_SCHEMA, &ver);
+    if (err == ESP_ERR_NVS_NOT_FOUND) {
+        err = nvs_set_u32(handle, YJC_NVS_KEY_SCHEMA, YJC_NVS_SCHEMA_VERSION);
+        if (err == ESP_OK) {
+            err = nvs_commit(handle);
+        }
+    }
+    nvs_close(handle);
+    return err;
+}
