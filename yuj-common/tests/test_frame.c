@@ -237,6 +237,30 @@ static int test_cfg_clamp(void)
     return 0;
 }
 
+static int test_cfg_golden_bits(void)
+{
+    yj_cfg_frame_t in;
+    memset(&in, 0, sizeof(in)); /* us 全 0 → 钳制 1000 → raw 0，只留 ch1 非零 */
+    in.us[1] = 2000;            /* raw = 1000 = 0b0_0111_1101_000 (11bit) */
+
+    uint8_t buf[32];
+    size_t n = yj_cfg_encode(buf, sizeof(buf), &in);
+    CHECK(n == YJ_CFG_LEN);
+
+    /* ch1 raw 起于通道区 bit 11，即 buf[3] bit3（通道区基址 buf+2）。
+     * raw LSB-first 展开：
+     *   bits 0..4  -> buf[3] bit3..7 = 0,0,0,1,0 -> 0x40
+     *   bits 5..10 -> buf[4] bit0..5 = 1,1,1,1,1,0 -> 0x1F */
+    CHECK(buf[3] == 0x40);
+    CHECK(buf[4] == 0x1F);
+
+    yj_cfg_frame_t out;
+    memset(&out, 0, sizeof(out));
+    CHECK(yj_cfg_decode(buf, n, &out));
+    CHECK(out.us[1] == 2000);
+    return 0;
+}
+
 static int test_cfg_reject(void)
 {
     yj_cfg_frame_t in;
@@ -281,6 +305,11 @@ static int test_bind_roundtrip(void)
         CHECK(n == YJ_BIND_LEN);
         CHECK(buf[0] == (uint8_t)((YJ_TYPE_BIND << 4) | msgs[m]));
         CHECK(memcmp(buf + 1, addr, 5) == 0);
+        /* 黄金字节：seed=0xDEADBEEF 小端落到偏移 6–9 */
+        CHECK(buf[6] == 0xEF);
+        CHECK(buf[7] == 0xBE);
+        CHECK(buf[8] == 0xAD);
+        CHECK(buf[9] == 0xDE);
         for (size_t i = 10; i < YJ_BIND_LEN; i++) {
             CHECK(buf[i] == 0); /* 补零 */
         }
@@ -319,6 +348,9 @@ static int test_bind_reject(void)
 
     uint8_t tiny[8];
     CHECK(yj_bind_encode(tiny, sizeof(tiny), &in) == 0);
+
+    in.msg = 3; /* 未定义 msg 不得编码 */
+    CHECK(yj_bind_encode(buf, sizeof(buf), &in) == 0);
     return 0;
 }
 
@@ -330,11 +362,21 @@ static int test_frame_type(void)
 
     buf[0] = (uint8_t)(YJ_TYPE_CTRL << 4);
     CHECK(yj_frame_type(buf, 1) == YJ_TYPE_CTRL);
+    CHECK(yj_frame_type(buf, 1) == 1);
+    buf[0] = (uint8_t)(YJ_TYPE_TELEM_HB << 4);
+    CHECK(yj_frame_type(buf, 1) == YJ_TYPE_TELEM_HB);
+    CHECK(yj_frame_type(buf, 1) == 2);
     buf[0] = (uint8_t)(YJ_TYPE_CFG << 4);
     CHECK(yj_frame_type(buf, 1) == YJ_TYPE_CFG);
+    CHECK(yj_frame_type(buf, 1) == 3);
     buf[0] = (uint8_t)(YJ_TYPE_BIND << 4);
     CHECK(yj_frame_type(buf, 1) == YJ_TYPE_BIND);
+    CHECK(yj_frame_type(buf, 1) == 4);
     buf[0] = 0x0F; /* 类型 0（未知） */
+    CHECK(yj_frame_type(buf, 1) == 0);
+    buf[0] = 0x50; /* 类型 5（未分配）→ 0，而非原样返回 */
+    CHECK(yj_frame_type(buf, 1) == 0);
+    buf[0] = 0xF0; /* 类型 15（未分配）→ 0 */
     CHECK(yj_frame_type(buf, 1) == 0);
     return 0;
 }
@@ -351,6 +393,7 @@ int main(void)
     fails += test_hb_bounds();
     fails += test_cfg_roundtrip();
     fails += test_cfg_clamp();
+    fails += test_cfg_golden_bits();
     fails += test_cfg_reject();
     fails += test_bind_roundtrip();
     fails += test_bind_reject();

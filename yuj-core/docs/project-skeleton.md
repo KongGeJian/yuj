@@ -160,7 +160,7 @@ endif()
 **协议版本双端断言**（铁律②）：common 定义 `YJ_PROTOCOL_VERSION`；core 在 `svc_link` 内：
 
 ```c
-#define YJC_EXPECTED_PROTOCOL_VERSION 1
+#define YJC_EXPECTED_PROTOCOL_VERSION 2
 _Static_assert(YJ_PROTOCOL_VERSION == YJC_EXPECTED_PROTOCOL_VERSION,
                "yuj-common 协议版本已变更：双端同改后再 bump 本值");
 ```

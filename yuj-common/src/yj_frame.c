@@ -151,7 +151,8 @@ bool yj_cfg_decode(const uint8_t *buf, size_t len, yj_cfg_frame_t *f)
 
 size_t yj_bind_encode(uint8_t *buf, size_t cap, const yj_bind_frame_t *f)
 {
-    if (buf == NULL || f == NULL || cap < YJ_BIND_LEN) {
+    if (buf == NULL || f == NULL || cap < YJ_BIND_LEN ||
+        (f->msg != YJ_BIND_MSG_REQUEST && f->msg != YJ_BIND_MSG_ACCEPT)) {
         return 0;
     }
     buf[0] = (uint8_t)((YJ_TYPE_BIND << 4) | (f->msg & 0x0Fu));
@@ -168,6 +169,7 @@ size_t yj_bind_encode(uint8_t *buf, size_t cap, const yj_bind_frame_t *f)
     return YJ_BIND_LEN;
 }
 
+/* 解码失败返回 false，此时 f 的内容未定义（不保证清零/保持原值）。 */
 bool yj_bind_decode(const uint8_t *buf, size_t len, yj_bind_frame_t *f)
 {
     if (buf == NULL || f == NULL || len != YJ_BIND_LEN) {
@@ -190,5 +192,14 @@ uint8_t yj_frame_type(const uint8_t *buf, size_t len)
     if (buf == NULL || len < 1u) {
         return 0u;
     }
-    return (uint8_t)(buf[0] >> 4);
+    uint8_t t = (uint8_t)(buf[0] >> 4);
+    switch (t) {
+    case YJ_TYPE_CTRL:
+    case YJ_TYPE_TELEM_HB:
+    case YJ_TYPE_CFG:
+    case YJ_TYPE_BIND:
+        return t;
+    default:
+        return 0u; /* 新增帧类型须在此登记 */
+    }
 }

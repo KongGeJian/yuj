@@ -88,7 +88,7 @@ typedef struct {
 size_t yj_bind_encode(uint8_t *buf, size_t cap, const yj_bind_frame_t *f);
 bool yj_bind_decode(const uint8_t *buf, size_t len, yj_bind_frame_t *f);
 
-/* 未知/空返回 0 */
+/* 返回已登记帧类型（1/2/3/4）；未知类型、空指针或空帧返回 0。新增帧类型须同步登记实现。 */
 uint8_t yj_frame_type(const uint8_t *buf, size_t len);
 
 #ifdef __cplusplus
