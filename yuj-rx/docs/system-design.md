@@ -9,7 +9,7 @@
 |---|---|
 | [PRD-stage-1.md §2.1 / §4](../../docs/prd/PRD-stage-1.md) | 链路范围、failsafe/绑定验收口径 |
 | [protocol.md](../../docs/protocol.md) | 帧格式、4ms TDMA、FHSS、LQ、failsafe 参数、绑定流程 |
-| [pcb.md §3](../../docs/pcb.md) | 双模供电、PWR/LINK LED 语义、8 路输出接口、串口×2 |
+| [pcb.md §3](../../docs/pcb.md) | 接收机整机板：双模供电、PWR/LINK LED 语义、8 路输出接口、串口×2 |
 | [ai-coding/law.md](ai-coding/law.md) | 裸机/中断/PWM/flash 增补与术语 |
 | [prototype-wiring.md](prototype-wiring.md) | 原型引脚单一真源 |
 
@@ -40,9 +40,11 @@
 | pwm 输出 | 8 路独立硬件 PWM，1000–2000µs，影子寄存器同帧生效；输出模式 50/333Hz 为配置项 | 已实现（`yjr_pwm_*`）；当前固定 50Hz，333Hz 随配置落地 |
 | failsafe 执行（接收机侧） | 500ms（可配）无有效帧 → 逐通道预设值；定时器中断计数判定 | **P3 起实现** |
 | flash 配置 | 绑定地址+跳频种子+failsafe 配置持久化 | **P3 起实现** |
-| 链路 LED（LINK） | 蓝灯：慢闪搜寻、常亮锁定、快闪绑定、双闪 failsafe；PWR 绿灯上电常亮 | 原型仅 PC13 1s 心跳；LINK 随整机板 P3 起 |
-| 绑定键 | 上电 5s 内按住进配对 | **P3 起实现**（整机板硬件） |
-| 串口×2 | 原型 UART1 作调试控制台；整机板 UART1 飞控输出、UART2 GPS/遥测扩展 | UART1 已实现；UART2 / 飞控输出 P3 起 |
+| 链路 LED（LINK） | 接收机侧 failsafe 映射：LINKED=常亮、FAILSAFE=双闪（颜色/频率语义见 [pcb §3.2](../../docs/pcb.md)） | 原型**无 LINK LED**（PC13 1s 心跳代替）；LINK 属整机板，P3–P5 不落地 |
+| 绑定键 | 上电 5s 内按住进配对（[law §5](ai-coding/law.md)） | 原型 PB11 **已预留**（按下接地，内部上拉）；整机板独立按键，P5 起使用 |
+| 串口×2 | 原型 UART1 调试控制台（PA9/PA10）；整机板 UART1 飞控、UART2 GPS/遥测扩展（[pcb §3.3](../../docs/pcb.md)） | UART1 已实现；UART2 属整机板，P3–P5 原型不启用（PA2/PA3 原型为 PWM CH3/CH4） |
+
+> **原型 vs 整机板**：P3–P5 链路验证在面包板原型（Blue Pill + E01）上完成，只有 **UART1 调试口、PC13 心跳 LED、PB11 绑定键（预留）**。PWR/LINK LED、独立绑定键、UART2 均属[接收机整机板](../../docs/pcb.md)设计；阶段一仅面包板原型（[PRD §3](../../docs/prd/PRD-stage-1.md)），这些随 rx 整机板开发落地。
 
 ## 5. failsafe 状态机
 
@@ -52,12 +54,13 @@ INIT ──有效帧──▶ LINKED ──500ms 无有效帧──▶ FAILSAFE
                     └────────有效帧────────────┘
 ```
 
-| 状态 | 进入条件 | PWM 输出 | 链路 LED（LINK） |
+| 状态 | 进入条件 | PWM 输出 | LINK（整机板） |
 |---|---|---|---|
-| INIT | 上电/复位，未收到有效帧 | **不输出** | 慢闪（搜寻）；绑定模式快闪 |
+| INIT | 上电/复位，未收到有效帧 | **不输出** | 慢闪（搜寻） |
 | LINKED | 收到有效帧 | 按帧更新 | 常亮 |
 | FAILSAFE | LINKED 后 500ms（可配）无有效帧 | 逐通道预设值 | 双闪 |
 
+- LINK 颜色/闪烁频率与绑定键 5s 规则以 [pcb §3.2](../../docs/pcb.md)、[law §5](ai-coding/law.md) 为准；原型无 LINK LED，以 PC13 心跳指示存活。
 - 超时判定在定时器中断计数，不依赖主循环健康；有效帧即恢复 LINKED。
 - 预设值由遥控端按模型下发，断电由 flash 保存（§6）。
 - 现状（P2）：原型 PWM 上电即输出 1500µs 供台架测试，**尚未实现 INIT 不输出**；P3 接入链路时改为 INIT 不输出。

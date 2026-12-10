@@ -75,4 +75,4 @@ arm-none-eabi.cmake → CMake → yuj-rx.elf → objcopy → yuj-rx.bin（+ yuj-
 | M1 构建骨架（P2 Task1） | 工具链 / 链接脚本 / 时钟 / UART / IWDG / 心跳 | `cmake --build build` 通过；上电出 boot banner + 1s 心跳 |
 | M2 PWM + 命令（P2 Task2） | TIM2/TIM4 8 路 50Hz + 串口命令 | `pwm` / `pwm all` 生效，8 路同帧更新 |
 | M3 nRF24 SPI（P2 Task3） | SPI1 + 寄存器自检 | `radio` 读到复位默认值（STATUS=0x0E、CONFIG=0x08、RF_CH=0x02） |
-| M4 链路从站（P3–P5） | 绑定 / 4ms 跳频 / 遥测 / failsafe（设计态） | 整机板实机通过 PRD §4 #1–#3 |
+| M4 链路从站（P3–P5） | 绑定 / 4ms 跳频 / 遥测 / failsafe（设计态） | 遥控终端整机板 + 接收机原型（PRD §4 #1–#3） |

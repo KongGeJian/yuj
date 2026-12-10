@@ -16,13 +16,16 @@ yuj 项目的接收机：2.4GHz nRF24 TDMA 从站，4ms 应答拍、8 路 PWM �
 
 ## 快速开始
 
+以下命令在**仓库根目录**执行：
+
 ```bash
 cd yuj-rx
 cmake -S . -B build -G "Unix Makefiles" -DCMAKE_TOOLCHAIN_FILE=arm-none-eabi.cmake
 cmake --build build
 st-flash write build/yuj-rx.bin 0x08000000
 st-flash reset
-screen /dev/cu.usbserial-* 115200   # 退出：Ctrl-A 然后 K
+ls /dev/cu.usbserial-*              # 先确认设备名（可能列出多个）
+screen /dev/cu.usbserial-XXXX 115200   # 退出：Ctrl-A 然后 K
 ```
 
 串口命令（115200 8N1）：
@@ -30,7 +33,7 @@ screen /dev/cu.usbserial-* 115200   # 退出：Ctrl-A 然后 K
 | 命令 | 作用 |
 |---|---|
 | `stat` | 打印 uptime（`rx alive, ms=...`） |
-| `pwm <1-8> <us>` | 单路脉宽（1000–2000，越界钳位） |
+| `pwm <1-8> <us>` | 单路脉宽（µs 越界钳位 1000–2000）；通道非法打印 usage |
 | `pwm all <us>` | 8 路统一设置 |
 | `radio` | nRF24 STATUS/CONFIG/RF_CH 自检 |
 

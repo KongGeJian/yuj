@@ -14,6 +14,8 @@
 | USB-TTL（3.3V 电平） | 1 | CH340 / CP2102 均可 |
 | 面包板 + 杜邦线 | — | — |
 
+> **上电输出警告**：P2 固件上电即输出 8 路 1500µs；INIT 不输出待 P3 实现（见 [system-design.md](system-design.md) §5）；上电前**勿接电调/舵机**，或先确认脉宽。
+
 ## 2. 安装工具链
 
 ```sh
@@ -35,6 +37,8 @@ export PATH=/opt/homebrew/opt/arm-gcc-bin@13/bin:$PATH
 按 [prototype-wiring.md](prototype-wiring.md) 接线，本文不复述引脚表；**改接线先改代码再同步该表**。E01 仅 3.3V。
 
 ## 4. 构建
+
+以下命令在**仓库根目录**执行：
 
 ```bash
 cd yuj-rx
@@ -62,10 +66,11 @@ st-flash reset   # 烧录后复位运行
 USB-TTL 接 USART1，**115200 8N1**：
 
 ```bash
-screen /dev/cu.usbserial-* 115200   # 退出：Ctrl-A 然后 K
+ls /dev/cu.usbserial-*              # 先确认设备名（可能列出多个）
+screen /dev/cu.usbserial-XXXX 115200   # 退出：Ctrl-A 然后 K
 ```
 
-上电打印 boot banner；之后每秒 PC13 翻转并输出 `rx alive <ms>` 心跳。
+上电打印 boot banner；之后每秒 PC13 翻转并输出 `rx alive <n> ms` 心跳。
 
 | 命令 | 作用 | 要点 |
 |---|---|---|
