@@ -16,11 +16,15 @@ _Static_assert(YJ_LINK_CTRL_WIDTH == YJ_CTRL_MIN_LEN, "ctrl width mismatch");
 _Static_assert(YJ_LINK_HB_WIDTH == YJ_HB_LEN, "hb width mismatch");
 _Static_assert(YJ_CFG_LEN == YJ_LINK_CTRL_WIDTH, "cfg/ctrl radio payload width mismatch");
 
+_Static_assert(YJ_BIND_LEN == YJ_LINK_CTRL_WIDTH, "bind/ctrl radio payload width mismatch");
+
 static yjr_link_stat_t s_stat;
 static uint32_t s_win_frames;
+static uint32_t s_seed = YJ_LINK_SEED_DEFAULT; /* 绑定后由 flashcfg 覆盖 */
 static uint8_t s_hop; /* 最近一次收到的 hop */
 static bool s_synced;
 static uint32_t s_last_rx_us;
+static bool s_bind_active;
 
 static uint8_t s_armed_hop; /* 当前监听信道对应的 hop */
 static uint8_t s_sweep_idx; /* 0 = 未扫频；1..YJ_HOP_COUNT */
@@ -59,9 +63,8 @@ static uint16_t ch_to_us(int16_t ch)
 
 void yjr_link_init(void)
 {
-    static const uint8_t addr[5] = YJ_LINK_ADDR;
-    yjr_nrf24_config(addr, YJ_LINK_CH_DEFAULT);
-    yjr_nrf24_write_reg(0x11u, YJ_LINK_CTRL_WIDTH); /* RX_PW_P0 */
+    /* 只初始化 RAM 状态；射频参数一律由 yjr_link_apply_cfg()（或绑定模式）配置 */
+    s_seed = YJ_LINK_SEED_DEFAULT;
     s_hop = 0u;
     s_synced = false;
     s_armed_hop = 0u;
@@ -69,6 +72,8 @@ void yjr_link_init(void)
     s_sweep_until_us = 0u;
     s_last_arm_us = 0u; /* 时基可能未初始化，追信道守卫容忍 0 */
     s_last_rx_ms = 0u;
+    s_last_rx_us = 0u;
+    s_bind_active = false;
     s_failsafe_flag = false;
     s_failsafe_pending = false;
     s_link_enabled = false;
@@ -77,7 +82,88 @@ void yjr_link_init(void)
     for (unsigned i = 0; i < YJ_CH_COUNT; i++) {
         s_failsafe_us[i] = (i == 0u) ? 1000u : 1500u;
     }
-    rx_arm(yj_hop_channel(YJ_LINK_SEED_DEFAULT, s_armed_hop));
+}
+
+void yjr_link_apply_cfg(void)
+{
+    yjr_cfg_t *cfg = yjr_flashcfg();
+    s_seed = cfg->seed;
+    s_bind_active = false;
+    yjr_nrf24_config(cfg->addr, yj_hop_channel(cfg->seed, 0u));
+    yjr_nrf24_write_reg(0x11u, YJ_LINK_CTRL_WIDTH); /* RX_PW_P0 */
+
+    s_hop = 0u;
+    s_synced = false;
+    s_armed_hop = 0u;
+    s_sweep_idx = 0u;
+    s_sweep_until_us = 0u;
+    s_last_arm_us = 0u;
+    s_last_rx_ms = 0u;
+    s_last_rx_us = 0u;
+    s_win_frames = 0u;
+    s_failsafe_flag = false;
+    s_failsafe_pending = false;
+    s_link_enabled = false;
+
+    /* INIT 行为：未收到首个有效控制帧前不输出 */
+    yjr_pwm_enable(false);
+    s_pwm_enabled = false;
+    rx_arm(yj_hop_channel(s_seed, s_armed_hop));
+}
+
+bool yjr_bind_enter(void)
+{
+    static const uint8_t addr[5] = YJ_LINK_BIND_ADDR;
+    yjr_nrf24_config(addr, YJ_LINK_BIND_CH);
+    yjr_nrf24_write_reg(0x11u, YJ_BIND_LEN); /* RX_PW_P0 */
+    yjr_nrf24_mode_rx();
+    s_bind_active = true;
+    /* 绑定期不接受链路判定：避免进入 failsafe 输出预设 */
+    s_link_enabled = false;
+    s_failsafe_flag = false;
+    s_failsafe_pending = false;
+    s_stat.channel = YJ_LINK_BIND_CH;
+    return true;
+}
+
+bool yjr_bind_active(void)
+{
+    return s_bind_active;
+}
+
+bool yjr_bind_poll(void)
+{
+    if (!s_bind_active) {
+        return false;
+    }
+    uint8_t buf[YJ_BIND_LEN];
+    if (!yjr_nrf24_get_payload(buf, sizeof(buf))) {
+        return false;
+    }
+    if (yj_frame_type(buf, sizeof(buf)) != YJ_TYPE_BIND) {
+        return false; /* 绑定期只认 BIND 帧 */
+    }
+    yj_bind_frame_t f;
+    if (!yj_bind_decode(buf, sizeof(buf), &f) || f.msg != YJ_BIND_MSG_REQUEST) {
+        return false;
+    }
+
+    yjr_cfg_t *cfg = yjr_flashcfg();
+    memcpy(cfg->addr, f.addr, sizeof cfg->addr);
+    cfg->seed = f.seed;
+    (void)yjr_flashcfg_save(); /* 内容未变时内部直接返回，不擦写 */
+
+    /* 先保存再应答：应答丢失时 core 重发 REQUEST，重复保存被 save 的“内容未变”短路 */
+    yj_bind_frame_t ack = {.msg = YJ_BIND_MSG_ACCEPT};
+    memcpy(ack.addr, f.addr, sizeof ack.addr);
+    ack.seed = f.seed;
+    uint8_t out[YJ_BIND_LEN];
+    if (yj_bind_encode(out, sizeof(out), &ack) == YJ_BIND_LEN) {
+        (void)yjr_nrf24_send(out, sizeof(out), 800u);
+    }
+
+    yjr_link_apply_cfg(); /* 已含 ce_low/config/状态重置/PWM 门控关 */
+    return true;
 }
 
 void yjr_link_tick_1ms(void)
@@ -186,7 +272,7 @@ static void handle_ctrl(const uint8_t *buf)
     s_sweep_idx = 0u;
     s_sweep_until_us = 0u;
     s_armed_hop = (uint8_t)(f.hop + 1u);
-    rx_arm(yj_hop_channel(YJ_LINK_SEED_DEFAULT, s_armed_hop));
+    rx_arm(yj_hop_channel(s_seed, s_armed_hop));
 }
 
 static void handle_cfg(const uint8_t *buf)
@@ -213,7 +299,7 @@ static void handle_cfg(const uint8_t *buf)
     s_sweep_until_us = 0u;
     s_last_arm_us = 0u;
     s_armed_hop = (uint8_t)(s_armed_hop + 1u);
-    rx_arm(yj_hop_channel(YJ_LINK_SEED_DEFAULT, s_armed_hop));
+    rx_arm(yj_hop_channel(s_seed, s_armed_hop));
 }
 
 void yjr_link_poll(void)
@@ -238,7 +324,7 @@ void yjr_link_poll(void)
         (s_last_arm_us == 0u || (now - s_last_arm_us) >= 4000u) &&
         (uint8_t)(s_armed_hop - s_hop) < 100u) {
         s_armed_hop++;
-        rx_arm(yj_hop_channel(YJ_LINK_SEED_DEFAULT, s_armed_hop));
+        rx_arm(yj_hop_channel(s_seed, s_armed_hop));
         s_last_arm_us = now;
     }
 
@@ -250,7 +336,7 @@ void yjr_link_poll(void)
         if ((int32_t)(now - s_sweep_until_us) < 0) {
             return; /* 本信道窗口未到 */
         }
-        uint8_t ch = yj_hop_channel(YJ_LINK_SEED_DEFAULT, (uint8_t)(s_hop + s_sweep_idx));
+        uint8_t ch = yj_hop_channel(s_seed, (uint8_t)(s_hop + s_sweep_idx));
         rx_arm(ch);
         /* 1550µs 驻留：>19B 帧 ≈0.86ms 空中；120 信道一轮 180ms→186ms，
          * 186/4=46.5 非整数，避免每轮与 master 4ms 节拍同相位 */

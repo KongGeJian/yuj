@@ -16,6 +16,21 @@ typedef struct {
 } yjr_link_stat_t;
 
 void yjr_link_init(void);
+
+/** 应用 flashcfg 中的绑定地址/种子：重配射频（hop0 信道 + RX_PW）、清同步/failsafe 状态、
+ *  关 PWM 输出门控（INIT 行为）、布防 hop0。上电（未绑定）或绑定成功后调用。 */
+void yjr_link_apply_cfg(void);
+
+/** 进入绑定模式：切到绑定信道/绑定地址并进入 PRX 监听。返回是否成功进入。 */
+bool yjr_bind_enter(void);
+
+/** 绑定模式专用（主循环调用，非绑定模式直接 false）：收到 BIND REQUEST 时保存地址/种子、
+ *  回 ACCEPT 并应用配置退出绑定，返回 true。其余帧忽略。 */
+bool yjr_bind_poll(void);
+
+/** 当前是否处于绑定模式。 */
+bool yjr_bind_active(void);
+
 void yjr_link_poll(void);
 void yjr_link_stat(yjr_link_stat_t *out);
 void yjr_link_tick_1s(uint32_t now_ms);
