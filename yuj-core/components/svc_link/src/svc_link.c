@@ -41,6 +41,9 @@ static int64_t last_hb_us;
 /* 绑定参数：初值为出厂默认，yjc_link_init 用 NVS 有效记录覆盖 */
 static yjc_bind_record_t s_bind = {.addr = YJ_LINK_ADDR, .seed = YJ_LINK_SEED_DEFAULT};
 static bool s_bind_valid;
+/* NVS 中确有绑定 blob（加载成功且长度正确）。bind_valid 还包含“绑定成功但落盘失败”的本次上电态，
+ * 自动绑定只认 bind_stored，避免每次上电盲目重绑。 */
+static bool s_bind_stored;
 static volatile uint8_t s_bind_state = YJC_LINK_BIND_IDLE;
 
 /* failsafe 下发（仅链路任务访问） */
@@ -65,6 +68,7 @@ static void publish_bind(void)
     portENTER_CRITICAL(&s_status_mux);
     s_status.bind = s_bind_state;
     s_status.bind_valid = s_bind_valid;
+    s_status.bind_stored = s_bind_stored;
     portEXIT_CRITICAL(&s_status_mux);
 }
 
@@ -73,6 +77,7 @@ static void bind_load(void)
     nvs_handle_t h;
     if (nvs_open(YJC_BIND_NVS_NAMESPACE, NVS_READWRITE, &h) != ESP_OK) {
         s_bind_valid = false;
+        s_bind_stored = false;
         return;
     }
     yjc_bind_record_t rec;
@@ -82,9 +87,11 @@ static void bind_load(void)
     if (err == ESP_OK && len == sizeof(rec)) {
         s_bind = rec;
         s_bind_valid = true;
+        s_bind_stored = true;
     } else {
         /* 无记录或长度不符：回到出厂默认，等待绑定 */
         s_bind_valid = false;
+        s_bind_stored = false;
         s_bind = (yjc_bind_record_t){.addr = YJ_LINK_ADDR, .seed = YJ_LINK_SEED_DEFAULT};
     }
 }
@@ -264,6 +271,7 @@ static void link_task(void *arg)
         st.hop = hop;
         st.bind = s_bind_state;
         st.bind_valid = s_bind_valid;
+        st.bind_stored = s_bind_stored;
 
         if (st.up) {
             if (!s_failsafe_pushed) {
@@ -290,6 +298,7 @@ esp_err_t yjc_link_init(void)
     memset(&s_status, 0, sizeof(s_status));
     s_status.bind = s_bind_state;
     s_status.bind_valid = s_bind_valid;
+    s_status.bind_stored = s_bind_stored;
     portEXIT_CRITICAL(&s_status_mux);
     return radio_config(s_bind.addr, yj_hop_channel(s_bind.seed, 0u), YJ_LINK_HB_WIDTH);
 }

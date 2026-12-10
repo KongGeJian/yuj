@@ -36,7 +36,8 @@ typedef struct {
     uint16_t batt_cv;  /* 接收机电压，0.01V */
     bool up;           /* 链路是否在线：1s 内有有效心跳 */
     uint8_t bind;      /* yjc_link_bind_state_t */
-    bool bind_valid;   /* NVS 中是否存在有效绑定记录 */
+    bool bind_valid;   /* 本机绑定参数可用：NVS 记录已加载，或本次上电绑定成功 */
+    bool bind_stored;  /* NVS 中确有绑定记录（加载成功且长度正确）；自动绑定的唯一判据 */
 } yjc_link_status_t;
 
 /** 配置射频参数（依赖 yjc_radio_init 已完成）。 */
