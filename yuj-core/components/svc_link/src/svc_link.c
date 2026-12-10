@@ -75,7 +75,6 @@ static void link_task(void *arg)
                 st.batt_cv = hb.batt_cv;
                 yj_lq_add(&s_lq, true);
                 last_hb_us = esp_timer_get_time();
-                st.up = true;
             } else {
                 yj_lq_add(&s_lq, false);
             }

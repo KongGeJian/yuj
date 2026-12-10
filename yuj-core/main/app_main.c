@@ -33,7 +33,7 @@ void app_main(void)
     for (;;) {
         yjc_link_status_t st;
         ESP_ERROR_CHECK(yjc_link_status(&st));
-        ESP_LOGI(TAG, "link tx=%lu rx=%lu hop=%u lq down=%u up=%u batt=%u.%02uV up=%d", (unsigned long)st.tx,
+        ESP_LOGI(TAG, "link tx=%lu rx=%lu hop=%u lq_down=%u lq_up=%u batt=%u.%02uV link=%d", (unsigned long)st.tx,
                  (unsigned long)st.rx, st.hop, st.lq_down, st.lq_up, st.batt_cv / 100, st.batt_cv % 100, st.up);
         vTaskDelay(pdMS_TO_TICKS(1000));
     }

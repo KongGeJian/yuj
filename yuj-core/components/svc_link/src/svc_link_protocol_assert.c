@@ -1,3 +1,5 @@
+#include "yj_link.h"
+#include "yj_protocol.h"
 #include "yuj_version.h"
 
 /* 铁律②：协议版本双端同步。
@@ -7,3 +9,6 @@
 
 _Static_assert(YJ_PROTOCOL_VERSION == YJC_EXPECTED_PROTOCOL_VERSION,
                "yuj-common PROTOCOL_VERSION 已变更：双端同改后再 bump core/rx 的期望值");
+
+_Static_assert(YJ_LINK_HB_WIDTH == YJ_HB_LEN, "LINK_HB_WIDTH 必须等于 YJ_HB_LEN");
+_Static_assert(YJ_LINK_CTRL_WIDTH == YJ_CTRL_MIN_LEN, "LINK_CTRL_WIDTH 必须等于 YJ_CTRL_MIN_LEN（无 cmd）");

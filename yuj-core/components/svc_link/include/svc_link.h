@@ -19,10 +19,10 @@ typedef struct {
     uint32_t tx;       /* 已发送控制帧数 */
     uint32_t rx;       /* 已解码心跳帧数 */
     uint8_t lq_down;   /* 下行 LQ（上一完整 1s 窗口，0–100） */
-    uint8_t lq_up;     /* 上行 LQ（心跳帧携带，0–100） */
+    uint8_t lq_up;     /* 上行 LQ（心跳帧携带，0–100）；仅 link=1 时有效（断链后保留最后值） */
     uint8_t hop;       /* 当前跳频计数 */
     uint16_t batt_cv;  /* 接收机电压，0.01V */
-    bool up;           /* 链路是否在线（P4 完善为超时判定） */
+    bool up;           /* 链路是否在线：1s 内有有效心跳 */
 } yjc_link_status_t;
 
 /** 配置射频参数（依赖 yjc_radio_init 已完成）。 */
