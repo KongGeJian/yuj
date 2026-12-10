@@ -20,7 +20,7 @@ typedef struct {
     uint32_t crc;             /* 前 sizeof(yjr_cfg_t)-4 字节的 CRC32 */
 } yjr_cfg_t;
 
-/** 读末页并校验，成功则拷入 RAM 单例；失败填默认安全值。
+/** 读末页并校验 magic/version/CRC 及 failsafe 范围，成功则拷入 RAM 单例；失败填默认安全值。
  *  返回 true = 页内容有效，false = 已回填默认值。 */
 bool yjr_flashcfg_load(void);
 

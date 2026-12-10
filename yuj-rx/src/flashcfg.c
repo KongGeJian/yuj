@@ -7,7 +7,7 @@
 #include "yj_link.h"
 #include "yj_protocol.h"
 
-/* 64KB Flash 末页（1KB 页），与固件镜像隔离（linker 脚本 64K 上限） */
+/* 64KB Flash 末页（1KB 页），末页由链接脚本 63K 上限隔离 */
 #define YJR_FLASHCFG_PAGE 0x0800FC00u
 #define YJR_FLASHCFG_PAGE_SIZE 1024u
 #define YJR_FLASHCFG_MAGIC 0x594A5243u /* "YJRC" */
@@ -59,11 +59,25 @@ static void fill_defaults(void)
     s_cfg.crc = crc32(&s_cfg, offsetof(yjr_cfg_t, crc));
 }
 
+/* CRC 通过后仍需校验语义范围：越界值视为页损坏，回默认值 */
+static bool cfg_in_range(const yjr_cfg_t *c)
+{
+    if (c->failsafe_ms < 100u || c->failsafe_ms > 5000u) {
+        return false;
+    }
+    for (unsigned i = 0; i < YJ_CH_COUNT; i++) {
+        if (c->failsafe_us[i] < 1000u || c->failsafe_us[i] > 2000u) {
+            return false;
+        }
+    }
+    return true;
+}
+
 bool yjr_flashcfg_load(void)
 {
     const yjr_cfg_t *p = page_cfg();
     if (p->magic == YJR_FLASHCFG_MAGIC && p->version == YJR_FLASHCFG_VERSION &&
-        p->crc == crc32(p, offsetof(yjr_cfg_t, crc))) {
+        p->crc == crc32(p, offsetof(yjr_cfg_t, crc)) && cfg_in_range(p)) {
         /* 校验通过后再整体拷入，避免 RAM 出现半新半旧 */
         memcpy(&s_cfg, p, sizeof s_cfg);
         return true;
@@ -123,7 +137,7 @@ bool yjr_flashcfg_save(void)
         return false; /* 内容未变化，不擦写，避免磨损 */
     }
 
-    /* Flash 擦写期间取指停顿且中断会被推迟：关中断保证节拍不落到半字编程中间 */
+    /* 擦除期间取指停顿，SysTick 会丢拍，仅 CFG 变更时发生；关中断保证节拍不落到半字编程中间 */
     uint32_t primask = rx_irq_save();
     if ((FLASH_CR & FLASH_CR_LOCK) != 0u) {
         FLASH_KEYR = FLASH_KEY1;
