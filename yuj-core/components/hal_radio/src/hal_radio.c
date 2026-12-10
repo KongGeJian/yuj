@@ -170,6 +170,17 @@ esp_err_t radio_config(const uint8_t addr[5], uint8_t channel, uint8_t rx_width)
     return nrf_write_reg(0x07, 0x70);
 }
 
+esp_err_t radio_set_channel(uint8_t channel)
+{
+    if (!s_dev) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    if (channel > 125) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    return nrf_write_reg(0x05, channel);
+}
+
 esp_err_t radio_tx(const uint8_t *buf, uint8_t len)
 {
     if (!s_dev) {

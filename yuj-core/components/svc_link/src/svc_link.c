@@ -8,6 +8,7 @@
 #include "freertos/task.h"
 #include "hal_input.h"
 #include "hal_radio.h"
+#include "yj_fhss.h"
 #include "yj_link.h"
 #include "yj_lq.h"
 #include "yj_protocol.h"
@@ -46,20 +47,27 @@ static void link_task(void *arg)
         vTaskDelayUntil(&next, pdMS_TO_TICKS(4));
 
         /* P3 取舍：ADS7828 在链路任务内直读（0.8ms 预算内）；正式骨架归 svc_input 自持节拍 */
-        if (input_read_all(adc) != ESP_OK) {
-            /* 输入不可用：沿用上一帧通道值（P4 补 STALE 标记） */
-        }
+        esp_err_t in_err = input_read_all(adc);
 
         yj_ctrl_frame_t f;
         memset(&f, 0, sizeof(f));
         f.type = YJ_TYPE_CTRL;
         f.hop = hop;
+        if (in_err != ESP_OK) {
+            /* 输入不可用：沿用上一帧通道值，置 STALE 提示接收机 */
+            f.flags |= YJ_CTRL_INPUT_STALE;
+        }
         for (unsigned i = 0; i < 8u && i < YJ_CH_COUNT; i++) {
             f.ch[i] = adc_to_ch(adc[i]);
         }
 
         uint8_t frame[YJ_CTRL_MIN_LEN];
         if (yj_ctrl_encode(frame, sizeof(frame), &f) == YJ_CTRL_MIN_LEN) {
+            uint8_t ch = yj_hop_channel(YJ_LINK_SEED_DEFAULT, hop);
+            if (radio_set_channel(ch) != ESP_OK) {
+                st.tx_fail++;
+            }
+            st.channel = ch;
             if (radio_tx(frame, sizeof(frame)) == ESP_OK) {
                 st.tx++;
             } else {
@@ -75,6 +83,10 @@ static void link_task(void *arg)
                 st.rx++;
                 st.lq_up = hb.lq_up;
                 st.batt_cv = hb.batt_cv;
+                if (hb.hop_echo != hop) {
+                    hop = hb.hop_echo; /* 下一拍跳到 echo+1 */
+                    st.resync++;
+                }
                 yj_lq_add(&s_lq, true);
                 last_hb_us = esp_timer_get_time();
             } else {
