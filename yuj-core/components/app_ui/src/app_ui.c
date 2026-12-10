@@ -13,6 +13,11 @@ static lv_display_t *s_disp;
 
 esp_err_t yjc_ui_init(void)
 {
+    /* LVGL 端口要求 panel 句柄非 NULL（add_disp 内断言），生产路径需先初始化显示 HAL */
+    if (display_panel() == NULL) {
+        ESP_RETURN_ON_ERROR(yjc_display_init(), TAG, "display init");
+    }
+
     lvgl_port_cfg_t port_cfg = ESP_LVGL_PORT_INIT_CONFIG();
     port_cfg.task_priority = 5;
     port_cfg.task_stack = 6144;
@@ -28,6 +33,7 @@ esp_err_t yjc_ui_init(void)
         .hres = 240,
         .vres = 320,
         .monochrome = false,
+        .color_format = LV_COLOR_FORMAT_RGB565,
         .rotation = {
             .swap_xy = false,
             .mirror_x = false,
@@ -37,6 +43,8 @@ esp_err_t yjc_ui_init(void)
             .buff_dma = false,
             .buff_spiram = true,
             .sw_rotate = false,
+            /* ST7789 默认 RAMCTL 大端接收，LVGL RGB565 缓冲为小端，需交换字节 */
+            .swap_bytes = true,
         },
     };
     s_disp = lvgl_port_add_disp(&disp_cfg);
@@ -44,17 +52,22 @@ esp_err_t yjc_ui_init(void)
         return ESP_ERR_INVALID_STATE;
     }
 
-    if (lvgl_port_lock(0)) {
-        lv_obj_t *scr = lv_scr_act();
-        lv_obj_set_style_bg_color(scr, lv_color_hex(0x0F172A), 0);
-        lv_obj_t *label = lv_label_create(scr);
-        lv_label_set_text(label, "YJ CORE");
-        lv_obj_set_style_text_color(label, lv_color_hex(0xF8FAFC), 0);
-        lv_obj_center(label);
-        lvgl_port_unlock();
+    if (!lvgl_port_lock(0)) {
+        return ESP_ERR_TIMEOUT;
+    }
+    lv_obj_t *scr = lv_screen_active();
+    lv_obj_set_style_bg_color(scr, lv_color_hex(0x0F172A), 0);
+    lv_obj_set_style_bg_opa(scr, LV_OPA_COVER, 0);
+    lv_obj_t *label = lv_label_create(scr);
+    lv_label_set_text(label, "YJ CORE");
+    lv_obj_set_style_text_color(label, lv_color_white(), 0);
+    lv_obj_center(label);
+    esp_err_t backlight_err = io_backlight_set(true);
+    lvgl_port_unlock();
+    if (backlight_err != ESP_OK) {
+        ESP_LOGW(TAG, "backlight on failed: %s", esp_err_to_name(backlight_err));
     }
 
-    (void)io_backlight_set(true);
     ESP_LOGI(TAG, "LVGL %d.%d ready", LVGL_VERSION_MAJOR, LVGL_VERSION_MINOR);
     return ESP_OK;
 }

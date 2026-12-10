@@ -3,6 +3,7 @@
 #include <stdint.h>
 
 #include "esp_err.h"
+#include "esp_lcd_types.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -17,7 +18,7 @@ extern "C" {
 esp_err_t yjc_display_init(void);
 
 /** 返回 ST7789 panel 句柄（LVGL 端口用）；init 之前为 NULL。 */
-struct esp_lcd_panel_t *display_panel(void);
+esp_lcd_panel_handle_t display_panel(void);
 
 /** 整屏填充 RGB565 颜色。 */
 esp_err_t display_fill(uint16_t rgb565);
