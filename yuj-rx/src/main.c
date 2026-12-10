@@ -141,7 +141,7 @@ int main(void)
             last_lq = yjr_g_ms;
             yjr_link_tick_1s(yjr_g_ms);
         }
-        /* PC13：绑定中 4Hz 快闪，failsafe 中 2Hz 快闪，否则 1s 慢闪 */
+        /* PC13：绑定中 4Hz 快闪（125ms 翻转），failsafe 中 1Hz 周期（250ms 翻转），否则 1s 慢闪 */
         uint32_t led_half_ms = yjr_bind_active() ? 125u
                                : yjr_link_failsafe_active() ? 250u
                                                               : 1000u;
@@ -154,10 +154,10 @@ int main(void)
             last_print = yjr_g_ms;
             yjr_link_stat_t st;
             yjr_link_stat(&st);
-            printf("rx alive %lu ms, frames=%lu bad=%u hop=%u ch=%u lq_up=%u%% hb_tx=%lu hb_fail=%u fs=%u bind=%u\r\n",
+            printf("rx alive %lu ms, frames=%lu bad=%u hop=%u ch=%u lq_up=%u%% hb_tx=%lu hb_fail=%u cfg_fail=%u fs=%u bind=%u\r\n",
                    (unsigned long)yjr_g_ms, (unsigned long)st.rx_frames, st.rx_bad, st.last_hop, st.channel,
-                   st.lq_up, (unsigned long)st.hb_tx, st.hb_fail, yjr_link_failsafe_active() ? 1u : 0u,
-                   yjr_bind_active() ? 1u : 0u);
+                   st.lq_up, (unsigned long)st.hb_tx, st.hb_fail, st.cfg_fail,
+                   yjr_link_failsafe_active() ? 1u : 0u, yjr_bind_active() ? 1u : 0u);
         }
         if (yjr_bind_active()) {
             (void)yjr_bind_poll();

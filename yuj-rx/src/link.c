@@ -228,14 +228,20 @@ void yjr_link_set_failsafe(const uint16_t us[YJ_CH_COUNT], uint16_t ms)
     }
 }
 
-/* 有效控制帧：刷新超时基准、退出 failsafe、首次放行 PWM 输出。
+/* 有效下行帧（CTRL/CFG）：刷新超时基准、标记链路已建立、退出 failsafe。
  * 先写 last_rx 再清 flag：ISR 只会在超时（last_rx 旧）时置位，故清 pending 安全。 */
-static void on_control_rx(void)
+static void note_rx_frame(void)
 {
     s_last_rx_ms = yjr_g_ms;
     s_link_enabled = true;
     s_failsafe_flag = false;
     s_failsafe_pending = false; /* 帧已恢复，丢弃尚未消费的进入事件 */
+}
+
+/* 有效控制帧：刷新帧状态并首次放行 PWM 输出。 */
+static void on_control_rx(void)
+{
+    note_rx_frame();
     if (!s_pwm_enabled) {
         yjr_pwm_enable(true);
         s_pwm_enabled = true;
@@ -255,11 +261,12 @@ static void handle_ctrl(const uint8_t *buf)
     s_synced = true;
     s_stat.last_hop = f.hop;
     s_win_frames++;
-    on_control_rx();
 
+    /* 先写齐 8 路再一次性使能输出，避免首帧只有部分通道生效 */
     for (unsigned i = 0; i < 8u; i++) {
         yjr_pwm_set(i + 1u, ch_to_us(f.ch[i]));
     }
+    on_control_rx();
 
     /* 心跳回传：等主站切到 PRX 后立即应答（应答保护窗） */
     while ((yjr_us_now() - t_rx) < YJ_LINK_REPLY_GUARD_US) {
@@ -296,23 +303,29 @@ static void handle_cfg(const uint8_t *buf)
         return;
     }
     s_stat.rx_frames++;
-    /* CFG 也是有效下行帧：刷新 failsafe 基准，但不放行 PWM（输出仍等控制帧） */
-    s_last_rx_ms = yjr_g_ms;
-    s_link_enabled = true;
+    /* CFG 也是有效下行帧：刷新 failsafe 基准并退出 failsafe，但不放行 PWM（输出仍等控制帧） */
+    note_rx_frame();
 
-    yjr_link_set_failsafe(f.us, s_failsafe_ms); /* 本版超时固定 500ms，待配置化 */
+    /* 预设只从解码帧拷入 flashcfg 一份，再统一注入链路 */
     yjr_cfg_t *cfg = yjr_flashcfg();
+    bool changed = memcmp(cfg->failsafe_us, f.us, sizeof cfg->failsafe_us) != 0;
     memcpy(cfg->failsafe_us, f.us, sizeof cfg->failsafe_us);
-    (void)yjr_flashcfg_save(); /* 内容未变时内部直接返回，不擦写 */
+    yjr_link_set_failsafe(cfg->failsafe_us, cfg->failsafe_ms);
+    bool wrote = yjr_flashcfg_save(); /* 内容未变时内部直接返回，不擦写 */
+    if (!wrote && changed) {
+        s_stat.cfg_fail++; /* 预设已变更但擦写失败 */
+    }
 
-    /* 擦写期间 Flash 取指停顿会丢 SysTick 拍、射频未布防：强制重扫，
-     * 收到下个控制帧即按 hop 重新对齐 */
-    s_synced = false;
-    s_sweep_idx = 0u;
-    s_sweep_until_us = 0u;
-    s_last_arm_us = 0u;
-    s_armed_hop = (uint8_t)(s_armed_hop + 1u);
-    rx_arm(yj_hop_channel(s_seed, s_armed_hop));
+    /* 擦写期间 Flash 取指停顿会丢 SysTick 拍、射频未布防：仅真正写入后强制重扫，
+     * 收到下个控制帧即按 hop 重新对齐；内容未变或写入失败则保持当前同步状态 */
+    if (wrote) {
+        s_synced = false;
+        s_sweep_idx = 0u;
+        s_sweep_until_us = 0u;
+        s_last_arm_us = 0u;
+        s_armed_hop = (uint8_t)(s_armed_hop + 1u);
+        rx_arm(yj_hop_channel(s_seed, s_armed_hop));
+    }
 }
 
 void yjr_link_poll(void)
