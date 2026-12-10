@@ -1,0 +1,29 @@
+# 联调验收清单 - bringup-checklist.md（joint）
+
+> 作用域：**双板联调**（yuj-core ↔ yuj-rx）与跨模块验收；单端项见 [yuj-core](../../yuj-core/docs/bringup-checklist.md) / [yuj-rx](../../yuj-rx/docs/bringup-checklist.md) 清单。
+> 生命周期与 [todo.md](todo.md) 一致：通过后回写 PRD/protocol/system-design，完成项按 todo 生命周期删除。
+
+## 1. 链路（PRD §4 验收 #1/#2/#3）
+
+| # | 测点 | 预期 | 实测 |
+|---|---|---|---|
+| J-1 | 250Hz 稳定 | core `tx` 每秒 +250；rx `frames` 每秒 ≈250（2s 打印≈500）；LQ 双向 ≥98%（打印遮挡下 ≈99） | |
+| J-2 | 跳频 | 两端 `ch` 均在 2–121 按序列变化（不要求同刻相等）；hop 递增 | |
+| J-3 | 失步自愈 | 拔 core ≥20ms 再恢复：rx 扫频恢复 ≤2.3s；`echo_mismatch` 保持 0 | |
+| J-4 | failsafe | 关/断 core ≥500ms：rx 各通道回预设（油门 1000），PC13 1Hz；恢复后跟随 | |
+| J-5 | 绑定 | rx 上电按 PB11 5s → core 自动绑定（`bind=2 valid=1`）→ 双方保存；双端重启保持；换 core 重绑 | |
+| J-6 | CFG 下发 | 首次链路 up 后 rx 收到预设（`cfg_fail=0`）；掉链 >2s 后重新 up 再下发 | |
+| J-7 | 观测一致性 | 文档中的日志字段与两端实际输出逐字一致（link-test.md §3） | |
+
+## 2. 整机交互
+
+| # | 测点 | 预期 | 实测 |
+|---|---|---|---|
+| J-8 | 摇杆→载具 | rx PA0–PA7 脉宽随 A 页面镜像实时变化 | |
+| J-9 | UI 链路信息 | 状态栏 LQ/在线状态随断链切换；B 页仪表同步 | |
+| J-10 | 低电联动 | 遥控端低电事件 → 震动/提示音；rx 心跳电压同步显示 | |
+
+## 3. 记录规范
+
+- 每项填写：通过/失败 + 距离 + 现象 + 关键数值 + 时间
+- 通过后回写：[PRD §5](../prd/PRD-stage-1.md)、[protocol.md](../protocol.md)（如时序调整）、[system-design](../../yuj-core/docs/system-design.md)
