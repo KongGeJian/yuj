@@ -16,7 +16,7 @@ void SysTick_Handler(void)
 static void led_init(void)
 {
     RCC_APB2ENR |= RCC_APB2ENR_IOPCEN;
-    rx_gpio_cfg(GPIOC, 13u, 0x2u, 0x2u); /* 推挽 2MHz，低有效 */
+    rx_gpio_cfg(GPIOC, 13u, 0x0u, 0x2u); /* 通用推挽 2MHz，低有效 */
     GPIOC->BSRR = (1u << 13);           /* 熄 */
 }
 
