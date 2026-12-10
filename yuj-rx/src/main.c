@@ -1,7 +1,10 @@
 #include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 
 #include "clk.h"
 #include "iwdg.h"
+#include "pwm.h"
 #include "rx_hw.h"
 #include "uart.h"
 
@@ -17,11 +20,60 @@ static void led_init(void)
     GPIOC->BSRR = (1u << 13);           /* 熄 */
 }
 
+static char s_line[64];
+static unsigned s_len;
+
+static void handle_line(char *line)
+{
+    if (strcmp(line, "stat") == 0) {
+        printf("rx alive, ms=%lu\r\n", (unsigned long)yjr_g_ms);
+        return;
+    }
+    if (strncmp(line, "pwm all ", 8) == 0) {
+        unsigned us = (unsigned)strtoul(line + 8, NULL, 10);
+        for (unsigned ch = 1; ch <= 8u; ch++) {
+            yjr_pwm_set(ch, us);
+        }
+        printf("pwm all %u us\r\n", us);
+        return;
+    }
+    if (strncmp(line, "pwm ", 4) == 0) {
+        unsigned ch = 0;
+        unsigned us = 0;
+        if (sscanf(line + 4, "%u %u", &ch, &us) == 2) {
+            yjr_pwm_set(ch, us);
+            printf("pwm ch%u = %u us\r\n", ch, us);
+        } else {
+            printf("usage: pwm <1-8> <1000-2000>\r\n");
+        }
+        return;
+    }
+    printf("unknown: %s\r\n", line);
+}
+
+static void poll_uart(void)
+{
+    int c;
+    while ((c = yjr_uart_getc()) >= 0) {
+        if (c == '\r' || c == '\n') {
+            if (s_len > 0u) {
+                s_line[s_len] = '\0';
+                handle_line(s_line);
+                s_len = 0u;
+            }
+        } else if (s_len < sizeof(s_line) - 1u) {
+            s_line[s_len++] = (char)c;
+            yjr_uart_putc((char)c); /* 回显 */
+        }
+    }
+}
+
 int main(void)
 {
     yjr_clk_init_72mhz();
     led_init();
     yjr_uart_init();
+    yjr_pwm_init();
     setvbuf(stdout, NULL, _IONBF, 0); /* nano+nosys 默认全缓冲 */
     yjr_systick_init_1ms();
 
@@ -36,9 +88,6 @@ int main(void)
             GPIOC->ODR ^= (1u << 13);
             printf("rx alive %lu ms\r\n", (unsigned long)yjr_g_ms);
         }
-        int c = yjr_uart_getc();
-        if (c >= 0) {
-            yjr_uart_putc((char)c); /* 回显，P2/Task 2 起改为命令行 */
-        }
+        poll_uart();
     }
 }

@@ -1,0 +1,49 @@
+#include "pwm.h"
+
+#include "rx_hw.h"
+
+static void tim_pwm_init(rx_tim_t *t)
+{
+    t->PSC = 71u;    /* 72MHz/72 = 1MHz */
+    t->ARR = 19999u; /* 1MHz/20000 = 50Hz */
+    t->CCMR1 = 0x6868u; /* CH1/CH2 PWM1 + 预装载 */
+    t->CCMR2 = 0x6868u; /* CH3/CH4 PWM1 + 预装载 */
+    t->CCER = 0x1111u;  /* CC1E..CC4E 高有效 */
+    t->CR1 = (1u << 7) | 1u; /* ARPE | CEN */
+    t->EGR = 1u;             /* UG：装入 PSC/ARR */
+    t->CCR1 = 1500u;
+    t->CCR2 = 1500u;
+    t->CCR3 = 1500u;
+    t->CCR4 = 1500u;
+}
+
+void yjr_pwm_init(void)
+{
+    RCC_APB2ENR |= RCC_APB2ENR_IOPAEN | RCC_APB2ENR_IOPBEN;
+    RCC_APB1ENR |= RCC_APB1ENR_TIM2EN | RCC_APB1ENR_TIM4EN;
+    for (unsigned p = 0; p <= 3u; p++) {
+        rx_gpio_cfg(GPIOA, p, 0x2u, 0x3u); /* PA0-PA3 复用推挽 50MHz */
+    }
+    for (unsigned p = 6; p <= 9u; p++) {
+        rx_gpio_cfg(GPIOB, p, 0x2u, 0x3u); /* PB6-PB9 复用推挽 50MHz */
+    }
+    tim_pwm_init(TIM2);
+    tim_pwm_init(TIM4);
+}
+
+void yjr_pwm_set(unsigned ch, unsigned us)
+{
+    if (ch < 1u || ch > 8u) {
+        return;
+    }
+    if (us < 1000u) {
+        us = 1000u;
+    }
+    if (us > 2000u) {
+        us = 2000u;
+    }
+    rx_tim_t *t = (ch <= 4u) ? TIM2 : TIM4;
+    volatile uint32_t *ccr = &t->CCR1 + ((ch - 1u) & 3u);
+    *ccr = us;
+    t->EGR = 1u; /* 影子寄存器同帧生效 */
+}
