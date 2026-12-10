@@ -191,6 +191,154 @@ static int test_hb_bounds(void)
     return 0;
 }
 
+static int test_cfg_roundtrip(void)
+{
+    yj_cfg_frame_t in;
+    memset(&in, 0, sizeof(in));
+    in.seq = 9;
+    for (unsigned c = 0; c < YJ_CH_COUNT; c++) {
+        in.us[c] = (uint16_t)(1000u + (c % 3u) * 500u); /* 1000/1500/2000 极值 */
+    }
+
+    uint8_t buf[32];
+    size_t n = yj_cfg_encode(buf, sizeof(buf), &in);
+    CHECK(n == YJ_CFG_LEN);
+    CHECK(buf[0] == (uint8_t)(YJ_TYPE_CFG << 4));
+    CHECK(buf[1] == 9);
+
+    yj_cfg_frame_t out;
+    memset(&out, 0xFF, sizeof(out));
+    CHECK(yj_cfg_decode(buf, n, &out));
+    CHECK(out.seq == in.seq);
+    for (unsigned c = 0; c < YJ_CH_COUNT; c++) {
+        CHECK(out.us[c] == in.us[c]);
+    }
+    return 0;
+}
+
+static int test_cfg_clamp(void)
+{
+    yj_cfg_frame_t in;
+    memset(&in, 0, sizeof(in));
+    in.us[0] = 500;  /* < 1000 */
+    in.us[1] = 2500; /* > 2000 */
+
+    uint8_t buf[32];
+    size_t n = yj_cfg_encode(buf, sizeof(buf), &in);
+    CHECK(n == YJ_CFG_LEN);
+
+    yj_cfg_frame_t out;
+    CHECK(yj_cfg_decode(buf, n, &out));
+    CHECK(out.us[0] == 1000);
+    CHECK(out.us[1] == 2000);
+    for (unsigned c = 2; c < YJ_CH_COUNT; c++) {
+        CHECK(out.us[c] == 1000); /* 0 钳制到 1000 */
+    }
+    return 0;
+}
+
+static int test_cfg_reject(void)
+{
+    yj_cfg_frame_t in;
+    memset(&in, 0, sizeof(in));
+    uint8_t buf[32];
+    size_t n = yj_cfg_encode(buf, sizeof(buf), &in);
+    CHECK(n == YJ_CFG_LEN);
+
+    yj_cfg_frame_t out;
+    CHECK(!yj_cfg_decode(buf, n - 1, &out)); /* 短帧 */
+    CHECK(!yj_cfg_decode(buf, n + 1, &out)); /* 超长 */
+
+    uint8_t bad[32];
+    memcpy(bad, buf, n);
+    bad[0] = (uint8_t)(YJ_TYPE_CTRL << 4); /* 类型不符 */
+    CHECK(!yj_cfg_decode(bad, n, &out));
+
+    memcpy(bad, buf, n);
+    bad[2] = 0xD0; /* CH0 raw = 0x7D0 = 2000 > 1000 */
+    bad[3] |= 0x07;
+    CHECK(!yj_cfg_decode(bad, n, &out));
+
+    uint8_t tiny[8];
+    CHECK(yj_cfg_encode(tiny, sizeof(tiny), &in) == 0); /* 容量不足 */
+    return 0;
+}
+
+static int test_bind_roundtrip(void)
+{
+    const uint8_t addr[5] = {0x59, 0x42, 0x4E, 0x44, 0x21};
+    const uint8_t msgs[2] = {YJ_BIND_MSG_REQUEST, YJ_BIND_MSG_ACCEPT};
+
+    for (unsigned m = 0; m < 2u; m++) {
+        yj_bind_frame_t in;
+        memset(&in, 0, sizeof(in));
+        in.msg = msgs[m];
+        memcpy(in.addr, addr, sizeof(addr));
+        in.seed = 0xDEADBEEFu;
+
+        uint8_t buf[32];
+        size_t n = yj_bind_encode(buf, sizeof(buf), &in);
+        CHECK(n == YJ_BIND_LEN);
+        CHECK(buf[0] == (uint8_t)((YJ_TYPE_BIND << 4) | msgs[m]));
+        CHECK(memcmp(buf + 1, addr, 5) == 0);
+        for (size_t i = 10; i < YJ_BIND_LEN; i++) {
+            CHECK(buf[i] == 0); /* 补零 */
+        }
+
+        yj_bind_frame_t out;
+        memset(&out, 0xFF, sizeof(out));
+        CHECK(yj_bind_decode(buf, n, &out));
+        CHECK(out.msg == msgs[m]);
+        CHECK(memcmp(out.addr, addr, 5) == 0);
+        CHECK(out.seed == 0xDEADBEEFu);
+    }
+    return 0;
+}
+
+static int test_bind_reject(void)
+{
+    yj_bind_frame_t in;
+    memset(&in, 0, sizeof(in));
+    in.msg = YJ_BIND_MSG_REQUEST;
+    uint8_t buf[32];
+    size_t n = yj_bind_encode(buf, sizeof(buf), &in);
+    CHECK(n == YJ_BIND_LEN);
+
+    yj_bind_frame_t out;
+    CHECK(!yj_bind_decode(buf, n - 1, &out));
+    CHECK(!yj_bind_decode(buf, n + 1, &out));
+
+    uint8_t bad[32];
+    memcpy(bad, buf, n);
+    bad[0] = (uint8_t)(YJ_TYPE_CFG << 4);
+    CHECK(!yj_bind_decode(bad, n, &out));
+
+    memcpy(bad, buf, n);
+    bad[0] = (uint8_t)((YJ_TYPE_BIND << 4) | 3u); /* 未定义 msg */
+    CHECK(!yj_bind_decode(bad, n, &out));
+
+    uint8_t tiny[8];
+    CHECK(yj_bind_encode(tiny, sizeof(tiny), &in) == 0);
+    return 0;
+}
+
+static int test_frame_type(void)
+{
+    uint8_t buf[32] = {0};
+    CHECK(yj_frame_type(NULL, 0) == 0);
+    CHECK(yj_frame_type(buf, 0) == 0);
+
+    buf[0] = (uint8_t)(YJ_TYPE_CTRL << 4);
+    CHECK(yj_frame_type(buf, 1) == YJ_TYPE_CTRL);
+    buf[0] = (uint8_t)(YJ_TYPE_CFG << 4);
+    CHECK(yj_frame_type(buf, 1) == YJ_TYPE_CFG);
+    buf[0] = (uint8_t)(YJ_TYPE_BIND << 4);
+    CHECK(yj_frame_type(buf, 1) == YJ_TYPE_BIND);
+    buf[0] = 0x0F; /* 类型 0（未知） */
+    CHECK(yj_frame_type(buf, 1) == 0);
+    return 0;
+}
+
 int main(void)
 {
     int fails = 0;
@@ -201,6 +349,12 @@ int main(void)
     fails += test_ctrl_encode_validation();
     fails += test_hb_roundtrip();
     fails += test_hb_bounds();
+    fails += test_cfg_roundtrip();
+    fails += test_cfg_clamp();
+    fails += test_cfg_reject();
+    fails += test_bind_roundtrip();
+    fails += test_bind_reject();
+    fails += test_frame_type();
     if (fails == 0) {
         printf("test_frame: PASS\n");
     }

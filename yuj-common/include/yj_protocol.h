@@ -21,6 +21,8 @@ extern "C" {
 /* 首字节：高 4bit 帧类型 */
 #define YJ_TYPE_CTRL 0x1
 #define YJ_TYPE_TELEM_HB 0x2
+#define YJ_TYPE_CFG 0x3
+#define YJ_TYPE_BIND 0x4
 
 /* 控制帧标志：首字节低 4bit */
 #define YJ_CTRL_BATT_LOW 0x1
@@ -59,6 +61,35 @@ typedef struct {
 
 size_t yj_hb_encode(uint8_t *buf, size_t cap, const yj_hb_frame_t *f);
 bool yj_hb_decode(const uint8_t *buf, size_t len, yj_hb_frame_t *f);
+
+/* CFG：failsafe 预设（12×11bit us 值，1000..2000µs），19B */
+#define YJ_CFG_LEN YJ_CTRL_MIN_LEN
+
+typedef struct {
+    uint8_t seq;
+    uint16_t us[YJ_CH_COUNT]; /* 1000..2000 */
+} yj_cfg_frame_t;
+
+size_t yj_cfg_encode(uint8_t *buf, size_t cap, const yj_cfg_frame_t *f);
+bool yj_cfg_decode(const uint8_t *buf, size_t len, yj_cfg_frame_t *f);
+
+/* BIND：msg 在高 4bit 类型之外的低 4bit；地址固定 5B（= YJ_LINK_ADDR_LEN，两端静态断言），19B 补零 */
+#define YJ_BIND_LEN YJ_CTRL_MIN_LEN
+
+#define YJ_BIND_MSG_REQUEST 1u
+#define YJ_BIND_MSG_ACCEPT 2u
+
+typedef struct {
+    uint8_t msg;
+    uint8_t addr[5]; /* 不在本文件 include yj_link.h */
+    uint32_t seed;
+} yj_bind_frame_t;
+
+size_t yj_bind_encode(uint8_t *buf, size_t cap, const yj_bind_frame_t *f);
+bool yj_bind_decode(const uint8_t *buf, size_t len, yj_bind_frame_t *f);
+
+/* 未知/空返回 0 */
+uint8_t yj_frame_type(const uint8_t *buf, size_t len);
 
 #ifdef __cplusplus
 }

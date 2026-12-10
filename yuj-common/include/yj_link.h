@@ -5,6 +5,9 @@
 #define YJ_LINK_ADDR {0x59, 0x4A, 0x6C, 0x3E, 0xA1}
 #define YJ_LINK_ADDR_LEN 5
 
+#define YJ_LINK_BIND_CH 0 /* 绑定期固定信道 */
+#define YJ_LINK_BIND_ADDR {0x59, 0x42, 0x4E, 0x44, 0x21} /* "YBND!" */
+
 #define YJ_LINK_CH_DEFAULT 76 /* 2.476GHz；P4 起改跳频 */
 
 #define YJ_LINK_CTRL_WIDTH 19 /* 12ch 控制帧（无 cmd） */
