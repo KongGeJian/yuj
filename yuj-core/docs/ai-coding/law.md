@@ -42,7 +42,19 @@
 - 模型实例/绑定表/设置存 NVS，**带 schema 版本号 + 迁移函数**——固件升级必须保留用户已创建的模型（硬性要求）。
 - 新持久化键先登记命名空间清单，禁止散落魔法字符串。
 
-## 6. 术语与关键词（本模块）
+## 6. 组件结构（ESP-IDF 组件）
+
+> 总规范只要求「模块内结构自定」，本节是 core 的具体落地。
+
+| 规定 | 说明 |
+|---|---|
+| 组件名 `<层>_<域>` | `board` / `hal_<域>` / `svc_<域>` / `app_<域>`（如 `hal_radio`、`svc_link`） |
+| 文件 | **基名 = 组件名**；多文件组件用 `<组件>_<职责>.c`（如 `svc_link_protocol_assert.c`） |
+| 目录 | `components/<组件>/{include,src}`，每组件独立 `idf_component_register`，依赖用 `REQUIRES`/`PRIV_REQUIRES` 显式声明 |
+| board 常量 | `BOARD_<DEV>_<PROP>`；引脚 `BOARD_<DEV>_PIN_<SIGNAL>`（`PIN_*` 为 GPIO 编号，如 `BOARD_LCD_PIN_SCK`） |
+| 入口 | `main/` 只做初始化编排与自检，不放业务逻辑 |
+
+## 7. 术语与关键词（本模块）
 
 > 只列 yuj-core 专属；跨模块术语见 `总规范 §6`。
 

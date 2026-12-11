@@ -10,7 +10,8 @@
 |---|---|
 | 语言 | C（**yuj-core 由 IDF 6.1 以 `gnu23` 编译，但只写 C11 兼容特性**，避免两端分叉；yuj-common / yuj-rx 用 C11） |
 | 格式化 | clang-format 统一，仓库根 `.clang-format`，提交前格式化 |
-| 编译 | `-Wall -Wextra -Werror`，警告即错误 |
+| 编译 | `-Wall -Wextra -Werror`，警告即错误（vendored 第三方源码可 `-w`，见各模块 law） |
+| 构建 | **统一 CMake**：core 经 `idf.py`（ESP-IDF 本身即 CMake）；rx 纯 CMake；不引入其它构建系统 |
 
 ### 1.2 命名
 
@@ -18,10 +19,9 @@
 |---|---|---|
 | yuj-common / yuj-core / yuj-rx 符号 | `yj_` / `yjc_` / `yjr_` 前缀 + snake_case；**仓库/文件名保留 `yuj-`** | `yjc_radio_send()` |
 | 类型 | `_t` 后缀 | `yj_frame_type_t` |
-| 组件名 | `<层>_<域>`：`board` / `hal_<域>` / `svc_<域>` / `app_<域>` | `hal_io` / `svc_link` |
-| 文件 | **基名 = 组件名**；多文件组件用 `<组件>_<职责>.c` | `hal_radio.h/.c` / `svc_link_protocol_assert.c` |
 | 宏/常量 | 全大写 | `YJ_PROTOCOL_VERSION` |
-| board 常量 | `BOARD_<DEV>_<PROP>`；引脚 `BOARD_<DEV>_PIN_<SIGNAL>`（`PIN_*` 均为 GPIO 编号） | `BOARD_LCD_PIN_SCK` / `BOARD_TCA2_P1_BACKLIGHT` |
+| 模块内结构 | **各模块自定** |  |
+| 第三方源码 | 版本钉死、源码入库、单独目录（如 rx `Drivers/`），不改上游 |  |
 
 ### 1.3 错误处理
 
@@ -63,8 +63,8 @@
 
 1. **依赖单向**：`yuj-common ← yuj-core / yuj-rx`；common 禁止 include 任何模块文件与平台头（esp_*/stm32f1xx_*）。
 2. **协议双端同步**：帧格式改动必须双端同改并 bump `PROTOCOL_VERSION`，两端构建期断言一致。
-3. **HAL 不穿透**：射频/显示/ADC/IO/音频/IMU 皆有 `hal_<域>.h` 抽象，上层不得直接 include 驱动头或操作寄存器。
-4. **扩展不侵入**：游戏一模块一 .c 注册制；换射频模块只改 Radio HAL 参数表，不动遥控核心逻辑。
+3. **抽象层不穿透**：core 经 `hal_<域>` 抽象（上层不 include 驱动头、不操作寄存器）；rx 经 ST HAL/LL（业务代码不直接操作寄存器，初始化只写在 CubeMX 生成区）。
+4. **扩展不侵入**：游戏一模块一 .c 注册制；换射频模块只改对应驱动/HAL 参数表，不动链路协议与业务逻辑。
 5. **共享方式**：core/rx 以源码级相对路径引用 `../yuj-common`，不复制、不包管理。
 
 ## 3. Git 规范

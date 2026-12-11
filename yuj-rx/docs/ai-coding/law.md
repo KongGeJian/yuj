@@ -36,7 +36,20 @@
 | 策略 | 只在配置变化时写 + 环形槽位磨损均衡，**禁止每链路周期写** |
 | 结构 | magic + CRC + 版本，坏则丢弃回默认安全值 |
 
-## 5. 术语与关键词（本模块）
+## 5. 工程框架（STM32CubeMX + STM32CubeF1）
+
+> 总规范只要求「模块内结构自定」，本节是 rx 的具体落地。
+
+| 规定 | 说明 |
+|---|---|
+| 布局 | `Core/`（生成：`main.c`/`stm32f1xx_it.c`/`*_hal_msp.c`/`syscalls.c` + `Startup/`）、`Drivers/`（vendored CubeF1）、`App/`（业务与器件驱动）；不引入其它目录范式 |
+| 配置真源 | `yuj-rx.ioc`；时钟/引脚/外设初始化只写在 `MX_*_Init` 与 `*_hal_msp.c` |
+| 抽象 | 外设一律用 HAL API，**App 禁止直接操作寄存器**；LL 仅在实测证明必要处使用并评审 |
+| 中断 | 全部集中 `stm32f1xx_it.c`；业务 ISR 只调置标志函数，快进快出 |
+| 驱动版本 | CubeF1 **v1.8.7**（hal_driver v1.1.10 / cmsis_device_f1 v4.3.5 / cmsis_core v5.9.0），源码入库，升级走 PR |
+| 构建 | 纯 CMake（`arm-none-eabi.cmake` 工具链），产物 `yuj-rx.elf/.bin/.map` |
+
+## 6. 术语与关键词（本模块）
 
 > 只列 yuj-rx 专属；跨模块术语（遥控端/接收端、主站/从站、上行/下行、通道、节拍、链路、状态/事件/快照、符号前缀）见[总规范 §6](../../../docs/ai-coding/law.md)。
 

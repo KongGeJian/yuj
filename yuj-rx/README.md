@@ -1,20 +1,42 @@
-# 接收机固件（STM32F103C8T6）
+# 接收机嵌入式软件（STM32F103C8T6）
 
-yuj 项目的接收机：2.4GHz nRF24 TDMA 从站，4ms 应答拍、8 路 PWM 输出、failsafe 执行。原型阶段用 Blue Pill + E01 面包板验证链路。
+STM32CubeF1 HAL + CMake。2.4GHz nRF24 TDMA 从站，4ms 应答拍、8 路 PWM 输出、failsafe 执行。
 
-| 关联文档 | 内容 |
-|---|---|
-| [docs/getting-started.md](docs/getting-started.md) | 环境安装、构建、烧录、串口命令 |
-| [docs/prototype-wiring.md](docs/prototype-wiring.md) | Blue Pill + E01 接线表（单一真源） |
-| [docs/project-skeleton.md](docs/project-skeleton.md) | 工程结构、构建原理、质量线、里程碑 |
-| [docs/system-design.md](docs/system-design.md) | 固件详设（运行时/时序/模块/failsafe/flash） |
-| [docs/ai-coding/law.md](docs/ai-coding/law.md) | 模块规范增补（裸机/中断/PWM/flash） |
-| [../docs/protocol.md](../docs/protocol.md) | 链路协议契约（双端共同） |
-| [../docs/pcb.md](../docs/pcb.md) | 接收机硬件详设（§3） |
+> 原型阶段用 Blue Pill + E01 面包板验证链路
 
-状态：P2 骨架（构建/PWM/nRF24 自检）完成；链路从机 P3 起。
+## 1. 环境清单
 
-## 快速开始
+- 主控芯片：STM32F103C8T6（Cortex-M3，64KB Flash / 20KB RAM）
+- 驱动框架：STM32CubeF1 v1.8.7（HAL 为主，LL 按需；源码已入库 `Drivers/`）
+- 工具链：Arm GNU Toolchain 13.2.1（`arm-gcc-bin@13`）+ CMake ≥ 3.20
+- 烧录：stlink（`st-flash`）
+- 运行环境：无 RTOS（前后台裸机）；newlib-nano + nosys
+
+## 2. 项目架构 & 结构
+
+```text
+yuj-rx/
+├── Core/        # CubeMX 生成区：main.c（MX_*_Init + 主循环）、stm32f1xx_it.c、
+│                # stm32f1xx_hal_msp.c、syscalls.c、timebase.c、Startup/（ST 官方启动文件）
+├── Drivers/     # vendored STM32CubeF1：CMSIS + STM32F1xx_HAL_Driver（仅用到的模块）
+├── App/         # 业务与器件驱动（不参与 CubeMX 生成）
+├── linker/      # 链接脚本：63K Flash（末页 1K 留配置区）+ 20K RAM
+└── docs/
+```
+
+| 层 | 内容 | 规则 |
+|---|---|---|
+| 初始化/中断（`Core/`） | `MX_*_Init`、`stm32f1xx_it.c`、MSP 时钟、时基 | 只经 HAL；业务 ISR 只置标志 |
+| 器件驱动（`App/`） | `nrf24`（SPI1 9MHz）、`pwm`（TIM2/4）、`flashcfg`（FLASH 末页）、`console`（UART1） | 只用 HAL API 与 `main.h` 句柄，不碰寄存器 |
+| 业务（`App/`） | `link`：4ms 拍收帧/心跳、绑定、failsafe、追信道/扫频 | 驱动 API + `yuj-common` 协议 |
+
+依赖单向：`yuj-common ← yuj-rx`（铁律）；调用方向 `main → App → HAL → 寄存器`。
+
+> 详参：[工程骨架](docs/project-skeleton.md) §2（目录纪律、依赖表与依赖图）
+
+## 3. 开发环境 & 运行
+
+> 环境安装、接线与排障见 [快速开始](docs/getting-started.md)，本节只列日常命令。
 
 以下命令在**仓库根目录**执行：
 
@@ -37,4 +59,6 @@ screen /dev/cu.usbserial-XXXX 115200   # 退出：Ctrl-A 然后 K
 | `pwm all <us>` | 8 路统一设置 |
 | `radio` | nRF24 STATUS/CONFIG/RF_CH 自检 |
 
-> 环境安装、接线与排障见 [docs/getting-started.md](docs/getting-started.md)。
+## 4. 系统详设
+
+> 详参：[软件系统详设](docs/system-design.md)
