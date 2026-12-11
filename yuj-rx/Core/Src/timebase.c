@@ -4,7 +4,7 @@
 
 void yjr_timebase_init(void)
 {
-    /* Cortex-M3 DWT：24 位 CYCCNT 的 M3 实现实际按 32 位回绕（ARMv7-M 定义） */
+    /* ARMv7-M DWT 周期计数器：32 位自由运行（72 cycles/µs），回绕按差值比较处理 */
     CoreDebug->DEMCR |= CoreDebug_DEMCR_TRCENA_Msk;
     DWT->CYCCNT = 0;
     DWT->CTRL |= DWT_CTRL_CYCCNTENA_Msk;

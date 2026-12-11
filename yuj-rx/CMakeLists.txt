@@ -76,4 +76,6 @@ target_link_options(yuj-rx.elf PRIVATE
 add_custom_command(TARGET yuj-rx.elf POST_BUILD
     COMMAND arm-none-eabi-objcopy -O binary $<TARGET_FILE:yuj-rx.elf>
             ${CMAKE_CURRENT_BINARY_DIR}/yuj-rx.bin
+    COMMAND arm-none-eabi-objcopy -O ihex $<TARGET_FILE:yuj-rx.elf>
+            ${CMAKE_CURRENT_BINARY_DIR}/yuj-rx.hex
     COMMAND arm-none-eabi-size $<TARGET_FILE:yuj-rx.elf>)

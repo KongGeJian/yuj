@@ -17,6 +17,9 @@ static TIM_HandleTypeDef *tim_of(unsigned ch)
 
 void yjr_pwm_init(void)
 {
+    /* 两路计数器背靠背启动（skew ≈ 数次指令）：同源时钟、同 PSC/ARR，无长期漂移 */
+    __HAL_TIM_ENABLE(&htim2);
+    __HAL_TIM_ENABLE(&htim4);
     yjr_pwm_enable(false); /* 上电默认不输出，待链路就绪后放行 */
 }
 

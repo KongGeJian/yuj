@@ -165,14 +165,9 @@ static void pwm_tim_init(TIM_HandleTypeDef *htim, TIM_TypeDef *inst)
         if (HAL_TIM_PWM_ConfigChannel(htim, &oc, ch) != HAL_OK) {
             Error_Handler();
         }
-        if (HAL_TIM_PWM_Start(htim, ch) != HAL_OK) {
-            Error_Handler();
-        }
     }
-    /* 启动计时器但关输出：未收到首个有效控制帧前不输出 */
-    for (uint32_t ch = TIM_CHANNEL_1; ch <= TIM_CHANNEL_4; ch++) {
-        TIM_CCxChannelCmd(htim->Instance, ch, TIM_CCx_DISABLE);
-    }
+    /* HAL 在设计上强制 OCxPE 预装载（CCR 下个周期边界生效）；只配置不启动，
+     * 计数器由 yjr_pwm_init 统一使能，输出门控保持关闭（INIT 不输出） */
 }
 
 static void MX_TIM2_Init(void)
@@ -284,6 +279,7 @@ int main(void)
     MX_USART1_UART_Init();
     MX_TIM2_Init();
     MX_TIM4_Init();
+    yjr_pwm_init(); /* 再次确保输出门控关闭（INIT 不输出） */
     MX_IWDG_Init();
 
     setvbuf(stdout, NULL, _IONBF, 0); /* nano+nosys 默认全缓冲 */
