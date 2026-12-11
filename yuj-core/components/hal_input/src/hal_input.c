@@ -37,7 +37,7 @@ esp_err_t yjc_input_init(void)
     return ESP_OK;
 }
 
-/* 单次 ADS7828 事务：写命令字后读 2 字节，解包为 12bit 原始码值。 */
+/* 单次 ADS7828 事务：写命令字后读 2 字节，解包为 12bit 原始码值。静默（不打印）。 */
 static esp_err_t ads7828_read(uint8_t ch, uint16_t *raw, int timeout_ms)
 {
     if (!s_adc || ch >= INPUT_ADC_CHANNELS) {
@@ -56,6 +56,9 @@ static esp_err_t ads7828_read(uint8_t ch, uint16_t *raw, int timeout_ms)
 
 esp_err_t input_read_raw(uint8_t channel, uint16_t *raw)
 {
+    if (!s_adc || !raw) {
+        return ESP_ERR_INVALID_ARG;
+    }
     ESP_RETURN_ON_ERROR(ads7828_read(channel, raw, 100), TAG, "ads7828 read ch%d", channel);
     return ESP_OK;
 }

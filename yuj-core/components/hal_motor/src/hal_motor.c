@@ -45,7 +45,14 @@ esp_err_t motor_set_speed(uint8_t percent)
     if (percent > 100) {
         percent = 100;
     }
-    uint32_t duty = (MOTOR_DUTY_MAX * percent) / 100;
+    uint32_t phys;
+    if (percent == 0u) {
+        phys = 0u;
+    } else {
+        /* 死区补偿：1–100 映射到 [MOTOR_DEADZONE_PCT, 100] */
+        phys = MOTOR_DEADZONE_PCT + (uint32_t)(percent * (100 - MOTOR_DEADZONE_PCT)) / 100u;
+    }
+    uint32_t duty = (MOTOR_DUTY_MAX * phys) / 100;
     ESP_RETURN_ON_ERROR(ledc_set_duty(MOTOR_LEDC_MODE, MOTOR_LEDC_CHANNEL, duty), TAG, "set duty");
     return ledc_update_duty(MOTOR_LEDC_MODE, MOTOR_LEDC_CHANNEL);
 }

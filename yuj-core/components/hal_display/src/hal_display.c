@@ -57,6 +57,11 @@ esp_err_t yjc_display_init(void)
     return ESP_OK;
 }
 
+esp_lcd_panel_handle_t display_panel(void)
+{
+    return s_panel;
+}
+
 esp_err_t display_fill(uint16_t rgb565)
 {
     if (!s_panel) {

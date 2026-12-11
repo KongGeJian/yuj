@@ -1,0 +1,212 @@
+#include "svc_feedback.h"
+
+#include <stddef.h>
+#include <string.h>
+
+#include "esp_event.h"
+#include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/queue.h"
+#include "freertos/task.h"
+#include "hal_audio.h"
+#include "hal_motor.h"
+
+#define FEEDBACK_TASK_NAME "svc_feedback"
+#define FEEDBACK_TASK_PRIO 3
+#define FEEDBACK_TASK_STACK 3072
+#define FEEDBACK_TASK_CORE 0
+#define FEEDBACK_QUEUE_LEN 8
+#define FEEDBACK_DEDUPE_US 100000
+#define FEEDBACK_VIB_ON_LEVEL 80
+
+/*
+ * 片段编码：每项 uint16（高字节 on_ms/10，低字节 off_ms/10），0 = 结束。
+ * 例：单脉冲 10ms = 0x0100；双脉冲（10ms on/80ms off ×2）…
+ */
+typedef struct {
+    const uint16_t *vib;   /* 震动片段，NULL = 无 */
+    const int16_t *tones;  /* 音调：freq_hz, dur_ms 成对，0 频率=结束 */
+} yjc_fb_pattern_t;
+
+static const uint16_t p_short[] = {0x0101, 0};          /* 10ms */
+static const uint16_t p_mid[] = {0x0610, 0};            /* 60ms */
+static const uint16_t p_long[] = {0x1E1E, 0};           /* 300ms */
+static const uint16_t p_double[] = {0x0108, 0x0108, 0}; /* 双短脉冲 */
+static const uint16_t p_triple[] = {0x0108, 0x0108, 0x0100, 0};
+
+static const int16_t t_menu[] = {1800, 20, 0, 0};
+static const int16_t t_confirm[] = {2400, 30, 0, 0};
+static const int16_t t_back[] = {1200, 25, 0, 0};
+static const int16_t t_low[] = {800, 200, 600, 250, 0, 0};
+static const int16_t t_crit[] = {600, 150, 600, 150, 600, 200, 0, 0};
+static const int16_t t_down[] = {500, 300, 400, 300, 0, 0};
+static const int16_t t_model[] = {1600, 40, 2200, 60, 0, 0};
+static const int16_t t_bind[] = {1800, 40, 2600, 80, 0, 0};
+static const int16_t t_fault[] = {1000, 120, 700, 120, 1000, 120, 0, 0};
+
+static const yjc_fb_pattern_t s_patterns[] = {
+    [YJC_FB_MENU_MOVE] = {p_short, t_menu},
+    [YJC_FB_CONFIRM] = {p_short, t_confirm},
+    [YJC_FB_BACK] = {p_short, t_back},
+    [YJC_FB_LOW_BATTERY] = {p_double, t_low},
+    [YJC_FB_CRITICAL] = {p_triple, t_crit},
+    [YJC_FB_LINK_DOWN] = {p_long, t_down},
+    [YJC_FB_MODEL_SWITCH] = {p_mid, t_model},
+    [YJC_FB_BIND_OK] = {p_mid, t_bind},
+    [YJC_FB_CHARGE_FAULT] = {p_double, t_fault},
+};
+
+static QueueHandle_t s_queue;
+static bool s_muted;
+static bool s_started;
+static uint8_t s_last_id;
+static int64_t s_last_us;
+
+static void vibrate(const uint16_t *vib)
+{
+    if (vib == NULL || s_muted) {
+        return;
+    }
+    for (const uint16_t *seg = vib; *seg != 0u; seg++) {
+        uint32_t on_ms = ((*seg >> 8) & 0xFFu) * 10u;
+        uint32_t off_ms = (*seg & 0xFFu) * 10u;
+        if (on_ms > 0u) {
+            (void)motor_set_speed(FEEDBACK_VIB_ON_LEVEL);
+            vTaskDelay(pdMS_TO_TICKS(on_ms));
+            (void)motor_set_speed(0);
+        }
+        if (off_ms > 0u) {
+            vTaskDelay(pdMS_TO_TICKS(off_ms));
+        }
+    }
+}
+
+static void tones(const int16_t *seq)
+{
+    if (seq == NULL) {
+        return;
+    }
+    for (const int16_t *t = seq; t[0] != 0; t += 2) {
+        if (t[1] <= 0) {
+            break;
+        }
+        (void)audio_tone((uint32_t)t[0], (uint32_t)t[1]);
+    }
+}
+
+static void feedback_task(void *arg)
+{
+    (void)arg;
+    uint8_t id = 0;
+    for (;;) {
+        if (xQueueReceive(s_queue, &id, portMAX_DELAY) != pdTRUE) {
+            continue;
+        }
+        if (id == 0u || id >= sizeof(s_patterns) / sizeof(s_patterns[0])) {
+            continue;
+        }
+        const yjc_fb_pattern_t *p = &s_patterns[id];
+        vibrate(p->vib);
+        tones(p->tones);
+    }
+}
+
+static void on_power_event(void *arg, esp_event_base_t base, int32_t event_id, void *data)
+{
+    (void)arg;
+    (void)base;
+    (void)data;
+    if (event_id == YJC_BATT_LOW) {
+        (void)yjc_feedback_play(YJC_FB_LOW_BATTERY);
+    } else if (event_id == YJC_BATT_CRITICAL) {
+        (void)yjc_feedback_play(YJC_FB_CRITICAL);
+    } else if (event_id == YJC_CHARGE_CHANGED) {
+        /* 充电故障由 UI/后续事件细化；此处不发声 */
+    }
+}
+
+static void on_link_event(void *arg, esp_event_base_t base, int32_t event_id, void *data)
+{
+    (void)arg;
+    (void)base;
+    (void)data;
+    if (event_id == YJC_LINK_DOWN) {
+        (void)yjc_feedback_play(YJC_FB_LINK_DOWN);
+    } else if (event_id == YJC_BIND_OK) {
+        (void)yjc_feedback_play(YJC_FB_BIND_OK);
+    }
+}
+
+static void on_model_event(void *arg, esp_event_base_t base, int32_t event_id, void *data)
+{
+    (void)arg;
+    (void)base;
+    (void)data;
+    if (event_id == YJC_MODEL_CHANGED) {
+        (void)yjc_feedback_play(YJC_FB_MODEL_SWITCH);
+    }
+}
+
+esp_err_t yjc_feedback_init(void)
+{
+    s_muted = false;
+    s_last_id = 0;
+    s_last_us = 0;
+    if (s_queue == NULL) {
+        s_queue = xQueueCreate(FEEDBACK_QUEUE_LEN, sizeof(uint8_t));
+        if (s_queue == NULL) {
+            return ESP_ERR_NO_MEM;
+        }
+    }
+    esp_err_t err = yjc_motor_init();
+    if (err != ESP_OK) {
+        return err;
+    }
+    err = yjc_audio_init();
+    if (err != ESP_OK) {
+        return err;
+    }
+    (void)esp_event_handler_register(YJC_EVENT_POWER, ESP_EVENT_ANY_ID, on_power_event, NULL);
+    (void)esp_event_handler_register(YJC_EVENT_LINK, ESP_EVENT_ANY_ID, on_link_event, NULL);
+    (void)esp_event_handler_register(YJC_EVENT_MODEL, ESP_EVENT_ANY_ID, on_model_event, NULL);
+    return ESP_OK;
+}
+
+esp_err_t yjc_feedback_start(void)
+{
+    if (s_started) {
+        return ESP_OK;
+    }
+    if (s_queue == NULL) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    if (xTaskCreatePinnedToCore(feedback_task, FEEDBACK_TASK_NAME, FEEDBACK_TASK_STACK, NULL, FEEDBACK_TASK_PRIO,
+                                NULL, FEEDBACK_TASK_CORE) != pdPASS) {
+        return ESP_ERR_NO_MEM;
+    }
+    s_started = true;
+    return ESP_OK;
+}
+
+esp_err_t yjc_feedback_play(yjc_feedback_id_t id)
+{
+    if (s_queue == NULL) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    int64_t now = esp_timer_get_time();
+    if (id == s_last_id && (now - s_last_us) < FEEDBACK_DEDUPE_US) {
+        return ESP_OK;
+    }
+    s_last_id = (uint8_t)id;
+    s_last_us = now;
+    uint8_t v = (uint8_t)id;
+    if (xQueueSend(s_queue, &v, 0) != pdTRUE) {
+        return ESP_ERR_NO_MEM;
+    }
+    return ESP_OK;
+}
+
+void yjc_feedback_set_mute(bool mute)
+{
+    s_muted = mute;
+}

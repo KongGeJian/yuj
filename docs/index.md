@@ -8,8 +8,8 @@
 | [architecture.md](architecture.md) | 系统架构、软件分层、UI/交互设计、风险 | 了解全貌 |
 | [protocol.md](protocol.md) | 链路协议契约（帧格式/TDMA/FHSS/failsafe/绑定） | 改协议、写软件 |
 | [core-外观布局.drawio](core-外观布局.drawio) | 遥控终端外观布局**草稿示意**（正面/背面/顶面/底面，虚线=投影） | 画板、结构设计 |
-| [yuj-core_PCB_2026-11-24.pdf](yuj-core_PCB_2026-11-24.pdf) | PCB **实际布局定稿**（6 页） | 结构核对、打样 |
-| [yuj-core_SCH_2026-12-02.pdf](yuj-core_SCH_2026-12-02.pdf) | 原理图快照（三页：主控/电源/外设） | 查电路、核对网络 |
+| [yuj-core_PCB_2026-11-24.pdf](../hw/yuj-core_PCB_2026-11-24.pdf) | PCB **实际布局定稿**（6 页） | 结构核对、打样 |
+| [yuj-core_SCH_2026-12-02.pdf](../hw/yuj-core_SCH_2026-12-02.pdf) | 原理图快照（三页：主控/电源/外设） | 查电路、核对网络 |
 
 ## 2. 按需
 
@@ -21,6 +21,7 @@
 | [parts.md](parts.md) | 元器件与成品模块选型库 + 采购/封装核对 | 采购、画封装 |
 | [pcb.md](pcb.md) | PCB 设计要点 + 两板硬件详设（引脚/布局/电源/接口） | 画板、硬件设计 |
 | [datasheet/](datasheet/) | 元件数据手册/规格书（pdf/图片/文本，文件名=型号） | 设计校验 |
+| [acceptance-checklist.md](acceptance-checklist.md) | 联调验收清单（单端清单在各子项目 docs） | 烧录后逐项测验、联调 |
 
 **模块独有文档**：
 
@@ -29,3 +30,52 @@
 | [yuj-common/docs/](../yuj-common/docs/) | 协议实现纪律增补 | 协议库开发 |
 | [yuj-core/docs/](../yuj-core/docs/) | 遥控端增补规范 | 遥控端开发 |
 | [yuj-rx/docs/](../yuj-rx/docs/) | 接收机增补规范 | 接收机开发 |
+| [hw/review/](../hw/review/) | 硬件设计评审记录 | 追溯设计决策与偏差 |
+
+## 3. 文档关系（层级与因果）
+
+> 依赖方向：上层只定结论、不引用下层；下层声明继承来源。文档地图见上表。
+
+```mermaid
+flowchart TB
+    subgraph LAW[规范]
+        LAW_TOTAL["ai-coding/law<br/>总规范"] --> LAW_MOD["yuj-*/docs/ai-coding/law<br/>模块增补"]
+    end
+
+    subgraph SEL[元件选型]
+        direction LR
+        PARTS["parts<br/>选型库"] <--> PURCHASE["datasheet/overview<br/>采购状态"]
+    end
+
+    subgraph ARCH[需求与架构]
+        PRD["PRD-stage-N<br/>需求单一真源"] --> ARCHD["architecture<br/>系统架构 / UI 大局"]
+        ARCHD <--> PROTO["protocol<br/>链路契约"]
+    end
+
+    subgraph HW[硬件]
+        PCB["pcb<br/>硬件详设"] --> SCH["原理图<br/>EasyEDA"]
+        SCH --> PCBLAY["PCB 布局<br/>EasyEDA"]
+        SEL --> PCB
+    end
+
+    subgraph DES[子项目详设]
+        CORESD["yuj-core<br/>system-design / project-skeleton"]
+        RXSD["yuj-rx<br/>system-design / project-skeleton"]
+    end
+
+    subgraph ACC[验收]
+        COREAC["yuj-core<br/>acceptance-checklist"] --> JOINT["acceptance-checklist<br/>双板联调清单"]
+        RXAC["yuj-rx<br/>acceptance-checklist"] --> JOINT
+    end
+    
+    ARCHD --> PCB
+    ARCHD --> DES
+    PROTO --> DES
+    SCH --> DES
+    CORESD --> COREAC
+    RXSD --> RXAC
+
+    TODO["todo<br/>执行台账"]
+    TODO -. 生命周期统辖 .-> ACC
+    LAW -. 约束 .-> DES
+```

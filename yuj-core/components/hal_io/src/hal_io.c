@@ -25,9 +25,15 @@ static esp_err_t tca_write(i2c_master_dev_handle_t dev, uint8_t reg, uint8_t val
     return i2c_master_transmit(dev, buf, sizeof(buf), 100);
 }
 
+static esp_err_t tca_read_timeout(i2c_master_dev_handle_t dev, uint8_t reg, uint8_t *out, size_t len,
+                                  int timeout_ms)
+{
+    return i2c_master_transmit_receive(dev, &reg, 1, out, len, timeout_ms);
+}
+
 static esp_err_t tca_read(i2c_master_dev_handle_t dev, uint8_t reg, uint8_t *out, size_t len)
 {
-    return i2c_master_transmit_receive(dev, &reg, 1, out, len, 100);
+    return tca_read_timeout(dev, reg, out, len, 100);
 }
 
 static esp_err_t add_device(uint8_t addr, i2c_master_dev_handle_t *out)
@@ -101,10 +107,41 @@ esp_err_t io_read_expanders(uint16_t *tca1_ports, uint16_t *tca2_ports)
     return ESP_OK;
 }
 
+esp_err_t io_read_expanders_fast(uint16_t *tca1_ports, uint16_t *tca2_ports)
+{
+    uint8_t p[2] = {0};
+    if (tca1_ports) {
+        esp_err_t err = tca_read_timeout(s_tca1, TCA_REG_INPUT0, p, 2, 1);
+        if (err != ESP_OK) {
+            return err;
+        }
+        *tca1_ports = (uint16_t)p[0] | ((uint16_t)p[1] << 8);
+    }
+    if (tca2_ports) {
+        esp_err_t err = tca_read_timeout(s_tca2, TCA_REG_INPUT0, p, 2, 1);
+        if (err != ESP_OK) {
+            return err;
+        }
+        *tca2_ports = (uint16_t)p[0] | ((uint16_t)p[1] << 8);
+    }
+    return ESP_OK;
+}
+
 esp_err_t io_read_charge_status(uint8_t *status_bits)
 {
     uint8_t p1 = 0;
     ESP_RETURN_ON_ERROR(tca_read(s_tca2, TCA_REG_INPUT1, &p1, 1), TAG, "tca2 p1 read");
+    *status_bits = p1;
+    return ESP_OK;
+}
+
+esp_err_t io_read_charge_status_fast(uint8_t *status_bits)
+{
+    uint8_t p1 = 0;
+    esp_err_t err = tca_read_timeout(s_tca2, TCA_REG_INPUT1, &p1, 1, 1);
+    if (err != ESP_OK) {
+        return err;
+    }
     *status_bits = p1;
     return ESP_OK;
 }

@@ -20,31 +20,31 @@ NVS → board → hal_display → lvgl_port → hal_input / hal_io
 
 | 任务 | 优先级 | 核 | 栈 | 触发 | 职责 | 数据位置 |
 |---|---|---|---|---|---|---|
-| `link_task` | 21（最高） | 1 | 6 KB | **等 input 通知（1.2ms 超时）** | 取最新快照 → 组帧/切信道/TX → 收遥测 → LQ → 发布快照 | 内部 RAM，热路径 `IRAM_ATTR` |
-| `input_task` | 20 | 1 | 4 KB | **自持 4ms `vTaskDelayUntil`** | ADS7828 8ch + TCA×2 + 直连键 → 去抖/解码/映射 → 快照 + 按键事件 → 通知 link | 内部 RAM |
+| `link_task` | 21（最高） | 1 | 4 KB | **自持 4ms `vTaskDelayUntil`** | 取最新快照 → 组帧/切信道/TX → 收遥测 → LQ → 发布快照 | 内部 RAM，热路径 `IRAM_ATTR` |
+| `input_task` | 20 | 1 | 4 KB | **自持 4ms `vTaskDelayUntil`** | ADS7828 8ch + TCA×2 + 直连键 → 去抖/解码/映射 → 快照 + 按键事件（link 直接读快照，无通知） | 内部 RAM |
 | 事件循环（**IDF 默认 loop**） | 20 | 0 | 默认 ≈2.8 KB | esp_event | 分发状态类事件，**只投递不干活**（不写 NVS、不调 `lv_*`） | — |
-| `ui_task`（esp_lvgl_port） | 5 | 0 | 8 KB | LVGL | 唯一可调 `lv_*` 的上下文；**模型唯一写入者**（含防抖落盘） | 绘制缓冲 PSRAM |
+| `ui_task`（esp_lvgl_port） | 5 | 0 | 6 KB | LVGL | 唯一可调 `lv_*` 的上下文；**模型唯一写入者**（含防抖落盘） | 绘制缓冲 PSRAM |
 | `power_task` | 4 | 0 | 3 KB | 50ms | 充电位 20Hz + 电池 ADC 10Hz → 状态机 → 事件 | 内部 RAM |
-| `feedback_task` | 3（最低） | 0 | 4 KB | 队列 | 震动 PWM 模式 + I2S 音调（阻塞播放不占 UI） | 内部 RAM |
+| `feedback_task` | 3（最低） | 0 | 3 KB | 队列 | 震动 PWM 模式 + I2S 音调（阻塞播放不占 UI） | 内部 RAM |
 | 阶段二三：WiFi/BLE/音频流 | 最低 | **0** | — | — | 固定 core 0，不干扰链路；链路独占 core 1 | — |
 
 - 优先级数值在 `sdkconfig.defaults` 固化；**link 不得高于 esp_timer/WiFi 任务**（否则被系统任务抢占造成节拍抖动）。
 - **事件循环用 IDF 默认 loop**（`esp_event_loop_create_default`：core 0、优先级 20、队列 32）：与 core 1 的 link/input **跨核**，同优先级不互相抢占，**无需自建 loop**；仅当需要更大队列/栈时再改 `esp_event_loop_create`。
 - 链路+输入绑 core 1、其余绑 core 0：与阶段三 WiFi/BLE 天然隔离。
 
-### 1.3 4ms 窗口时序（input 持节拍、link 等新样本）
+### 1.3 4ms 节拍（各任务自持定时）
 
-```text
-t=0.00  input: vTaskDelayUntil 到期 → ADS 8ch ≈0.8ms + TCA×2 ≈0.15ms + 解码/映射 ≈0.2ms
-t=1.15  input: 原子换页快照（seq++）→ 通知 link
-t=1.15  link: 被通知唤醒（1.2ms 超时）→ 组帧 0.05ms → 切信道 130µs → TX ≈0.8ms → 切 RX 等遥测 ≈1.2ms
-t=3.30  link: 解遥测 / hop_count 校验 / LQ 窗口更新 → 发布快照
-t=4.00  下一拍（余量 ≈0.7ms）
-```
+| 任务 | 节拍 | 每拍行为 |
+|---|---|---|
+| input | 4ms `vTaskDelayUntil` | 采样/解码 → 原子换页快照（`seq++`） |
+| link | 4ms `vTaskDelayUntil` | 读最新快照（`seq` 判新旧）→ 组帧/TX → 1.2ms 遥测窗口 |
+| power | 50ms | 充电位 20Hz + 电池 ADC 10Hz |
+| ui / feedback | LVGL / 队列 | 按各自定时与事件 |
 
-- **超时降级**：link 等通知 1.2ms 未到 → 本拍用上一快照发帧并置 `INPUT_STALE`（不阻塞链路）；**连续 3 拍** → 告警事件。
-- **input 自持节拍**：按键/UI 不依赖 link 是否存在（射频故障不启动 link 也不影响输入）；link 就绪后按 input 的节拍取新样本（以 `seq` 判新旧），无 link 时通知自然无消费者。
-- **同核优先级**：input 20 < link 21，link 处理期间会压住下一拍采样——这是 4ms 预算内的设计（链路 ≈2.15ms、余量 ≈0.7ms），不是缺陷。
+- link 不等 input 通知：两任务相位独立；快照 `seq` 未变则沿用上一帧并置 `INPUT_STALE`
+- link 4ms 预算：快照拷贝≈0.05ms + 组帧/切信道≈0.2ms + TX≤1.2ms + RX≤1.2ms ≈ 2.65ms（余量≈1.3ms）
+- input 4ms 预算：ADS 8ch（正常≈0.8ms）+ TCA×2（故障时 `input_read_all_fast` 2ms 总预算兜底）+ 解码≈0.2ms
+- **同核优先级**：input 20 < link 21，link 处理期间压住下一拍采样——4ms 预算内设计，不是缺陷
 
 ### 1.4 消息机制
 
@@ -111,20 +111,12 @@ INIT ──绑定表为空──▶ UNBOUND（只响应绑定命令）
 UNBOUND/UP ──UI 发起绑定──▶ BINDING（10s 超时，固定信道+地址广播）──成功──▶ UP
 ```
 
-```c
-/* 4ms 主循环结构（落地照此） */
-for (;;) {
-    vTaskDelayUntil(&next, pdMS_TO_TICKS(4));
-    signal_input_tick();                    /* 唤醒 input_task */
-    bool fresh = take_input_done(1200);     /* µs 超时 */
-    frame = build_ctrl_frame(snapshot, model, power_flags, hop_count);
-    radio_set_channel(yj_hop_channel(s_bind.seed, (uint8_t)hop_count));   /* 130µs */
-    radio_tx(frame);
-    radio_rx_window(TELEM_WINDOW);          /* 1.2ms，收不到不算错 */
-    if (telem_valid) { parse_telem(); lq_window_update(); echo_mismatch_count(); }
-    publish_link_snapshot(fresh, lq);
-    hop_count++;
-}
+```text
+每 4ms（自持节拍）：
+  svc_model 映射 svc_input 快照 → 12ch µs（低电 flags 取 svc_power 快照）
+  → 切信道（yj_hop_channel(seed, hop)）→ TX（≤1.2ms）
+  → RX 窗口（≤1.2ms；收到心跳则解析/LQ 更新）
+  → 发布链路快照 → hop++
 ```
 
 | 子职责 | 口径 |
@@ -136,7 +128,7 @@ for (;;) {
 | 事件 | `LINK_UP` / `LINK_DOWN`（状态沿触发一次）/ `LQ_LOW` / `BIND_OK` / `BIND_TIMEOUT` |
 | 边界 | **failsafe 由接收机执行**；本端只下发配置 + 本端告警，不做输出接管 |
 
-> 实现备注（P3/P4）：链路任务内用 `input_read_all_fast` 直读 ADS7828（1ms/事务、静默）；`svc_input` 迁移见 [todo.md](../../docs/todo.md) §1.3。
+> 实现备注（P3/P4→core 合入）：输入改取 `svc_input` 快照 + `svc_model` 映射（服务自持 4ms 节拍），链路任务不再直读 ADS7828。
 
 > 实现备注（P5）：CFG 占用一个 hop 槽并前移 hop；rx 靠 4.5ms 追帧桥接被 CFG 占用的 hop（rx 不得在 handle_cfg 刷新 µs 追帧时间戳）；failsafe 预设只在链路 up 边沿下发一次。
 
@@ -199,7 +191,7 @@ CHARGE_NONE ──插 5V──▶ CHARGE_SLOW ──充满──▶ CHARGE_FULL
 
 | 层 | 内容 |
 |---|---|
-| 模板 | 车型 → 默认通道映射/失控值（越野车/货车/无人机/轮船/坦克/自定义） |
+| 模板 | 按操作习惯归类 → 默认通道映射/EXPO/失控值（多旋翼/固定翼/轮式车/履带差速/工程车/快艇/潜艇/自定义）。**快艇与轮式车操作同构但水/陆实物大类不同，保持独立模板，参数独立演进** |
 | 实例 | 编号自动分配、可命名；**通道设置/失控保护/输出模式随模型**；全局校准/显示设置不随模型 |
 | 绑定表 | 模型 ↔ 接收机（地址+跳频种子），一控多机，切模型自动对端 |
 | RAM 快照 | 当前模型整包只读快照，`svc_input`/`svc_link` 读；**唯一写入者是 ui_task** |
@@ -243,14 +235,16 @@ CHARGE_NONE ──插 5V──▶ CHARGE_SLOW ──充满──▶ CHARGE_FULL
 
 | 项 | 决定 |
 |---|---|
-| LVGL 接入 | `esp_lvgl_port` 2.9.0（task + `lv_lock` + tick）；编不过退化为自写 ~30 行适配 |
+| LVGL 接入 | `esp_lvgl_port` 2.9.3（task + `lv_lock` + tick）；已落地 |
 | 屏幕模型 | **一次只存在一个屏**：push 建、pop 删；导航栈深 ≤3，常驻数据在服务层而非屏对象 |
 | 导航 | 栈式 push/pop；**View 长按 = 清栈回主界面**；**主界面 View 短按 = A/B 切换**（架构 §4.1/§4.3） |
-| 输入 | `svc_input` 按键事件 → 事件循环 → **`lv_async_call` 入 UI 任务**；焦点用 LVGL group |
+| 输入 | `svc_input` 按键事件 → 事件循环 → `lvgl_port_lock` 内更新页面（当前实现） |
 | 长按加速 | UI 收 `LONG` 后自持定时器：600ms 起 ±1，2s 后切 ±10（导航语义在 UI） |
-| 字体 | 中文按用字裁剪 → assets 分区（9MB），运行期 `lv_font_load`；字号 14/20/28 |
-| 防撕裂 | TE（GPIO8）作 vsync 源 + PSRAM 整屏双缓冲 |
+| 字体 | 中文用字子集（`ui_chars.txt` + `gen_fonts.sh`）编译进固件，14/20 号；assets 迁移后续 |
+| 防撕裂 | PSRAM 双缓冲已启用；TE（GPIO8）同步待首件实测接入 |
 | 背光 | **纯开关无调光**（TCA2 P1_0）：显示设置只做**开/超时/主题**，**不做亮度**（硬件约束） |
+
+> **实现状态（2026-12-11）**：LVGL 接入、状态栏/电池、A/B、一级 5 页轮播、二级页（模型/设置/校准/绑定/信息/调试）、提示浮层、按键导航、中文字体已实现；**长按加速、View 长按清栈、X 快捷微调浮层、模型“失控保护/输出模式”子页待实现**。
 
 ### 3.3 屏树（阶段一可见部分；阶段二/三入口隐藏或标 demo）
 
@@ -261,7 +255,7 @@ CHARGE_NONE ──插 5V──▶ CHARGE_SLOW ──充满──▶ CHARGE_FULL
     ▼
 [一级：5 页轮播]  ←→ 切换  A 进入  View 返回
  ├ 模型管理 ─┬ 当前模型 / 模型列表（切换/重命名/删除）
- │           ├ 新建模型 → [模板选择：越野车/货车/无人机/轮船/坦克/自定义]
+ │           ├ 新建模型 → [模板选择：多旋翼/固定翼/轮式车/履带差速/工程车/快艇/潜艇/自定义]
  │           └ 模型设置 ─┬ 通道设置（源/反向/行程/微调/EXPO）
  │                       ├ 失控保护（逐通道安全值 + 触发时间）
  │                       └ 输出模式（50/333Hz、SBUS 开关）

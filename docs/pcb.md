@@ -1,6 +1,7 @@
 # PCB 设计要点 - pcb.md
 
-> 单一真源：两端共性规则 + 各板硬件详设（引脚分配 / 布局 / 电源 / 接口）。选型依据见 [parts.md](parts.md)；数据手册在 [datasheet/](datasheet/)（文件名 = 型号）。硬件需求以 [PRD-stage-1.md](prd/PRD-stage-1.md) §2.3 为准。
+> 单一真源：两端共性规则 + 各板硬件详设（引脚分配 / 布局 / 电源 / 接口）。
+> 选型依据见 [parts.md](parts.md)；数据手册在 [datasheet/](datasheet/)（文件名 = 型号）。硬件需求以 [PRD-stage-1.md](prd/PRD-stage-1.md) §2.3 为准。
 
 ## 1. 共性规则
 
@@ -23,7 +24,7 @@
 
 ## 2. 遥控终端板（yuj-core）
 
-> **原理图快照**：[yuj-core_SCH_2026-12-02.pdf](yuj-core_SCH_2026-12-02.pdf)（三页：主控/电源/外设）。以 live EDA 工程为准，PDF 仅供查阅/评审。
+> **原理图快照**：[yuj-core_SCH_2026-12-02.pdf](../hw/yuj-core_SCH_2026-12-02.pdf)（三页：主控/电源/外设）。以 live EDA 工程为准，PDF 仅供查阅/评审。
 
 ### 2.1 输入件与去向
 
@@ -220,7 +221,7 @@ Type-C ─┬─ D± ──USBLC6-2SC6──▶ S3 GPIO19/20（原生 USB-Serial
 
 **外观布局（草稿示意）**：[core-外观布局.drawio](core-外观布局.drawio)（正面/背面/顶面/底面，虚线=背面元件在正视图的投影）。**2026-11-23 调整：View/Menu 按键由屏上方移至屏下方**。
 
-**PCB 实际布局（定稿）**：[yuj-core_PCB_2026-11-24.pdf](yuj-core_PCB_2026-11-24.pdf)（6 页）——**元件摆放以该 PDF 为准**；原 `core-PCB布局.drawio` 已删除。内部件（RST/BOOT 等）不外露，必要时外壳预留针孔。
+**PCB 实际布局（定稿）**：[yuj-core_PCB_2026-11-24.pdf](../hw/yuj-core_PCB_2026-11-24.pdf)（6 页）——**元件摆放以该 PDF 为准**；原 `core-PCB布局.drawio` 已删除。内部件（RST/BOOT 等）不外露，必要时外壳预留针孔。
 
 | 要点 | 说明 |
 |---|---|

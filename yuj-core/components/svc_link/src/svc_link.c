@@ -7,13 +7,18 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
-#include "hal_input.h"
 #include "hal_radio.h"
 #include "nvs.h"
+#include "svc_input.h"
+#include "svc_model.h"
+#include "svc_power.h"
 #include "yj_fhss.h"
 #include "yj_link.h"
 #include "yj_lq.h"
 #include "yj_protocol.h"
+#include "yjc_events.h"
+
+ESP_EVENT_DEFINE_BASE(YJC_EVENT_LINK);
 
 static const char *TAG = "svc_link";
 
@@ -54,19 +59,6 @@ static volatile uint8_t s_bind_state = YJC_LINK_BIND_IDLE;
 /* failsafe 下发（仅链路任务访问） */
 static bool s_failsafe_pending; /* 下一拍用 CFG 帧占位代替控制帧 */
 static bool s_failsafe_pushed;  /* 本次 up 已下发过预设 */
-
-/* ADS7828 原始码（12bit，外部 3.3V 基准）→ 协议通道值 -1000..+1000。 */
-static int16_t adc_to_ch(uint16_t raw)
-{
-    int32_t v = ((int32_t)raw - 2048) * 1000 / 2048;
-    if (v > YJ_CH_RAW_MAX) {
-        v = YJ_CH_RAW_MAX;
-    }
-    if (v < YJ_CH_RAW_MIN) {
-        v = YJ_CH_RAW_MIN;
-    }
-    return (int16_t)v;
-}
 
 static void publish_bind(void)
 {
@@ -169,8 +161,6 @@ static bool bind_cycle(void)
 static void link_task(void *arg)
 {
     (void)arg;
-    /* 初值取中位：输入故障时首帧即为中性，不会把 0 当满舵发出去 */
-    uint16_t adc[INPUT_ADC_CHANNELS] = {2048, 2048, 2048, 2048, 2048, 2048, 2048, 2048};
     yjc_link_status_t st = {0};
     uint8_t hop = 0;
     TickType_t next = xTaskGetTickCount();
@@ -222,21 +212,38 @@ static void link_task(void *arg)
                 st.tx_fail++; /* 保持 pending，下一拍重试 */
             }
         } else {
-            /* P3 取舍：ADS7828 在链路任务内直读（0.8ms 预算内）；正式骨架归 svc_input 自持节拍。
-             * 用静默快速读取：1ms/事务（input_read_all_fast）、失败不打日志，避免实时任务被 I2C 故障拖慢/刷屏。 */
-            esp_err_t in_err = input_read_all_fast(adc);
+            /* 输入取自 svc_input 快照 + svc_model 映射（输入服务自持 4ms 节拍） */
+            uint16_t us[YJC_MODEL_CHANNELS] = {0};
+            bool in_ok = yjc_model_apply_channels(us);
 
             yj_ctrl_frame_t f;
             memset(&f, 0, sizeof(f));
             f.type = YJ_TYPE_CTRL;
             f.hop = hop;
-            if (in_err != ESP_OK) {
-                /* 输入不可用：沿用上一帧通道值，置 STALE 提示接收机。
-                 * 本拍仅置位，消费方在 P5 failsafe/后续处理。 */
+            if (!in_ok) {
+                /* 输入不可用：通道保持中性(0)，置 STALE 提示接收机 */
                 f.flags |= YJ_CTRL_INPUT_STALE;
             }
-            for (unsigned i = 0; i < 8u && i < YJ_CH_COUNT; i++) {
-                f.ch[i] = adc_to_ch(adc[i]);
+            yjc_power_snapshot_t pw;
+            if (yjc_power_snapshot(&pw)) {
+                if (pw.low) {
+                    f.flags |= YJ_CTRL_BATT_LOW;
+                }
+                if (pw.critical) {
+                    f.flags |= YJ_CTRL_BATT_CRIT;
+                }
+            }
+            if (in_ok) {
+                for (unsigned i = 0; i < YJ_CH_COUNT && i < YJC_MODEL_CHANNELS; i++) {
+                    int32_t v = ((int32_t)us[i] - 1500) * 2; /* 1000–2000µs → -1000..+1000 */
+                    if (v > YJ_CH_RAW_MAX) {
+                        v = YJ_CH_RAW_MAX;
+                    }
+                    if (v < YJ_CH_RAW_MIN) {
+                        v = YJ_CH_RAW_MIN;
+                    }
+                    f.ch[i] = (int16_t)v;
+                }
             }
 
             uint8_t frame[YJ_CTRL_MIN_LEN];
