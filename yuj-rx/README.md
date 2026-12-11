@@ -14,8 +14,11 @@ STM32CubeF1 HAL + CMake。2.4GHz nRF24 TDMA 从站，4ms 应答拍、8 路 PWM �
 
 ## 2. 项目架构 & 结构
 
+> 详参：[工程骨架](docs/project-skeleton.md) §2
+
 ```text
 yuj-rx/
+├── docs/        # 文档库
 ├── Core/        # CubeMX 生成区：main.c（MX_*_Init + 主循环）、stm32f1xx_it.c、
 │                # stm32f1xx_hal_msp.c、syscalls.c、timebase.c、Startup/（ST 官方启动文件）
 ├── Drivers/     # vendored STM32CubeF1：CMSIS + STM32F1xx_HAL_Driver（仅用到的模块）
@@ -32,8 +35,6 @@ yuj-rx/
 
 依赖单向：`yuj-common ← yuj-rx`（铁律）；调用方向 `main → App → HAL → 寄存器`。
 
-> 详参：[工程骨架](docs/project-skeleton.md) §2（目录纪律、依赖表与依赖图）
-
 ## 3. 开发环境 & 运行
 
 > 环境安装、接线与排障见 [快速开始](docs/getting-started.md)，本节只列日常命令。
@@ -44,7 +45,7 @@ yuj-rx/
 cd yuj-rx
 cmake -S . -B build -G "Unix Makefiles" -DCMAKE_TOOLCHAIN_FILE=arm-none-eabi.cmake
 cmake --build build
-st-flash write build/yuj-rx.bin 0x08000000
+st-flash write build/yuj-rx.bin 0x08000000   # 或: st-flash --format ihex write build/yuj-rx.hex
 st-flash reset
 ls /dev/cu.usbserial* 2>/dev/null || echo "no device"   # 先确认设备名（可能列出多个）
 screen /dev/cu.usbserial-XXXX 115200   # 退出：Ctrl-A 然后 K

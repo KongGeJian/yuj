@@ -14,7 +14,7 @@
 | USB-TTL（3.3V 电平） | 1 | CH340 / CP2102 均可 |
 | 面包板 + 杜邦线 | — | — |
 
-> **上电输出警告**：P2 固件上电即输出 8 路 1500µs；INIT 不输出待 P3 实现（见 [system-design.md](system-design.md) §5）；上电前**勿接电调/舵机**，或先确认脉宽。
+> **上电输出**：INIT 状态 8 路不输出（P5 已实现，见 [system-design.md](system-design.md) §5），收到首个有效控制帧后才放行；调试时用 `pwm` 命令会直接改 CCR，上电前**勿接电调/舵机**，或先确认脉宽。
 
 ## 2. 安装工具链
 
@@ -48,8 +48,9 @@ cmake --build build
 
 | 产物 | 用途 |
 |---|---|
-| `build/yuj-rx.elf` | 调试符号（gdb） |
-| `build/yuj-rx.bin` | 烧录镜像 |
+| `build/yuj-rx.elf` | 调试符号（gdb / `st-util`） |
+| `build/yuj-rx.bin` | 裸二进制（**`st-flash` 默认用它**，地址由命令给） |
+| `build/yuj-rx.hex` | Intel HEX，**地址已内嵌**；给 STM32CubeProgrammer / 产线烧录 |
 | `build/yuj-rx.map` | 链接映射（体积/符号排查） |
 
 ## 5. 烧录
@@ -57,9 +58,16 @@ cmake --build build
 ST-Link 与 Blue Pill SWD 四线：3V3 / GND / SWDIO / SWCLK（对应 PA13/PA14）。
 
 ```bash
+# 方式 A：bin + 显式地址（st-flash 默认）
 st-flash write build/yuj-rx.bin 0x08000000
 st-flash reset   # 烧录后复位运行
+
+# 方式 B：hex（地址已内嵌，无需给 0x08000000）
+st-flash --format ihex write build/yuj-rx.hex
+st-flash reset
 ```
+
+> 也可用 STM32CubeProgrammer 直接下载 `yuj-rx.hex` 或 `yuj-rx.elf`。
 
 ## 6. 运行与调试
 
@@ -70,7 +78,7 @@ ls /dev/cu.usbserial* 2>/dev/null || echo "no device"   # 先确认设备名（�
 screen /dev/cu.usbserial-XXXX 115200   # 退出：Ctrl-A 然后 K
 ```
 
-上电打印 boot banner；之后每秒 PC13 翻转并输出 `rx alive <n> ms` 心跳。
+上电打印 boot banner；运行中 PC13 每 1s 翻转（绑定/ failsafe 时加快），状态行每 2s 输出一次 `rx alive ...`。
 
 | 命令 | 作用 | 要点 |
 |---|---|---|
