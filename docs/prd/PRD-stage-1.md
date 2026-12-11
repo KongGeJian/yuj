@@ -39,7 +39,7 @@
 ### 2.3.1 遥控终端 core
 
 - 整机板：元件选型↔原理图↔PCB→gerber。因终端机原型搭建困难，直接成型，所以前三步要反复互相印证，最终结果影响 parts.md、pcb.md
-- 外观：外观布局为草稿示意（core-外观布局.drawio）；**PCB 实际布局以导出的 PCB PDF 为准**（[yuj-core_PCB_2026-11-24.pdf](../yuj-core_PCB_2026-11-24.pdf)）
+- 外观：外观布局为草稿示意（core-外观布局.drawio）；**PCB 实际布局以导出的 PCB PDF 为准**（[yuj-core_PCB_2026-11-24.pdf](../../hw/yuj-core_PCB_2026-11-24.pdf)）
 - USB-C：兼顾供电/充电、通信。
 
 ### 2.3.2 接收机 rx
@@ -74,7 +74,7 @@
 | # | 步骤 | 状态 | 备注 |
 |---|---|---|---|
 | 1 | 进行元件、模块选型，做最终的定稿 | ✅ 完成 | 结果入 [parts.md](../parts.md) |
-| 2 | 画电路图，器件、封装核对 | ✅ 2026-11-13 | 原理图 + 封装核对完成（live EDA 复核 + DRC 通过，见 [review](../review/全量review-2026-11-12-live.md)）。EDA 工程在 `hw/yuj-core/`（三页：主控/电源/外设） |
+| 2 | 画电路图，器件、封装核对 | ✅ 2026-11-13 | 原理图 + 封装核对完成（live EDA 复核 + DRC 通过，见 [review](../../hw/review/yuj-core全量review-2026-11-12-live.md)）。EDA 工程在 `hw/yuj-core/`（三页：主控/电源/外设） |
 | 3 | PCB ↔ 3D 建模外壳互证 → 导出 gerber / STEP → 厂商打样 | ✅ 2026-11-29 | 布线/铺铜完成，Gerber 已导出，打样已下单；外壳 3D 建模完成，PCB 和 3D 外壳配合互证通过 |
 | 4 | 嵌入式软件开发 | 🔄 | 2026-11-29 下单，等待板卡到货；软件并行开发 |
 | 5 | 焊接电路，校对 | ✅ 2026-12-08 | 2026-12-07 完成焊接，1208完成demo程序烧录，电气联通性测试（通过） |
@@ -92,3 +92,4 @@
 | [protocol.md](../protocol.md) | 链路需求的技术契约 |
 | [architecture.md](../architecture.md) | 软件架构 + UI 需求详设 |
 | [todo.md](../todo.md) | 执行台账 |
+| [acceptance-checklist.md](../acceptance-checklist.md) | 双板验收清单（单端清单在各子项目 docs） |
