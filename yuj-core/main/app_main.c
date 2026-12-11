@@ -161,10 +161,11 @@ void app_main(void)
         yjc_link_status_t lk;
         if (yjc_link_status(&lk) == ESP_OK) {
             ESP_LOGI(TAG,
-                     "link tx=%lu tx_fail=%lu rx=%lu hop=%u ch=%u echo=%lu lq %u/%u up=%d bind=%u valid=%d stored=%d",
+                     "link tx=%lu tx_fail=%lu rx=%lu hop=%u ch=%u echo_mismatch=%lu lq_down=%u lq_up=%u "
+                     "batt=%u.%02uV link=%d bind=%u valid=%d stored=%d",
                      (unsigned long)lk.tx, (unsigned long)lk.tx_fail, (unsigned long)lk.rx, lk.hop, lk.channel,
-                     (unsigned long)lk.echo_mismatch, lk.lq_down, lk.lq_up, lk.up, lk.bind, lk.bind_valid,
-                     lk.bind_stored);
+                     (unsigned long)lk.echo_mismatch, lk.lq_down, lk.lq_up, lk.batt_cv / 100u, lk.batt_cv % 100u,
+                     lk.up ? 1 : 0, lk.bind, lk.bind_valid, lk.bind_stored);
         }
         vTaskDelay(pdMS_TO_TICKS(1000));
     }
