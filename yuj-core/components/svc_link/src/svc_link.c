@@ -9,6 +9,7 @@
 #include "freertos/task.h"
 #include "svc_input.h"
 #include "svc_model.h"
+#include "svc_power.h"
 #include "hal_radio.h"
 #include "nvs.h"
 #include "yj_fhss.h"
@@ -223,7 +224,17 @@ static void link_task(void *arg)
             f.hop = hop;
             if (!in_ok) {
                 f.flags |= YJ_CTRL_INPUT_STALE;
-            } else {
+            }
+            yjc_power_snapshot_t pw;
+            if (yjc_power_snapshot(&pw)) {
+                if (pw.low) {
+                    f.flags |= YJ_CTRL_BATT_LOW;
+                }
+                if (pw.critical) {
+                    f.flags |= YJ_CTRL_BATT_CRIT;
+                }
+            }
+            if (in_ok) {
                 for (unsigned i = 0; i < YJ_CH_COUNT && i < YJC_MODEL_CHANNELS; i++) {
                     int32_t v = ((int32_t)us[i] - 1500) * 2; /* 1000–2000µs → -1000..+1000 */
                     if (v > YJ_CH_RAW_MAX) {
