@@ -5,7 +5,7 @@ ESP-IDF + CMake + LVGL。链路主站（TDMA 节拍发起方）、UI、模型管
 ## 1. 环境清单
 
 - ESP-IDF: v6.1.1
-- LVGL: 9.6.0
+- LVGL: 9.6.0（esp_lvgl_port 2.9.3）
 - 主控芯片： ESP32-S3（N16R8：16MB Flash / 8MB OPI PSRAM）
 
 ## 2. 项目架构 & 结构
@@ -23,7 +23,7 @@ yuj-core/
 │   ├── board/           # 引脚表，唯一真源。引脚对照 hw/yuj-core 原理图
 │   └── yuj-common/      # 链路协议公共库（外链到 ../yuj-common）
 ├── managed_components/  # 组件管理器自动生成，不手改
-├── test_apps/           # 跨组件集成测试
+├── test_apps/           # 跨组件集成测试（规划中）
 ├── CMakeLists.txt       # 顶层构建：EXTRA_COMPONENT_DIRS=components
 ├── sdkconfig.defaults   # 配置基线（改这里，不改 sdkconfig）
 ├── partitions.csv       # 分区表。OTA×2 / NVS / assets / coredump

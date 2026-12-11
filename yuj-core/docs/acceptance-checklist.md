@@ -1,4 +1,4 @@
-# 遥控端验收清单 - acceptance-checklist.md（yuj-core）
+# 遥控端验收清单 - d-checklist.md（yuj-core）
 
 > 作用域：仅 yuj-core 独立功能。双向联调项见 [总清单](../../docs/acceptance-checklist.md)；接收机项见 [yuj-rx/docs/acceptance-checklist.md](../../yuj-rx/docs/acceptance-checklist.md)。
 > 生命周期与 [todo.md](../../docs/todo.md) 一致：通过后打勾并回写说明文档，完成项按 todo 生命周期删除。
@@ -49,7 +49,7 @@
 
 ## 4. UI（C2 已实现，待上板）
 
-> 现状：LVGL 9.6 + esp_lvgl_port 已接入；A/B、一级 5 页、二级示例页、状态栏/电池/指示器/提示浮层已实现（ASCII 文案，中文子集字体待生成）。
+> 现状：LVGL 9.6 + esp_lvgl_port 已接入；A/B、一级 5 页、二级示例页、状态栏/电池/指示器/提示浮层已实现（中文子集字体已生成，14/20 号）。
 
 | # | 测点 | 预期 | 实测 |
 |---|---|---|---|
@@ -70,7 +70,7 @@
 
 ## 5. 链路占位（C3 已实现，待上板）
 
-> 现状：协议 v2 + hal_radio 收发 + svc_link 主站已接入，输入取自 svc_input 快照；绑定/CFG/failsafe 代码就位，joint 阶段实测完善。
+> 现状（2026-12-11）：协议 v2 + hal_radio 收发 + svc_link 主站已接入，输入取自 svc_input 快照；绑定/CFG/failsafe 代码就位，joint 阶段实测完善。
 
 | # | 测点 | 预期 | 实测 |
 |---|---|---|---|

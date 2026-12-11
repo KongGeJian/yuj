@@ -1,6 +1,6 @@
 # 工程骨架 - project-skeleton.md
 
-> **Scope**：工程架构规划（图文并茂）——版本基线、目录结构、组件依赖与构建期强制、配置基线、质量线、里程碑。
+> **Scope**：工程架构规划（图文并茂）——版本基线、目录结构、组件依赖与构建期强制、配置基线、质量线。
 > **约束**：软件系统详设见 [system-design.md](system-design.md)；环境安装见 [getting-started.md](getting-started.md)。
 
 ## 1. 版本基线（兼容性锁定）
@@ -9,7 +9,7 @@
 |---|---|---|---|
 | ESP-IDF | **v6.1.1** | 官方文档 `.../esp-idf/zh_CN/v6.1.1/esp32s3/` 存在；[datasheet §ESP32-S3](../../docs/datasheet/ESP32-S3资料.md) 已指向 | — |
 | LVGL | **9.6.0** | 官方组件仓库最新稳定版（9.6.0~1 为补丁） | esp_lvgl_port 要求 `>=8,<10` ✅ |
-| esp_lvgl_port | **2.9.0** | 仓库最新版 | 要求 IDF `>=5.2`、LVGL `>=8,<10`；**上界未声明** ⚠ |
+| esp_lvgl_port | **2.9.3** | 组件管理器锁定（dependencies.lock） | 要求 IDF `>=5.2`、LVGL `>=8,<10`；**上界未声明** ⚠ |
 | ST7789 panel driver | **vendor 官方示例驱动**（`components/hal_display/src/st7789/`） | 组件仓库只有第三方实现（jbrilha 1.0.2 等，均未声明 IDF 6.x 兼容）；屏为自定义板，BSP 不适用 | 换屏只改命令表 = HAL 隔离 |
 | ESP32-S3 模组 | **N16R8**：16MB Flash / 8MB OPI PSRAM | [parts.md](../../docs/parts.md) 已到货 | LVGL 缓冲走 PSRAM；SPI DMA 对 PSRAM 的对齐/能力见 §5 ⚠ |
 
@@ -17,8 +17,8 @@
 
 | 风险 | 退路 |
 |---|---|
-| esp_lvgl_port 2.9.0 在 IDF 6.1.1 下编不过（上界未声明） | 它只封装 task + `lv_lock` + tick；退化为自写适配（约 30 行），LVGL 版本不变 |
-| LVGL 9.6 与 esp_lcd 颜色格式/字节序差异 | RGB565 直通；F 段用屏实测校正，不提前引入转换层 |
+| esp_lvgl_port 2.9.3 在 IDF 6.1.1 下编不过（上界未声明） | 它只封装 task + `lv_lock` + tick；退化为自写适配（约 30 行），LVGL 版本不变 |
+| LVGL 9.6 与 esp_lcd 颜色格式/字节序差异 | RGB565 直通；首件屏实测校正，不提前引入转换层 |
 
 ## 2. 工程结构
 
@@ -46,15 +46,16 @@ yuj-core/
 │   ├── svc_power/              # 充电状态机 / 电量 / 低电事件
 │   ├── svc_feedback/           # 震动 + 提示音事件分发
 │   ├── svc_storage/            # NVS + schema 迁移
+│   ├── yjc_events/             # 事件基/payload 定义（头文件型组件）
 │   ├── app_ui/                 # LVGL 双主界面
 │   └── yuj-common/             # shim → ../../../yuj-common（不复制源码）
-├── test_apps/                  # 跨组件集成测试（独立 IDF 工程；G 段起）
-├── managed_components/         # 【生成】组件管理器依赖，不手建不提交（F 段起出现）
+├── test_apps/                  # 跨组件集成测试（独立 IDF 工程；规划中）
+├── managed_components/         # 【生成】组件管理器依赖，不手建不提交
 ├── build/                      # 【生成】编译产物
 └── docs/                       # 骨架 / 快速上手 / 系统详设 / 规范增补
 ```
 
-单组件统一布局（`test/` 可选，G 段补）：
+单组件统一布局（`test/` 可选，规划中）：
 
 ```text
 components/<name>/
@@ -85,7 +86,7 @@ components/ > EXTRA_COMPONENT_DIRS > managed_components/ > IDF_PATH/components
 
 ### 2.3 组件边界
 
-**一模块一 component（P0 共 16 个 = 9 HAL/board + 6 svc + 1 app + shim），依赖靠 `REQUIRES` 编译期强制**——铁律①③从"评审靠人"变成"违者编译失败"。服务层划分见 [system-design.md](system-design.md) §2。
+**一模块一 component（当前 18 个 = 9 HAL/board + 6 svc + 1 app + yjc_events + shim），依赖靠 `REQUIRES` 编译期强制**——铁律①③从"评审靠人"变成"违者编译失败"。服务层划分见 [system-design.md](system-design.md) §2。
 
 | component | REQUIRES（传递） | PRIV_REQUIRES（不外泄） |
 |---|---|---|
@@ -98,13 +99,13 @@ components/ > EXTRA_COMPONENT_DIRS > managed_components/ > IDF_PATH/components
 | `hal_led` | `board` | `esp_driver_rmt` |
 | `hal_motor` | `board` | `esp_driver_ledc` |
 | `hal_power` | `board` | `esp_adc` |
-| `svc_input` | `svc_model`, `hal_input`, `hal_io` | — |
-| `svc_model` | `svc_storage`, `yuj-common` | — |
-| `svc_link` | `svc_input`, `svc_model`, `svc_power`, `hal_radio`, `yuj-common` | — |
-| `svc_power` | `hal_power`, `hal_io` | — |
-| `svc_feedback` | `hal_motor`, `hal_audio` | — |
+| `svc_input` | `svc_storage`, `hal_input`, `hal_io`, `yjc_events` | `esp_event`, `esp_timer`, `nvs_flash` |
+| `svc_model` | `svc_input`, `svc_storage`, `yjc_events` | `nvs_flash` |
+| `svc_link` | `svc_input`, `svc_model`, `hal_radio`, `yuj-common`, `yjc_events` | `esp_timer`, `nvs_flash` |
+| `svc_power` | `hal_power`, `hal_io`, `yjc_events` | `esp_event`, `esp_timer` |
+| `svc_feedback` | `hal_motor`, `hal_audio`, `yjc_events` | `esp_event`, `esp_timer` |
 | `svc_storage` | `yuj-common` | `nvs_flash` |
-| `app_ui` | `svc_input`, `svc_link`, `svc_model`, `svc_power`, `svc_feedback`, `svc_storage`, `hal_display`, `hal_io` | `esp_lvgl_port` |
+| `app_ui` | `svc_input`, `svc_link`, `svc_model`, `svc_power`, `svc_feedback`, `svc_storage`, `hal_display`, `hal_io`, `yjc_events` | `lvgl`, `esp_lvgl_port`, `nvs_flash` |
 
 约定：每组件 `include/`（公共头，进 `INCLUDE_DIRS`）+ `src/`（私有，不进）→ **跨模块引私有头直接编译失败**。
 
@@ -223,23 +224,3 @@ coredump,   data, coredump, ,       64K,
 | Host 单测 | `yuj-common` 用 plain CMake + CTest，**不依赖 IDF**（CI 直接跑） |
 | 模块单测 | IDF 按组件 `test/`；替身注入点在 HAL 边界 |
 | CI | 动 `yuj-common` → core + rx 双端构建（law §3.2） |
-
-## 8. 里程碑
-
-| 段 | 内容 | 验收 |
-|---|---|---|
-| A 环境 | 按 [getting-started.md](getting-started.md) 装 EIM + IDF v6.1.1；补 `.clang-format` | `idf.py --version` 显示 v6.1.1 |
-| B 骨架 | 目录/CMake/6 个 P0 组件 + common shim + 版本断言 | `idf.py build` 通过 |
-| C 配置 | `sdkconfig.defaults` + `partitions.csv` | 编译产物分区表正确；PSRAM 初始化日志 |
-| D 最小固件 | `app_main` + 心跳日志 | 能烧则烧；无板以编译+体积报告为准 |
-| E 架构骨架 | HAL stub 六接口面（先 3 个）+ 任务骨架 | 编译通过；优先级表落地为常量 |
-| F 可交互 | LVGL 9.6 + esp_lvgl_port + ST7789 点屏 | 屏出画面；LVGL 缓冲在 PSRAM 且刷新无撕裂 |
-| G 质量线 | `.clang-format` + common Host 单测 + CI | 单测全绿 |
-
-## 9. 待定 / 另文
-
-| 项 | 说明 |
-|---|---|
-| 模块内部代码架构 | 用户后续重点讨论（结构体/接口/数据流），本文只锁边界 |
-| LVGL 接入细节 | F 段落地：draw buffer 大小、双缓冲、PSRAM + SPI DMA 对齐实测 |
-| `getting-started.md` | 待补：EIM 安装命令、构建/烧录/监视章节、版本核对步骤 |
