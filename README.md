@@ -20,20 +20,23 @@
 yuj/
 ├── CLAUDE.md       # 项目统筹入口（概览 + 规范索引）
 ├── docs/           # 跨模块文档
+│   ├── ai-coding/        # 项目总规范（代码/架构铁律/Git/文档）
 │   ├── index.md          # 文档地图
-│   ├── todo.md           # 待办事项
+│   ├── prd/              # 阶段 PRD
 │   ├── architecture.md   # 系统架构、软件分层、UI/交互设计
 │   ├── protocol.md       # 链路协议
 │   ├── parts.md          # 元器件与成品模块选型库
 │   ├── pcb.md            # PCB 设计要点 + 两板硬件详设
 │   ├── core-外观布局.drawio  # 遥控终端外观布局（正/背/顶/底面）
 │   ├── datasheet/        # 元件数据手册/规格书（文件名 = 型号）
-│   └── ai-coding/        # 项目总规范（代码/架构铁律/Git/文档）
+│   └── todo.md           # 待办事项
 ├── yuj-common/     # 链路协议公共库（双端软件共享，纯源码）
 ├── yuj-core/       # 遥控终端嵌入式软件
 ├── yuj-rx/         # 接收机嵌入式软件
 └── hw/             # 嘉立创EDA 工程（.eprj3 文件夹化）
-    └── yuj-core/   # 遥控终端整机板（sch/pcb/panel）
+    ├── yuj-core/        # 遥控终端整机板（sch/pcb/panel）
+    ├── yuj-rx/          # 接收机端整机板（sch/pcb/panel）
+    └── review/          # 硬件设计评审记录
 ```
 
 ## 模块介绍
@@ -56,9 +59,9 @@ yuj-rx（接收机）───────┘         空中 2.4GHz TDMA 跳频�
 
 ESP32-S3（N16R8）+ ESP-IDF + LVGL。**链路主站**（TDMA 节拍发起方）+ UI/交互中枢。
 
-- 硬件：2S 18650 + PD 诱骗充电、2.4" SPI IPS 屏（240×320）、双摇杆+旋钮（ADS7828 外置 ADC 采集）、14 按键 + 4 拨杆（TCA9555 扩展）、震动马达 + I2S 音频反馈、MPU6050 插拔座
+- 硬件：2S 18650 + PD 诱骗充电、2.4" SPI IPS 屏（240×320）、双摇杆+旋钮（ADS7828 外置 ADC 采集）、14 按键 + 4 拨杆（TCA9555 扩展）、震动马达 + I2S 音频反馈、MPU6050 整模块焊接
 - 外观布局见 [docs/core-外观布局.drawio](./docs/core-外观布局.drawio)
-- 软件：应用/服务/HAL 三层架构、A/B 双模式主界面、模型管理（模板→实例两级抽象）、双分区 OTA
+- 软件：应用/服务/HAL 三层架构、A/B 双模式主界面、模型管理（模板→实例两级抽象）、硬件自检模式（self-test）；双分区 OTA 分区已预留（未实现）
 - 硬件详设：[docs/pcb.md](./docs/pcb.md) §2
 - 架构与 UI：[docs/architecture.md](./docs/architecture.md)
 
@@ -98,11 +101,11 @@ STM32F103C8T6 裸机固件（CMake + arm-none-eabi-gcc）。**链路从站**（T
 
 | 模块 | 工具链 |
 | --- | --- |
-| yuj-core | ESP-IDF v5.x（含 LVGL 依赖管理） |
+| yuj-core | ESP-IDF v6.1.1（LVGL 9.6 经组件管理器） |
 | yuj-rx | arm-none-eabi-gcc + CMake + Ninja |
 | yuj-common | 任意 Host 编译器（纯源码库，桌面跑单测） |
 
-> 代码骨架尚未建立；具体编译 / 烧录 / 部署命令待各模块 README 在代码创建后补充。
+> 各模块构建/烧录命令与自检步骤见 [yuj-core/README.md](./yuj-core/README.md)、[yuj-rx/README.md](./yuj-rx/README.md)；链路协议库见 [yuj-common](./yuj-common/)。
 
 ## 设计原则
 

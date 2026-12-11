@@ -6,14 +6,13 @@
 
 ### 1.1. 开发前置
 
-- [ ] **链路原型验证**：yuj-core 不搭面包板，按 datasheet 直投 PCB（打样前做好校验/核算/审查）；yuj-rx 用 F103 最小系统板 + E01 面包板联动验证；core 侧验收口径 = **250Hz 稳定 + failsafe 可靠**（PRD-stage-1 §4）。**core 侧 SPI/寄存器已通（2026-12-08），真收发待 rx 原型**
+- [ ] **链路原型验证**：yuj-core 不搭面包板，按 datasheet 直投 PCB（打样前做好校验/核算/审查）；yuj-rx 用 F103 最小系统板 + E01 面包板联动验证；core 侧验收口径 = **250Hz 稳定 + failsafe 可靠**（PRD-stage-1 §4）。**rx P2–P5 已实现（rx-software @4092248）、core 链路占位已接入（2026-12-11）；待 joint 双板实测 250Hz/心跳/failsafe/绑定**
 - [ ] ESP-IDF / arm-none-eabi 工具链环境搭建验证
 - [ ] CI 双端构建流水线（动 yuj-common 必双端构建）
 
 ### 1.2. 硬件
 
 - [ ] **实物到货/原型实测挂账**：统一见 §1.4「首件/固件验证」。
-- [ ] **采购缺口（2026-11-14 对账后剩余）**：① **0805 缺值电阻集中采购（最终 BOM 一并下单）**：0.5Ω / 4.7Ω / 75K(1%) / 120K / 51K（68K 在购物车；15K、6.8K、100Ω 已有）；
 
 ### 1.3. 软件
 
@@ -24,11 +23,11 @@
 
 ### 1.4. 首件/固件验证（首版硬件到货后）
 
- review 已关闭但必须在首件上验证的项；逐项打勾，结果回写 parts.md/pcb.md/system-design.md，完成一项按 todo 生命周期删除。
+> review 已关闭但必须在首件上验证的项；逐项打勾，结果回写 parts.md/pcb.md/system-design.md，完成一项按 todo 生命周期删除。
 >
 > **验收清单（统一入口，按作用域拆分）**：遥控端 [yuj-core/docs/acceptance-checklist.md](../yuj-core/docs/acceptance-checklist.md)；接收机 [yuj-rx/docs/acceptance-checklist.md](../yuj-rx/docs/acceptance-checklist.md)；双板联调 [acceptance-checklist.md](acceptance-checklist.md)。清单项与本台账同生命周期。
 >
-> **首板 demo 电气连通性（2026-12-08，10/10 通过）**：NVS、TCA9555×2 + 14 键 + 4 拨杆 + View/Menu/BOOT、WS2812、ST7789 刷屏、MAX98357 提示音、马达 PWM、电池 ADC（≈8.0V）、ADS7828 8ch、MPU6050（WHO_AM_I=0x68，Z≈1g）、nRF24 SPI 寄存器；I2C0=ADS7828+MPU6050、I2C1=TCA9555×2 全部 ACK；**拔 USB 纯电池运行正常**。
+> **首板自检（self-test）电气连通性（2026-12-08，10/10 通过）**：NVS、TCA9555×2 + 14 键 + 4 拨杆 + View/Menu/BOOT、WS2812、ST7789 刷屏、MAX98357 提示音、马达 PWM、电池 ADC（≈8.0V）、ADS7828 8ch、MPU6050（WHO_AM_I=0x68，Z≈1g）、nRF24 SPI 寄存器；I2C0=ADS7828+MPU6050、I2C1=TCA9555×2 全部 ACK；**拔 USB 纯电池运行正常**。
 
 - [ ] **充电状态/UI**：5V→1 个闪电；PD 9V/12V→2 个；充满/拔线→0；IP2326 LED 亮/灭/闪对应慢充/充满/故障；CHRG 空闲时 TCA P1_1 <3.6V
 - [ ] **IP2326 LED 感知**：pin6 亮时高电平、Q7 AO3400 栅压/导通；TCA P1_2 低（慢充）/高（灭）；闪烁可被 1.5s 窗口识别
@@ -53,7 +52,6 @@
 ## 3. 搁置项
 
 - [ ] **网页浏览（初步想法，2026-12-09 记录）**：网络信息页在 WiFi 下浏览网页；不成熟，形态/可行性未定。**触发条件：阶段三具体实现时重新规划**（届时入 PRD-stage-3）
-- [ ] **电源架构再评估（2026-11-06 搁置）**：IP5353+2P+3.3V buck-boost（D）vs 现有 2S 三芯片（A）——评估记录见 [电源选型对比.md](datasheet/电源选型对比.md) §8（IP2368 已核对否决）。**触发条件：原理图已完成（2026-11-12），可做反向对照决策**；届时待决：D 路线 buck-boost 选型、PA droop/尾段纹波实测口径、VOUT 常开验证、2P 电池规格选择
 - [ ] **接收机 LDO 选型搁置**（随接收机整机板）：口径 ≥300mA、压差 ≤0.4V；候选 ME6211C33/XC6204/RT9013，AMS1117 压差 1.1V 出局
 
 ## 4. 二/三阶段功能（需求届时入 PRD-stage-2/3）

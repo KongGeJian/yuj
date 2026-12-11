@@ -19,15 +19,16 @@ yuj/
 ├── CLAUDE.md            # 本文件：统筹入口
 ├── README.md            # 项目对外介绍
 ├── docs/
+│   ├── ai-coding/law.md # 项目总规范
 │   ├── index.md         # 文档地图
-│   ├── todo.md          # 待办事项（执行台账）
 │   ├── prd/             # 阶段 PRD（需求单一真源，防目标偏离）
 │   ├── architecture.md  # 系统架构 + UI/交互设计
 │   ├── protocol.md      # 链路协议（两端共同）
 │   ├── parts.md         # 元器件与成品模块选型库
 │   ├── pcb.md           # PCB 设计要点 + 两板硬件详设
+│   ├── acceptance-checklist.md  # 验收清单（联调；单端在各子项目 docs）
 │   ├── datasheet/       # 元件数据手册/规格书（文件名=型号）
-│   └── ai-coding/law.md # 项目总规范
+│   └── todo.md          # 待办事项（执行台账）
 ├── yuj-common/          # 链路协议公共库（纯源码，双端软件共享）
 │   └── docs/ai-coding/law.md
 ├── yuj-core/            # 遥控终端嵌入式软件（ESP-IDF + LVGL）
@@ -35,7 +36,9 @@ yuj/
 ├── yuj-rx/              # 接收机嵌入式软件（STM32F103, CMake）
 │   └── docs/ai-coding/law.md
 └── hw/                  # 嘉立创EDA 工程（.eprj3 文件夹化，Git 友好）
-    └── yuj-core/        # 遥控终端整机板（sch/pcb/panel）
+    ├── yuj-core/        # 遥控终端整机板（sch/pcb/panel）
+    ├── yuj-rx/          # 接收机端整机板（sch/pcb/panel）
+    └── review/          # 硬件设计评审记录
 ```
 
 ## 3. 规范体系（动手前必读）

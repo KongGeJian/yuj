@@ -86,6 +86,7 @@
 - [ ] 动硬件设计 → `docs/parts.md` / `docs/pcb.md` / 模块文档同步
 - [ ] 新公共符号带 `yj_` 前缀且头文件有注释契约
 - [ ] 无铁律违规（依赖方向 / HAL 穿透）
+- [ ] 文档一致性：父子/同层文档无矛盾，旧命名/旧版本号已清零（§5.3 自检）
 
 ## 4. 版本规范
 
@@ -107,6 +108,7 @@
 | 手段适配 | 对比/清单→表格，并列→列表，层级→缩进，流程→图，接口/命令→代码片段；文字是最后手段 |
 | 重点凸显 | 触发条件、零改动、新增项、⚠ 待核对用**加粗**标出，其余克制 |
 | 篇幅克制 | 10 秒抓住全貌：开头一句话+表格；每多一段话，注意力稀释一分 |
+| **跨文档一致性** | **所有文档之间保证一致，尤其是父子关系文档**：父文档定结论，子文档引用不复制；任一侧改动后回扫关联文档，矛盾以上层真源为准并同步修正 |
 
 ### 5.2 统一格式
 
@@ -133,6 +135,18 @@
 | 元件/模块选型 | `docs/parts.md`（数据手册入 `docs/datasheet/`） |
 | PCB 决策 | `docs/pcb.md`（单一真源，含两板详设） |
 | 新增待办 | `docs/todo.md`（按 §5.4 生命周期管理） |
+
+**一致性自检（改动后按层回扫）**：
+
+| 层 | 检查范围 |
+|---|---|
+| 最外层 | 根 `README.md`、`CLAUDE.md`、`docs/`（index/architecture/protocol/parts/pcb/todo/PRD/acceptance-checklist） |
+| 子项目层 | `yuj-core` / `yuj-rx` 的 `README.md` + `docs/`（getting-started/project-skeleton/system-design/acceptance-checklist/ai-coding） |
+| 代码层 | 文档中的引脚/命令/宏/版本/文件名与代码一致 |
+
+- 父文档（PRD → architecture → 子项目详设）结论变更时，逐层向下核对；子文档不得与上层矛盾，也不得反向复制上层内容
+- 同层文档之间（README ↔ docs、index ↔ 各文档）的链接、命名、术语、版本号保持一致
+- 命名/版本/清单类改动（如 self-test、acceptance-checklist、tag 规则）必须全仓检索旧称并清零 |
 
 ### 5.4 todo 生命周期
 
