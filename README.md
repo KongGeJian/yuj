@@ -102,7 +102,7 @@ STM32F103C8T6 裸机固件（CMake + arm-none-eabi-gcc）。**链路从站**（T
 | 模块 | 工具链 |
 | --- | --- |
 | yuj-core | ESP-IDF v6.1.1（LVGL 9.6 经组件管理器） |
-| yuj-rx | arm-none-eabi-gcc + CMake + Ninja |
+| yuj-rx | arm-none-eabi-gcc + CMake（STM32CubeF1 HAL） |
 | yuj-common | 任意 Host 编译器（纯源码库，桌面跑单测） |
 
 > 各模块构建/烧录命令与自检步骤见 [yuj-core/README.md](./yuj-core/README.md)、[yuj-rx/README.md](./yuj-rx/README.md)；链路协议库见 [yuj-common](./yuj-common/)。

@@ -28,7 +28,7 @@
 | 环境 | 风格 |
 |---|---|
 | yuj-core（ESP-IDF） | `esp_err_t` + `ESP_RETURN_ON_ERROR` |
-| yuj-rx（裸机） | `RX_OK(0)` / `RX_ERR_xxx(-n)` |
+| yuj-rx（裸机 + ST HAL） | HAL API 用 `HAL_StatusTypeDef`；自有 API 二值结果用 `bool`，多状态用具体枚举 |
 | 中断上下文 | 永不阻塞、不打印，只置标志/写环形缓冲 |
 
 ### 1.4 测试纪律

@@ -1,6 +1,6 @@
 # 联调验收清单 - acceptance-checklist.md（joint）
 
-> 现状（2026-12-11）：core 服务层/UI/硬件自检（self-test）已完成、链路为占位实现；rx P2–P5 已完成。待双板 joint 按本清单逐项验证。
+> 现状（2026-12-11）：core 服务层/UI/硬件自检（self-test）与 core↔rx 链路 P3–P5、rx P2–P5 均已实现。待双板 joint 按本清单逐项验证。
 
 > 作用域：**双板联调**（yuj-core ↔ yuj-rx）与跨模块验收；单端项见 [yuj-core](../yuj-core/docs/acceptance-checklist.md) / [yuj-rx](../yuj-rx/docs/acceptance-checklist.md) 清单。
 > 生命周期与 [todo.md](todo.md) 一致：通过后回写 PRD/protocol/system-design，完成项按 todo 生命周期删除。
@@ -23,7 +23,7 @@
 |---|---|---|---|
 | J-8 | 摇杆→载具 | rx PA0–PA7 脉宽随 A 页面镜像实时变化 | |
 | J-9 | UI 链路信息 | 状态栏 LQ/在线状态随断链切换；B 页仪表同步 | |
-| J-10 | 低电联动 | 遥控端低电事件 → 震动/提示音；rx 心跳电压同步显示 | |
+| J-10 | 低电联动 | 遥控端低电事件 → 震动/提示音；rx 心跳电压同步显示（**原型 rx 无分压，batt=0；电压项随整机板 ADC**） | |
 
 ## 3. 记录规范
 

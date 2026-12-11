@@ -28,7 +28,7 @@
 ### 3.1 core（每秒一行）
 
 ```text
-link tx=<n> tx_fail=<n> rx=<n> hop=<n> ch=<n> echo_mismatch=<n> lq_down=<n> lq_up=<n> batt=<n>.<nn>V link=<0|1> bind=<0..4> valid=<0|1>
+link tx=<n> tx_fail=<n> rx=<n> hop=<n> ch=<n> echo_mismatch=<n> lq_down=<n> lq_up=<n> batt=<n>.<nn>V link=<0|1> bind=<0..4> valid=<0|1> stored=<0|1>
 ```
 
 | 字段 | 正常表现 |
@@ -42,7 +42,8 @@ link tx=<n> tx_fail=<n> rx=<n> hop=<n> ch=<n> echo_mismatch=<n> lq_down=<n> lq_u
 | lq_down / lq_up | ≈100（下行/上行实收率 %）；lq_down 启动后首个完整窗口前为 0 |
 | link | **1**（1s 内有心跳） |
 | bind | 绑定状态：0 idle / 1 running / 2 ok / 3 timeout / 4 error；稳态为 **0**（沿用 NVS）或 **2**（本次上电绑定成功） |
-| valid | 绑定记录有效（1）；首次 NVS 无记录时为 0，随即自动绑定 |
+| valid | 本次上电已应用绑定（1）；首次 NVS 无记录时为 0，随即自动绑定 |
+| stored | NVS 中确有绑定记录（1）；与 valid 一起看：valid=1/stored=0 表示保存失败 |
 | batt | 原型 rx 无电池采样（回传 0），显示 `0.00V` 属正常 |
 
 ### 3.2 rx（每 2s 一行）
