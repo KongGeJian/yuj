@@ -1,0 +1,24 @@
+# 构建产物
+build/
+build-*/
+out/
+*.bin
+*.hex
+*.elf
+*.map
+
+# 编译中间件
+*.o
+*.d
+*.su
+
+# CMake / 工具链缓存
+compile_commands.json
+CMakeCache.txt
+CMakeFiles/
+cmake_install.cmake
+.cache/
+
+# 编辑器
+.vscode/
+.DS_Store
