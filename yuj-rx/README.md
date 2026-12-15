@@ -9,8 +9,9 @@ STM32CubeF1 HAL + CMake。2.4GHz nRF24 TDMA 从站，4ms 应答拍、8 路 PWM �
 - 主控芯片：STM32F103C8T6（Cortex-M3，64KB Flash / 20KB RAM）
 - 驱动框架：STM32CubeF1 v1.8.7（HAL 为主，LL 按需；源码已入库 `Drivers/`）
 - 工具链：Arm GNU Toolchain 13.2.1（`arm-gcc-bin@13`）+ CMake ≥ 3.20
-- 烧录：stlink（`st-flash`）
-- 运行环境：无 RTOS（前后台裸机）；newlib-nano + nosys
+- 烧录/调试：STM32CubeCLT 自带 `STM32_Programmer_CLI` + `ST-LINK_gdbserver`（不装 GUI；不装 stlink）
+- 运行环境：无 RTOS（前后台裸机）；newlib-nano
+- 配置（可选）：STM32CubeMX 维护 `.ioc`（不参与构建）
 
 ## 2. 项目架构 & 结构
 
@@ -18,20 +19,21 @@ STM32CubeF1 HAL + CMake。2.4GHz nRF24 TDMA 从站，4ms 应答拍、8 路 PWM �
 
 ```text
 yuj-rx/
-├── docs/        # 文档库
-├── Core/        # CubeMX 生成区：main.c（MX_*_Init + 主循环）、stm32f1xx_it.c、
-│                # stm32f1xx_hal_msp.c、syscalls.c、timebase.c、Startup/（ST 官方启动文件）
+├── CMakeLists.txt / CMakePresets.json   # 根构建脚本 + Debug/Release 预设
+├── cmake/       # gcc-arm-none-eabi.cmake（工具链）+ stm32cubemx/（手写 Cube 源清单）
+├── startup_stm32f103xb.s                # ST 官方启动文件
+├── STM32F103C8Tx_FLASH.ld               # 链接脚本：63K Flash（末页 1K 留配置）+ 20K RAM
+├── Core/        # CubeMX 生成区：main（USER CODE 槽）/gpio/it/hal_msp/sysmem/syscalls/system
 ├── Drivers/     # vendored STM32CubeF1：CMSIS + STM32F1xx_HAL_Driver（仅用到的模块）
-├── App/         # 业务与器件驱动（不参与 CubeMX 生成）
-├── linker/      # 链接脚本：63K Flash（末页 1K 留配置区）+ 20K RAM
+├── App/         # 手写业务与器件驱动（app.c/timebase/link/nrf24/pwm/flashcfg/console）
 └── docs/
 ```
 
 | 层 | 内容 | 规则 |
 |---|---|---|
-| 初始化/中断（`Core/`） | `MX_*_Init`、`stm32f1xx_it.c`、MSP 时钟、时基 | 只经 HAL；业务 ISR 只置标志 |
+| 初始化/中断（`Core/`） | `MX_*_Init`、`stm32f1xx_it.c`、MSP 时钟；业务入口 `USER CODE 槽`（`app_init`/`app_loop`） | 只经 HAL；业务 ISR 只置标志 |
 | 器件驱动（`App/`） | `nrf24`（SPI1 9MHz）、`pwm`（TIM2/4）、`flashcfg`（FLASH 末页）、`console`（UART1） | 只用 HAL API 与 `main.h` 句柄，不碰寄存器 |
-| 业务（`App/`） | `link`：4ms 拍收帧/心跳、绑定、failsafe、追信道/扫频 | 驱动 API + `yuj-common` 协议 |
+| 业务（`App/`） | `app.c` 入口与主循环、`timebase`（DWT/ms）、`link`：4ms 拍收帧/心跳、绑定、failsafe、追信道/扫频 | 驱动 API + `yuj-common` 协议 |
 
 依赖单向：`yuj-common ← yuj-rx`（铁律）；调用方向 `main → App → HAL → 寄存器`。
 
@@ -39,17 +41,16 @@ yuj-rx/
 
 > 环境安装、接线与排障见 [快速开始](docs/getting-started.md)，本节只列日常命令。
 
-以下命令在**仓库根目录**执行：
+前置：工具链（`arm-none-eabi-gcc`/`cmake`/`ninja`/`STM32_Programmer_CLI`）在 PATH 中，安装见 [getting-started](docs/getting-started.md) §3（macOS 与 Windows 同一方案）。以下命令在**仓库根目录**执行：
 
 ```bash
 cd yuj-rx
-cmake -S . -B build -G "Unix Makefiles" -DCMAKE_TOOLCHAIN_FILE=arm-none-eabi.cmake
-cmake --build build
-st-flash write build/yuj-rx.bin 0x08000000   # 或: st-flash --format ihex write build/yuj-rx.hex
-st-flash reset
-ls /dev/cu.usbserial* 2>/dev/null || echo "no device"   # 先确认设备名（可能列出多个）
-screen /dev/cu.usbserial-XXXX 115200   # 退出：Ctrl-A 然后 K
+cmake --preset Debug
+cmake --build --preset Debug          # 交付/体积敏感用 --preset Release
+STM32_Programmer_CLI -c port=SWD -w build/Debug/yuj-rx.hex -rst
 ```
+
+串口 115200 8N1：VS Code Serial Monitor（macOS `/dev/cu.usbserial-*`，Windows `COMx`）或终端工具，详见 getting-started §7。
 
 串口命令（115200 8N1）：
 

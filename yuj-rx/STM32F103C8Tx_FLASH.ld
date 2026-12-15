@@ -7,6 +7,7 @@ MEMORY
 }
 
 _estack = ORIGIN(RAM) + LENGTH(RAM);
+_Min_Stack_Size = 0x800;  /* 保留 MSP 栈；sysmem.c 的堆上限据此计算 */
 
 SECTIONS
 {

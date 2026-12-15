@@ -7,55 +7,69 @@
 
 | 组件 | 版本 | 约束 / 依据 |
 |---|---|---|
-| Arm GNU Toolchain | 13.2.1（`arm-gcc-bin@13`） | **必须含 newlib**（`nano.specs`）；安装见 getting-started §2 |
-| CMake | ≥ 3.20 | `CMakeLists.txt` 的 `cmake_minimum_required` |
-| stlink（st-flash） | 1.9（≥ 1.7 可用） | 烧录 |
+| 编译工具链 | Arm GNU Toolchain **≥ 13.2（必须含 newlib）** | **STM32CubeCLT**（Windows/macOS 均支持）内置；或等价的独立安装；见 getting-started §3 |
+| 构建 | **CMake ≥ 3.22 + Ninja** | `CMakePresets.json` 预设 `Debug`/`Release`（两平台同命令）；CubeCLT 新版内含（缺则单独装） |
+| 烧录/调试服务 | `STM32_Programmer_CLI` + `ST-LINK_gdbserver` | CubeCLT 自带；GUI 版不安装 |
 | RTOS | **无** | 前后台裸机（[law §1](ai-coding/law.md)）；20KB RAM 与确定性优先 |
 | 驱动框架 | **STM32CubeF1 v1.8.7**（HAL 为主，LL 按需） | ST 官方；HAL 驱动 BSD-3-Clause、CMSIS device Apache-2.0 |
 | Cube 组件版本 | hal_driver **v1.1.10** / cmsis_device_f1 **v4.3.5** / cmsis_core **v5.9.0** | 版本钉死，`Drivers/` 源码入库，离线可构建 |
-| 配置真源 | STM32CubeMX `.ioc` | 生成时钟/引脚/外设初始化；当前 `MX_*_Init` 按同风格手写，CubeMX 落地后生成校验 |
-| 第三方固件 | newlib-nano + nosys 桩 | 无其它依赖 |
+| 配置工具（可选） | STM32CubeMX | 维护 `.ioc`；改接线/外设或新建工程时生成 `Core/`+`Drivers/`，`App/` 手写不受影响；日常构建不依赖它 |
+| 配置真源 | **`yuj-rx.ioc`（CubeMX 维护）+ 手写 `MX_*_Init`** | CubeMX 为**可选**工具：改接线/外设或新建工程时使用；生成代码只作对照，不覆盖手写 `Core/`；日常构建不依赖它 |
+| 第三方固件 | newlib-nano（`nano.specs`） | 无其它依赖 |
 
 ## 2. 目录结构
 
+> 布局对齐 STM32CubeMX 生成的 CMake 工程；差异见下表“本项目差异”。
+
 ```text
 yuj-rx/
-├── CMakeLists.txt          # 构建入口：源文件清单、编译/链接选项、bin 后处理
-├── arm-none-eabi.cmake     # 交叉工具链文件
-├── yuj-rx.ioc              # CubeMX 配置真源（CubeMX 落地后生成并入库）
-├── Core/
-│   ├── Inc/                # main.h（句柄/引脚）、stm32f1xx_hal_conf.h、stm32f1xx_it.h
-│   ├── Src/                # main.c（初始化+主循环）、stm32f1xx_it.c（中断）、
-│   │                       # stm32f1xx_hal_msp.c（外设时钟/NVIC）、syscalls.c、timebase.c（DWT/ms 时基）
-│   └── Startup/            # ST 官方 startup_stm32f103xb.s
-├── App/                    # 业务与器件驱动（不参与 CubeMX 生成）
-│   ├── Inc/                # link/nrf24/pwm/flashcfg/console/yjr_irq
+├── CMakeLists.txt          # 根构建脚本（标准薄壳）：用户源、严格告警、bin/hex 后处理
+├── yuj-rx.ioc              # CubeMX 配置真源（可选工具维护，见 §1/§2）
+├── CMakePresets.json       # 预设 Debug / Release（Ninja + cmake/gcc-arm-none-eabi.cmake）
+├── cmake/
+│   ├── gcc-arm-none-eabi.cmake    # GCC 工具链配置（对齐 CubeMX 生成版）
+│   └── stm32cubemx/CMakeLists.txt # 手写的 Cube 源清单（初始化/中断/HAL/符号/包含）
+├── startup_stm32f103xb.s          # ST 官方启动文件（根目录，CubeMX 约定）
+├── STM32F103C8Tx_FLASH.ld         # 链接脚本：63K Flash（末页 1K 留配置）+ 20K RAM
+├── Core/                   # CubeMX 生成区（当前按生成风格手写）
+│   ├── Inc/                # main.h（句柄/引脚）、gpio.h、stm32f1xx_hal_conf.h、stm32f1xx_it.h
+│   └── Src/                # main.c（MX_*_Init + USER CODE 槽：app_init/app_loop）、gpio.c、
+│                           # stm32f1xx_it.c、stm32f1xx_hal_msp.c、sysmem.c、syscalls.c、
+│                           # system_stm32f1xx.c
+├── App/                    # 手写业务与器件驱动（不参与 CubeMX 生成）
+│   ├── Inc/                # app/timebase/link/nrf24/pwm/flashcfg/console/yjr_irq
 │   └── Src/
 ├── Drivers/                # vendored STM32CubeF1：CMSIS + STM32F1xx_HAL_Driver（仅用到的模块）
-├── linker/stm32f103c8.ld   # 63K Flash（末页 1K 留配置）+ 20K RAM
 ├── docs/                   # 本目录文档 + ai-coding/law.md
-└── build/                  # 产物，不入库（.gitignore）
+└── build/<Debug|Release>/  # 产物，不入库（.gitignore）
 ```
 
 | 层 | 位置 | 规则 |
 |---|---|---|
-| 外设初始化 | `Core/Src/main.c` 的 `MX_*_Init` + `*_hal_msp.c` | 只在 CubeMX 生成区改；引脚宏在 `main.h` |
+| 外设初始化 | `Core/Src/main.c` 的 `MX_*_Init`、`gpio.c`、`*_hal_msp.c` | CubeMX 生成区；业务只经 `main.c` 的 USER CODE 槽调用 `app_init()`/`app_loop()` |
 | 中断 | `Core/Src/stm32f1xx_it.c` | 业务 ISR 只调 `yjr_link_tick_1ms()` 之类置标志函数 |
-| 器件驱动/业务 | `App/` | 只用 HAL API 与 `main.h` 句柄，**不直接操作寄存器**（law §6） |
+| 器件驱动/业务 | `App/`（`app.c` 入口 + 各驱动） | 手写；只用 HAL API 与 `main.h` 句柄，**不直接操作寄存器**（law §5） |
+
+| 本项目差异（有意识偏离） | 原因 |
+|---|---|
+| `.ioc` + CubeMX 生成 `Core/`/`Drivers/`；`App/` 手写；`main.c` 用 USER CODE 槽 | 业务与 Cube 生成物分离，重生成不丢业务；CubeMX 为可选工具 |
+| `App/` 独立目录 | 业务与器件驱动不混入 `Core/Src`，边界清晰 |
+| `Debug`/`Release` 双预设 | 对齐 CubeMX；交付用 Release（`-Os`） |
+| 额外产出 bin/hex | 现场烧录与产线使用（CubeMX 默认只有 elf） |
 
 ## 3. 构建原理
 
 ```text
-arm-none-eabi.cmake → CMake → yuj-rx.elf → objcopy → yuj-rx.bin（+ yuj-rx.map）
+CMakePresets（Debug|Release）→ CMake + Ninja → yuj-rx.elf → objcopy → .bin/.hex（+ .map）
 ```
 
 | 环节 | 实现 |
 |---|---|
-| 工具链文件 | `Generic` / `arm`，`arm-none-eabi-gcc`，试编译按静态库处理 |
-| 编译选项 | `-mcpu=cortex-m3 -mthumb -O2 -g -ffreestanding -fno-common -Wall -Wextra -Werror`；**vendored ST 源文件加 `-w`**（上游非零告警，-Werror 不适用） |
-| 链接脚本 | Flash **63K** @ `0x08000000`（末页 1K 留 flashcfg）、RAM 20K @ `0x20000000`；ST 启动文件向量表置于 `.isr_vector` |
-| C 库 | `-nostartfiles`（ST startup）+ `nano.specs` + `nosys.specs`；`syscalls.c` 提供 `_write/_sbrk/_init/_fini` 桩 |
-| 输出路径 | `_write` → UART1；`_sbrk` 预留 2KB 栈；运行时**不使用堆**（链路禁 malloc） |
+| 工具链文件 | `cmake/gcc-arm-none-eabi.cmake`（`Generic`/`arm`，试编译按静态库处理） |
+| 编译选项 | `-mcpu=cortex-m3 -mthumb -Wall -fdata-sections -ffunction-sections`；Debug `-O0 -g3`、Release `-Os -g0`；**自有代码另加 `-Wextra -Werror`**，vendored ST 源 `-w` |
+| 链接脚本 | `STM32F103C8Tx_FLASH.ld`：Flash **63K** @ `0x08000000`（末页 1K 留 flashcfg）、RAM 20K @ `0x20000000`；ST 启动文件向量表置于 `.isr_vector` |
+| C 库 | `nano.specs`；`syscalls.c` 提供 `_write` 等系统调用，`sysmem.c` 提供 `_sbrk`（堆上限 = `_Min_Stack_Size` 之下的空间）；运行时**不使用堆**（链路禁 malloc） |
+| 内存报告 | `-Wl,--print-memory-usage`（每次链接打印 FLASH/RAM 占比） |
 | 裁剪 | `-Wl,--gc-sections`，未引用段不占镜像 |
 
 ## 4. 依赖纪律
@@ -74,5 +88,5 @@ arm-none-eabi.cmake → CMake → yuj-rx.elf → objcopy → yuj-rx.bin（+ yuj-
 | 编译告警 | `-Wall -Wextra -Werror`，零告警入库 |
 | Host 单测 | 协议逻辑全部在 yuj-common（Host + CTest）；rx 侧不建 Host 测试 |
 | 上板冒烟 | 心跳 + `radio` + `pwm` 三命令，清单见 [system-design §7](system-design.md) |
-| 体积 | 迁移基线 text 21.3KB / bss 0.9KB（63KB Flash、20KB RAM 上限）；每次改动 CI 输出 size |
+| 体积 | 基线：Debug text 26.9KB / Release 19.3KB，bss 0.9KB（63KB Flash、20KB RAM 上限）；每次链接打印占比 |
 | 版本纪律 | 协议版本双端断言；模块版本独立演进 |

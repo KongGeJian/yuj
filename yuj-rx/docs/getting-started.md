@@ -1,84 +1,158 @@
 # 快速上手 - getting-started.md
 
-> 目标：从零复现 yuj-rx 原型（Blue Pill + E01），跑通构建、烧录与串口命令。
-> 适用范围：**macOS**（Windows / Linux 命令按官方文档调整）。
-> 接线单一真源：[prototype-wiring.md](prototype-wiring.md)；工程结构见 [project-skeleton.md](project-skeleton.md)。
+> 目标：从零复现 yuj-rx 原型（Blue Pill + E01），跑通构建、烧录、调试与串口命令。
+> 适用范围：**macOS 与 Windows 10/11 同一套方案**——VS Code（前端）+ 命令行工具链 + ST-Link；两平台命令与 VS Code 配置完全一致，仅安装方式不同。
+> STM32F103 官方文档：https://www.st.com.cn/zh/microcontrollers-microprocessors/stm32f103.html
 
-## 1. 硬件准备
+## 1. 方案总览
+
+```text
+VS Code（CMake Tools / Cortex-Debug / Serial Monitor）
+   └─ CMake + Ninja  ──▶  arm-none-eabi-gcc + newlib  ──▶  yuj-rx.elf/.bin/.hex
+                                   ├─ ST-LINK GDB Server（调试）
+                                   └─ STM32_Programmer_CLI（烧录）
+```
+
+| 角色 | 工具 | Windows 10/11 | macOS |
+|---|---|---|---|
+| 编辑/调试前端 | VS Code + 扩展 | 同 | 同 |
+| 编译器 + 构建 | arm-none-eabi-gcc（带 newlib）、CMake ≥3.21、Ninja | **STM32CubeCLT** 一次装齐 | **STM32CubeCLT**；也可用等价 brew 组合 |
+| 烧录 / 调试服务 | `STM32_Programmer_CLI`、`ST-LINK_gdbserver` | STM32CubeCLT 内含 | 同（CubeCLT 内含；或单独装 CubeProgrammer GUI版） |
+| 配置生成（**可选**） | STM32CubeMX（维护 `.ioc`，不参与构建） | 同 | 同 |
+| 串口 | VS Code Serial Monitor（备选见 §7） | 同 | 同 |
+| USB 驱动 | ST-Link、CH340/CP2102 | 需要安装 | 免驱 |
+
+> **yuj-rx 工具选型**：VS Code + **STM32CubeCLT**（构建/烧录/调试服务）+ **STM32CubeMX（可选，仅维护 `.ioc`）**；CMake 与 yuj-core 共用。
+> 两平台都安装 STM32CubeCLT（官方支持 Windows / Linux / macOS 64-bit），一次获得 GNU 工具链、GDB、Programmer 与 SVD。macOS 也可沿用等价的 brew 组合（见 §3.2 方案 B）。两平台的构建、烧录命令与 VS Code 配置**逐字相同**。
+
+VS Code 扩展（两平台一致）：
+
+| 扩展 | 用途 |
+|---|---|
+| `ms-vscode.cmake-tools` | 读取 `CMakePresets.json`、配置/构建 |
+| `ms-vscode.cpptools` | 代码补全、跳转 |
+| `marus25.cortex-debug` | ST-Link 断点调试 |
+| `ms-vscode.vscode-serial-monitor` | 串口终端（或者独立串口app也可以） |
+
+## 2. 硬件准备
 
 | 器件 | 数量 | 说明 |
 |---|---|---|
-| Blue Pill（STM32F103C8T6） | 1 | 原型主控 |
+| Blue Pill（STM32F103C8T6） | 1 | 原型主控；BOOT0 跳线置 **0** |
 | E01-ML01DP5（nRF24L01+ PA/LNA） | 1 | **只接 3.3V**，接 5V 即损坏 |
-| ST-Link | 1 | SWD 烧录与调试 |
-| USB-TTL（3.3V 电平） | 1 | CH340 / CP2102 均可 |
+| ST-Link | 1 | SWD 烧录与调试；Windows 需装 ST-Link 驱动（随 CubeCLT/CubeProgrammer） |
+| USB-TTL（3.3V 电平） | 1 | CH340 / CP2102；Windows 需对应驱动 |
 | 面包板 + 杜邦线 | — | — |
 
 > **上电输出**：INIT 状态 8 路不输出（P5 已实现，见 [system-design.md](system-design.md) §5），收到首个有效控制帧后才放行；调试时用 `pwm` 命令会直接改 CCR，上电前**勿接电调/舵机**，或先确认脉宽。
 
-## 2. 安装工具链
+## 3. 安装工具链
+
+### 3.1 Windows 10/11
+
+1. 安装 **STM32CubeCLT**（ST 官网 Windows 版）。新版已含 CMake/Ninja；若安装目录没有，再单独安装（`winget install Kitware.CMake Ninja-build.Ninja`）。把以下目录加入系统 PATH（或使用安装包提供的环境命令行）：
+   - `<CubeCLT 安装目录>\GNU-tools-for-STM32\bin`
+   - `<CubeCLT 安装目录>\CMake\bin`
+   - `<CubeCLT 安装目录>\Ninja\bin`
+   - `<CubeCLT 安装目录>\STM32CubeProgrammer\bin`
+   - `<CubeCLT 安装目录>\STLink-gdb-server\bin`
+2. 安装 **VS Code** 与 §1 的 4 个扩展。
+3. 安装 ST-Link / CH340 驱动（CubeProgrammer 安装时勾选 ST-Link 驱动）。
+
+### 3.2 macOS
+
+安装 **STM32CubeCLT**（ST 官网，官方支持 macOS 64-bit）。macOS 装到 **`/opt/ST/STM32CubeCLT_<版本>/`**（不是 `/Applications`），先用 `find` 定位再入 PATH：
 
 ```sh
-brew tap osx-cross/arm
-brew install osx-cross/arm/arm-gcc-bin@13 stlink
-export PATH=/opt/homebrew/opt/arm-gcc-bin@13/bin:$PATH
+find /opt/ST -maxdepth 5 -name "arm-none-eabi-gcc" 2>/dev/null
+find /opt/ST -maxdepth 5 -name "STM32_Programmer_CLI" 2>/dev/null
+find /opt/ST -maxdepth 5 -name "ST-LINK_gdbserver" 2>/dev/null
+# 典型结果：/opt/ST/STM32CubeCLT_1.23.0/GNU-tools-for-STM32/bin/arm-none-eabi-gcc
+# 把 GNU-tools-for-STM32/bin、CMake/bin、Ninja/bin、STM32CubeProgrammer/bin、
+# STLink-gdb-server/bin 追加到 ~/.zshrc 的 PATH
 ```
 
-| 组件 | 版本要求 | 说明 |
-|---|---|---|
-| Arm GNU Toolchain | **≥ 13.2，必须带 newlib** | `arm-gcc-bin@13`；固件使用 `nano.specs` / `nosys.specs` |
-| st-flash | **≥ 1.7** | 随 `stlink` 安装 |
-| CMake | ≥ 3.20 | 系统或 Homebrew 安装 |
+> **方案 B（等价，已有 brew 环境可直接沿用）**：`brew install cmake ninja` +
+> `brew install osx-cross/arm/arm-gcc-bin@13`（export 其 bin）。烧录/调试统一走 CubeCLT/CubeProgrammer CLI，不装 stlink。
+> 若 CubeCLT 版本未带 CMake/Ninja，也可用 brew 单独补齐，二者可并存。
 
-验证：`arm-none-eabi-gcc --version`、`st-flash --version`。
+> 想永久生效：macOS 追加到 `~/.zshrc`；Windows 用「系统属性 → 环境变量」。
+> 不加载 shell 配置的脚本/CI 环境也必须具备同样的 PATH，否则 CMake 报 `is not a full path and was not found in the PATH`。
 
-## 3. 接线
+### 3.3 验证（两平台相同）
+
+> CMake/Ninja 同时供 yuj-core（ESP-IDF）使用：brew 版保留，与 CubeCLT 自带版并存，PATH 先后两种组合均已验证可构建。
+
+```sh
+arm-none-eabi-gcc --version   # ≥ 13.2，且带 newlib
+cmake --version               # ≥ 3.21（CMakePresets 需要）
+ninja --version
+STM32_Programmer_CLI --version
+```
+
+### 3.4 CubeMX（可选，仅配置期使用）
+
+仅当**改接线/外设配置或新建工程**时使用；日常编译、烧录、调试不需要它。
+
+- **分工**：CubeMX 负责 `Core/`（`main.c`/`gpio.c`/`stm32f1xx_it.c`/`*_hal_msp.c`/`syscalls.c`/`sysmem.c`/`system_stm32f1xx.c`）与 `Drivers/`；**`App/` 全部手写**，不参与生成。
+- `.ioc` 入库为配置真源；改配置先改 `.ioc`，再让 CubeMX 重生成 `Core/`/`Drivers/`。
+- `Core/Src/main.c` 中业务入口只写在 `/* USER CODE BEGIN 2 */`（`app_init()`）与 `WHILE` 区（`app_loop()`），重生成时保留；业务逻辑都在 `App/`（`app.c`/`timebase.c`/`link.c` 等）。
+- 首次生成清单见 [docs/todo.md](../../docs/todo.md)（Blue Pill 原型配置）。
+
+## 4. 接线
 
 按 [prototype-wiring.md](prototype-wiring.md) 接线，本文不复述引脚表；**改接线先改代码再同步该表**。E01 仅 3.3V。
 
-## 4. 构建
+## 5. 构建
 
-以下命令在**仓库根目录**执行：
+仓库已提供 `CMakePresets.json`（预设 `Debug`/`Release`，Ninja + `cmake/gcc-arm-none-eabi.cmake`），两平台同一命令：
 
 ```bash
 cd yuj-rx
-cmake -S . -B build -G "Unix Makefiles" -DCMAKE_TOOLCHAIN_FILE=arm-none-eabi.cmake
-cmake --build build
+cmake --preset Debug          # 配置（等价于 -G Ninja -DCMAKE_TOOLCHAIN_FILE=cmake/gcc-arm-none-eabi.cmake）
+cmake --build --preset Debug  # 构建；交付/体积敏感时用 --preset Release（-Os）
 ```
+
+> 若旧 `build/` 用其它 generator（如 Makefiles），先删除 `build/` 再配置。
 
 | 产物 | 用途 |
 |---|---|
-| `build/yuj-rx.elf` | 调试符号（gdb / `st-util`） |
-| `build/yuj-rx.bin` | 裸二进制（**`st-flash` 默认用它**，地址由命令给） |
-| `build/yuj-rx.hex` | Intel HEX，**地址已内嵌**；给 STM32CubeProgrammer / 产线烧录 |
-| `build/yuj-rx.map` | 链接映射（体积/符号排查） |
+| `build/Debug/yuj-rx.elf` | 调试符号（Cortex-Debug / gdb） |
+| `build/Debug/yuj-rx.bin` | 裸二进制（烧录需显式地址） |
+| `build/Debug/yuj-rx.hex` | Intel HEX，**地址已内嵌**；交付/产线首选 |
+| `build/Debug/yuj-rx.map` | 链接映射（体积/符号排查） |
 
-## 5. 烧录
+**VS Code 内构建**：打开 `yuj-rx/` 目录，CMake Tools 自动识别 `CMakePresets.json`，选预设 `Debug`（或 `Release`）后 Build。建议在工作区设置（`.vscode/settings.json`，不入库）加：
 
-ST-Link 与 Blue Pill SWD 四线：3V3 / GND / SWDIO / SWCLK（对应 PA13/PA14）。
-
-```bash
-# 方式 A：bin + 显式地址（st-flash 默认）
-st-flash write build/yuj-rx.bin 0x08000000
-st-flash reset   # 烧录后复位运行
-
-# 方式 B：hex（地址已内嵌，无需给 0x08000000）
-st-flash --format ihex write build/yuj-rx.hex
-st-flash reset
+```json
+{
+  "cmake.useCMakePresets": "always",
+  "cmake.configureOnOpen": true
+}
 ```
 
-> 也可用 STM32CubeProgrammer 直接下载 `yuj-rx.hex` 或 `yuj-rx.elf`。
+## 6. 烧录
 
-## 6. 运行与调试
-
-USB-TTL 接 USART1，**115200 8N1**：
+SWD 四线：3.3V / GND / SWDIO（PA13）/ SWCLK（PA14），BOOT0=0，目标板供电。两平台同一命令：
 
 ```bash
-ls /dev/cu.usbserial* 2>/dev/null || echo "no device"   # 先确认设备名（可能列出多个）
-screen /dev/cu.usbserial-XXXX 115200   # 退出：Ctrl-A 然后 K
+# 推荐：hex（地址内嵌，无需给 0x08000000）
+STM32_Programmer_CLI -c port=SWD -w build/Debug/yuj-rx.hex -rst
+
+# 或：bin（需显式地址）
+STM32_Programmer_CLI -c port=SWD -w build/Debug/yuj-rx.bin 0x08000000 -rst
 ```
 
-上电打印 boot banner；运行中 PC13 每 1s 翻转（绑定/ failsafe 时加快），状态行每 2s 输出一次 `rx alive ...`。
+> GUI 不安装：统一用 CubeCLT 自带的 `STM32_Programmer_CLI` / `ST-LINK_gdbserver`。
+
+## 7. 运行与串口
+
+USB-TTL 接 USART1，**115200 8N1**（Blue Pill 自带 USB 口不连 USART1，必须用 USB-TTL）。
+
+- **VS Code**：Serial Monitor 扩展 → 选端口（macOS `/dev/cu.usbserial-*`，Windows `COMx`）→ 115200。
+- 终端备选：macOS `screen /dev/cu.usbserial-XXXX 115200`（退出 Ctrl-A 再 K）；Windows 用 PuTTY/Tera Term 打开 `COMx`。
+
+上电打印 boot banner；运行中 PC13 每 1s 翻转（绑定/failsafe 时加快），状态行每 2s 输出一次 `rx alive ...`。
 
 | 命令 | 作用 | 要点 |
 |---|---|---|
@@ -87,10 +161,38 @@ screen /dev/cu.usbserial-XXXX 115200   # 退出：Ctrl-A 然后 K
 | `pwm all <us>` | 8 路统一设置 | 同上 |
 | `radio` | nRF24 自检 | 打印 STATUS / CONFIG / RF_CH |
 
-## 7. 排障
+## 8. 调试（可选）
+
+Cortex-Debug + ST-LINK GDB Server（CubeCLT / CubeProgrammer 自带）。在 `yuj-rx/.vscode/launch.json`（不入库）加：
+
+```json
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Debug yuj-rx (ST-Link)",
+      "type": "cortex-debug",
+      "request": "launch",
+      "servertype": "stlink",
+      "device": "STM32F103C8",
+      "interface": "swd",
+      "executable": "${workspaceFolder}/build/Debug/yuj-rx.elf",
+      "runToEntryPoint": "main",
+      "cwd": "${workspaceFolder}"
+    }
+  ]
+}
+```
+
+> 若 `ST-LINK_gdbserver` 不在 PATH，加 `"stlinkPath": "<CubeCLT 的 bin 路径>/ST-LINK_gdbserver"`（Windows 带 `.exe`）。
+
+## 9. 排障
 
 | 现象 | 排查 |
 |---|---|
-| 串口无输出 | PA9/PA10 是否交叉（PA9 TX→TTL RXD，PA10 RX←TTL TXD）；波特率 115200 8N1；USB-TTL 是否 3.3V 电平 |
+| CMake 报 `is not a full path and was not found in the PATH` | `arm-none-eabi-gcc` 不在 PATH：Windows 检查 CubeCLT 各 bin 是否入 PATH；macOS 检查 §3.2 的 `export`（脚本环境不读 `~/.zshrc`） |
+| `ninja: command not found` | Windows 把 CubeCLT 的 `Ninja\bin` 加入 PATH；macOS `brew install ninja` |
+| `STM32_Programmer_CLI` 找不到 | 把 CubeCLT/Programmer 的 `bin` 加入 PATH，或用全路径调用 |
+| ST-Link 连接失败 | SWD 四线、目标板供电、BOOT0=0；Windows 装 ST-Link 驱动、换 USB 口/线；macOS 看系统报告是否枚举到 ST-Link |
+| 串口无输出 | PA9/PA10 是否交叉（PA9 TX→TTL RXD，PA10 RX←TTL TXD）；115200 8N1；USB-TTL 是否 3.3V 电平；Windows 确认 COM 口号与驱动 |
 | `radio` 读到全 `0x00` / `0xFF` | E01 供电（**只接 3.3V**、共地）、SPI1 接线（PA5/PA6/PA7）、CSN(PA4)/CE(PB0)；正常应为复位默认值（STATUS=0x0E、CONFIG=0x08、RF_CH=0x02） |
-| st-flash 找不到设备 | SWD 四线、目标板供电、重插 ST-Link；Linux 另需 udev 权限 |

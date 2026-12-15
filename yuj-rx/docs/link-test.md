@@ -8,7 +8,7 @@
 | 板卡 | 烧录/供电 | 观测 |
 |---|---|---|
 | core 整机板 | USB 供电；`idf.py -p /dev/cu.usbmodem* flash monitor` | USB 串口日志，每秒一行 `yjc` link 状态 |
-| rx Blue Pill | ST-Link：`st-flash write build/yuj-rx.bin 0x08000000`；**3.3V 供电** | USB-TTL（USART1，**115200 8N1**）打印；PC13 心跳、PA0 PWM |
+| rx Blue Pill | ST-Link：`STM32_Programmer_CLI -c port=SWD -w build/Debug/yuj-rx.hex -rst`；**3.3V 供电** | USB-TTL（USART1，**115200 8N1**）打印；PC13 心跳、PA0 PWM |
 | E01 ×2 | **仅 3.3V**，共地，天线远离金属 | — |
 
 > 构建/烧录见 [getting-started.md](getting-started.md)（cwd=yuj-rx）。

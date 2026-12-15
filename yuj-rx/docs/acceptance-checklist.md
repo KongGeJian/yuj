@@ -5,7 +5,7 @@
 
 ## 0. 烧录与启动
 
-- [ ] `st-flash write build/yuj-rx.bin 0x08000000` 后复位，串口 115200 打印 boot banner 与 2s 心跳行
+- [ ] 按 getting-started §6 烧录（`STM32_Programmer_CLI -c port=SWD -w build/Debug/yuj-rx.hex -rst`）后复位，串口 115200 打印 boot banner 与 2s 心跳行
 - [ ] PC13 心跳 1Hz；IWDG 不误复位
 
 ## 1. 外设独立功能

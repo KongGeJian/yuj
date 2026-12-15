@@ -1,16 +1,13 @@
+/* CubeMX 生成区（本项目暂无 .ioc，按生成风格手写）：本文件只做时钟/外设初始化与
+ * 主循环骨架；业务初始化与循环在 App/（app.c），通过下面的 USER CODE 区接入。 */
 #include "main.h"
 
-#include <stdbool.h>
-#include <stdio.h>
-#include <string.h>
+#include "app.h"
+#include "gpio.h"
 
-#include "console.h"
-#include "flashcfg.h"
-#include "link.h"
-#include "nrf24.h"
-#include "pwm.h"
-#include "timebase.h"
-#include "yj_link.h"
+/* USER CODE BEGIN Includes */
+
+/* USER CODE END Includes */
 
 SPI_HandleTypeDef hspi1;
 TIM_HandleTypeDef htim2;
@@ -19,7 +16,6 @@ UART_HandleTypeDef huart1;
 IWDG_HandleTypeDef hiwdg;
 
 static void SystemClock_Config(void);
-static void MX_GPIO_Init(void);
 static void MX_SPI1_Init(void);
 static void MX_TIM2_Init(void);
 static void MX_TIM4_Init(void);
@@ -56,72 +52,6 @@ static void SystemClock_Config(void)
     if (HAL_RCC_ClockConfig(&clk, FLASH_LATENCY_2) != HAL_OK) {
         Error_Handler();
     }
-}
-
-static void MX_GPIO_Init(void)
-{
-    GPIO_InitTypeDef g = {0};
-
-    __HAL_RCC_GPIOA_CLK_ENABLE();
-    __HAL_RCC_GPIOB_CLK_ENABLE();
-    __HAL_RCC_GPIOC_CLK_ENABLE();
-
-    HAL_GPIO_WritePin(LED_GPIO_Port, LED_Pin, GPIO_PIN_SET);       /* 熄（低有效） */
-    HAL_GPIO_WritePin(NRF_CSN_GPIO_Port, NRF_CSN_Pin, GPIO_PIN_SET); /* SPI 空闲高 */
-    HAL_GPIO_WritePin(NRF_CE_GPIO_Port, NRF_CE_Pin, GPIO_PIN_RESET);
-
-    g.Pin = LED_Pin;
-    g.Mode = GPIO_MODE_OUTPUT_PP;
-    g.Speed = GPIO_SPEED_FREQ_LOW;
-    HAL_GPIO_Init(LED_GPIO_Port, &g);
-
-    g.Pin = NRF_CSN_Pin;
-    g.Mode = GPIO_MODE_OUTPUT_PP;
-    g.Speed = GPIO_SPEED_FREQ_HIGH;
-    HAL_GPIO_Init(NRF_CSN_GPIO_Port, &g);
-
-    g.Pin = NRF_CE_Pin;
-    g.Mode = GPIO_MODE_OUTPUT_PP;
-    g.Speed = GPIO_SPEED_FREQ_HIGH;
-    HAL_GPIO_Init(NRF_CE_GPIO_Port, &g);
-
-    g.Pin = KEY_Pin;
-    g.Mode = GPIO_MODE_INPUT;
-    g.Pull = GPIO_PULLUP;
-    HAL_GPIO_Init(KEY_GPIO_Port, &g);
-
-    g.Pin = NRF_IRQ_Pin;
-    g.Mode = GPIO_MODE_INPUT;
-    g.Pull = GPIO_PULLUP;
-    HAL_GPIO_Init(NRF_IRQ_GPIO_Port, &g);
-
-    /* SPI1：SCK/MOSI 复用推挽，MISO 浮空输入 */
-    g.Pin = GPIO_PIN_5 | GPIO_PIN_7;
-    g.Mode = GPIO_MODE_AF_PP;
-    g.Speed = GPIO_SPEED_FREQ_HIGH;
-    HAL_GPIO_Init(GPIOA, &g);
-    g.Pin = GPIO_PIN_6;
-    g.Mode = GPIO_MODE_INPUT;
-    g.Pull = GPIO_NOPULL;
-    HAL_GPIO_Init(GPIOA, &g);
-
-    /* USART1：PA9 TX 复用推挽，PA10 RX 浮空输入 */
-    g.Pin = GPIO_PIN_9;
-    g.Mode = GPIO_MODE_AF_PP;
-    g.Speed = GPIO_SPEED_FREQ_HIGH;
-    HAL_GPIO_Init(GPIOA, &g);
-    g.Pin = GPIO_PIN_10;
-    g.Mode = GPIO_MODE_INPUT;
-    g.Pull = GPIO_NOPULL;
-    HAL_GPIO_Init(GPIOA, &g);
-
-    /* TIM2：PA0–PA3；TIM4：PB6–PB9（PWM 输出） */
-    g.Pin = GPIO_PIN_0 | GPIO_PIN_1 | GPIO_PIN_2 | GPIO_PIN_3;
-    g.Mode = GPIO_MODE_AF_PP;
-    g.Speed = GPIO_SPEED_FREQ_LOW; /* 50Hz 信号，2MHz 档足够 */
-    HAL_GPIO_Init(GPIOA, &g);
-    g.Pin = GPIO_PIN_6 | GPIO_PIN_7 | GPIO_PIN_8 | GPIO_PIN_9;
-    HAL_GPIO_Init(GPIOB, &g);
 }
 
 static void MX_SPI1_Init(void)
@@ -205,148 +135,31 @@ static void MX_IWDG_Init(void)
     }
 }
 
-static char s_line[64];
-static unsigned s_len;
-
-static void handle_line(char *line)
-{
-    if (strcmp(line, "stat") == 0) {
-        printf("rx alive, ms=%lu\r\n", (unsigned long)yjr_ms_now());
-        return;
-    }
-    if (strcmp(line, "radio") == 0) {
-        uint8_t st = 0;
-        uint8_t cfg = 0;
-        uint8_t rfch = 0;
-        yjr_nrf24_selftest(&st, &cfg, &rfch);
-        printf("nRF24 STATUS=0x%02X CONFIG=0x%02X RF_CH=0x%02X\r\n", st, cfg, rfch);
-        return;
-    }
-    if (strncmp(line, "pwm all ", 8) == 0) {
-        unsigned us = 0;
-        if (sscanf(line + 8, "%u", &us) != 1) {
-            printf("usage: pwm all <1000-2000>\r\n");
-            return;
-        }
-        unsigned applied = 0;
-        for (unsigned ch = 1; ch <= 8u; ch++) {
-            applied = yjr_pwm_set(ch, us);
-        }
-        printf("pwm all %u us\r\n", applied);
-        return;
-    }
-    if (strncmp(line, "pwm ", 4) == 0) {
-        unsigned ch = 0;
-        unsigned us = 0;
-        unsigned applied = 0;
-        if (sscanf(line + 4, "%u %u", &ch, &us) == 2) {
-            applied = yjr_pwm_set(ch, us);
-        }
-        if (applied != 0u) {
-            printf("pwm ch%u = %u us\r\n", ch, applied);
-        } else {
-            printf("usage: pwm <1-8> <1000-2000>\r\n");
-        }
-        return;
-    }
-    printf("unknown: %s\r\n", line);
-}
-
-static void poll_uart(void)
-{
-    int c;
-    while ((c = yjr_console_getc()) >= 0) {
-        if (c == '\r' || c == '\n') {
-            if (s_len > 0u) {
-                s_line[s_len] = '\0';
-                handle_line(s_line);
-                s_len = 0u;
-            }
-        } else if (s_len < sizeof(s_line) - 1u) {
-            s_line[s_len++] = (char)c;
-            yjr_console_putc((char)c); /* 回显 */
-        }
-    }
-}
-
 int main(void)
 {
-    HAL_Init();
-    SystemClock_Config();
-    yjr_timebase_init();
-    MX_GPIO_Init();
-    MX_SPI1_Init();
-    MX_USART1_UART_Init();
-    MX_TIM2_Init();
-    MX_TIM4_Init();
-    yjr_pwm_init(); /* 再次确保输出门控关闭（INIT 不输出） */
-    MX_IWDG_Init();
+  HAL_Init();
 
-    setvbuf(stdout, NULL, _IONBF, 0); /* nano+nosys 默认全缓冲 */
+  SystemClock_Config();
 
-    bool cfg_ok = yjr_flashcfg_load(); /* 绑定/failsafe 预设，坏则回默认安全值 */
-    yjr_link_init();                   /* 只清 RAM 状态；射频参数由 apply_cfg/绑定模式配置 */
-    yjr_link_set_failsafe(yjr_flashcfg()->failsafe_us, yjr_flashcfg()->failsafe_ms);
-    yjr_nrf24_init();
+  MX_GPIO_Init();
+  MX_SPI1_Init();
+  MX_USART1_UART_Init();
+  MX_TIM2_Init();
+  MX_TIM4_Init();
+  MX_IWDG_Init();
 
-    printf("\r\nyuj-rx boot: 72MHz, build %s %s\r\n", __DATE__, __TIME__);
-    printf("rx cfg: %s, failsafe=%ums\r\n", cfg_ok ? "flash" : "defaults",
-           (unsigned)yjr_flashcfg()->failsafe_ms);
+  /* USER CODE BEGIN 2 */
+  app_init();
+  /* USER CODE END 2 */
 
-    /* 上电 5s 内按住 PB11 进绑定；否则按 flash 地址/种子起链路 */
-    bool bind = false;
-    uint32_t t0 = yjr_ms_now();
-    while ((yjr_ms_now() - t0) < 5000u) {
-        if (HAL_GPIO_ReadPin(KEY_GPIO_Port, KEY_Pin) == GPIO_PIN_RESET) {
-            bind = true;
-            break;
-        }
-        HAL_IWDG_Refresh(&hiwdg);
-    }
-    if (bind) {
-        (void)yjr_bind_enter();
-        printf("rx bind mode: ch=%u, 4Hz LED, waiting request\r\n", (unsigned)YJ_LINK_BIND_CH);
-    } else {
-        yjr_link_apply_cfg();
-    }
+  /* Infinite loop */
+  /* USER CODE BEGIN WHILE */
+  while (1)
+  {
+    app_loop();
+    /* USER CODE END WHILE */
 
-    uint32_t last_lq = 0;
-    uint32_t last_led = 0;
-    uint32_t last_print = 0;
-    for (;;) {
-        HAL_IWDG_Refresh(&hiwdg);
-        if (yjr_link_failsafe_take()) {
-            for (unsigned ch = 1; ch <= 8u; ch++) {
-                yjr_pwm_set(ch, yjr_link_failsafe_us(ch));
-            }
-        }
-        if (yjr_ms_now() - last_lq >= 1000u) {
-            last_lq = yjr_ms_now();
-            yjr_link_tick_1s(last_lq);
-        }
-        /* PC13：绑定中 4Hz 快闪，failsafe 中 1Hz 周期，否则 1s 慢闪 */
-        uint32_t led_half_ms = yjr_bind_active() ? 125u
-                               : yjr_link_failsafe_active() ? 250u
-                                                            : 1000u;
-        if (yjr_ms_now() - last_led >= led_half_ms) {
-            last_led = yjr_ms_now();
-            HAL_GPIO_TogglePin(LED_GPIO_Port, LED_Pin);
-        }
-        /* 状态行 2s 一次：打印本身阻塞轮询，缩短高频丢帧窗口 */
-        if (yjr_ms_now() - last_print >= 2000u) {
-            last_print = yjr_ms_now();
-            yjr_link_stat_t st;
-            yjr_link_stat(&st);
-            printf("rx alive %lu ms, frames=%lu bad=%u hop=%u ch=%u lq_up=%u%% hb_tx=%lu hb_fail=%u cfg_fail=%u fs=%u bind=%u\r\n",
-                   (unsigned long)last_print, (unsigned long)st.rx_frames, st.rx_bad, st.last_hop,
-                   st.channel, st.lq_up, (unsigned long)st.hb_tx, st.hb_fail, st.cfg_fail,
-                   yjr_link_failsafe_active() ? 1u : 0u, yjr_bind_active() ? 1u : 0u);
-        }
-        if (yjr_bind_active()) {
-            (void)yjr_bind_poll();
-        } else {
-            yjr_link_poll();
-        }
-        poll_uart();
-    }
+    /* USER CODE BEGIN 3 */
+  }
+  /* USER CODE END 3 */
 }
