@@ -63,7 +63,7 @@
 
 1. **依赖单向**：`yuj-common ← yuj-core / yuj-rx`；common 禁止 include 任何模块文件与平台头（esp_*/stm32f1xx_*）。
 2. **协议双端同步**：帧格式改动必须双端同改并 bump `PROTOCOL_VERSION`，两端构建期断言一致。
-3. **抽象层不穿透**：core 经 `hal_<域>` 抽象（上层不 include 驱动头、不操作寄存器）；rx 经 ST HAL/LL（业务代码不直接操作寄存器，初始化只写在 CubeMX 生成区）。
+3. **抽象层不穿透**：core 经 `hal_<域>` 抽象（上层不 include 驱动头、不操作寄存器）；rx 经 ST HAL/LL（业务代码不直接操作寄存器，初始化只写在 `MX_*_Init`/`*_hal_msp.c`）。
 4. **扩展不侵入**：游戏一模块一 .c 注册制；换射频模块只改对应驱动/HAL 参数表，不动链路协议与业务逻辑。
 5. **共享方式**：core/rx 以源码级相对路径引用 `../yuj-common`，不复制、不包管理。
 
