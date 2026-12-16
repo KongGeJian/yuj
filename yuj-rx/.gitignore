@@ -22,3 +22,6 @@ cmake_install.cmake
 # 编辑器
 .vscode/
 .DS_Store
+
+# CubeMX 生成的本地元数据（.ioc 才是配置真源）
+.mxproject

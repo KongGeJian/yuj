@@ -42,7 +42,7 @@
 
 | 规定 | 说明 |
 |---|---|
-| 布局 | 对齐 CubeMX CMake 工程：`Core/`（CubeMX 生成：`main.c`/`gpio.c`/`stm32f1xx_it.c`/`*_hal_msp.c`/`sysmem.c`/`syscalls.c`/`system_stm32f1xx.c`）、`Drivers/`、根目录 `startup_stm32f103xb.s` + `STM32F103C8Tx_FLASH.ld`、`cmake/`（工具链 + Cube 源清单）；**`App/` 全部手写**（`app.c` 业务入口、驱动），不参与生成 |
+| 布局 | 对齐 CubeMX CMake 工程：`Core/`（CubeMX 生成：`main.c` + `gpio.c`/`spi.c`/`usart.c`/`tim.c`/`iwdg.c` + `stm32f1xx_it.c`/`*_hal_msp.c`/`sysmem.c`/`syscalls.c`/`system_stm32f1xx.c`）、`Drivers/`、根目录 `startup_stm32f103xb.s` + `STM32F103xx_FLASH.ld`、`cmake/`（工具链 + Cube 源清单）；**`App/` 全部手写**（`app.c` 业务入口、驱动），不参与生成 |
 | 配置真源 | `.ioc`（CubeMX 维护）+ 手写 `MX_*_Init`/`*_hal_msp.c`；引脚宏在 `Core/Inc/main.h` |
 | CubeMX（可选） | 只用于改接线/外设或新建工程，生成 `Core/`+`Drivers/`；业务只在 `main.c` 的 USER CODE 槽接入，全部放 `App/`；日常构建不依赖 CubeMX |
 | 抽象 | 外设一律用 HAL API，**App 禁止直接操作寄存器**；LL 仅在实测证明必要处使用并评审 |

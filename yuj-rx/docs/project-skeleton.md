@@ -30,10 +30,12 @@ yuj-rx/
 │   ├── gcc-arm-none-eabi.cmake    # GCC 工具链配置（对齐 CubeMX 生成版）
 │   └── stm32cubemx/CMakeLists.txt # 手写的 Cube 源清单（初始化/中断/HAL/符号/包含）
 ├── startup_stm32f103xb.s          # ST 官方启动文件（根目录，CubeMX 约定）
-├── STM32F103C8Tx_FLASH.ld         # 链接脚本：63K Flash（末页 1K 留配置）+ 20K RAM
+├── STM32F103xx_FLASH.ld         # 链接脚本：63K Flash（末页 1K 留配置）+ 20K RAM
 ├── Core/                   # CubeMX 生成区（当前按生成风格手写）
-│   ├── Inc/                # main.h（句柄/引脚）、gpio.h、stm32f1xx_hal_conf.h、stm32f1xx_it.h
-│   └── Src/                # main.c（MX_*_Init + USER CODE 槽：app_init/app_loop）、gpio.c、
+│   ├── Inc/                # main.h（句柄/引脚）、gpio.h、spi.h、usart.h、tim.h、iwdg.h、
+│   │                       # stm32f1xx_hal_conf.h、stm32f1xx_it.h
+│   └── Src/                # main.c（MX_*_Init + USER CODE 槽：app_init/app_loop）、
+│                           # gpio.c/spi.c/usart.c/tim.c/iwdg.c（每外设一对 .c/.h）、
 │                           # stm32f1xx_it.c、stm32f1xx_hal_msp.c、sysmem.c、syscalls.c、
 │                           # system_stm32f1xx.c
 ├── App/                    # 手写业务与器件驱动（不参与 CubeMX 生成）
@@ -52,7 +54,7 @@ yuj-rx/
 
 | 本项目差异（有意识偏离） | 原因 |
 |---|---|
-| `.ioc` + CubeMX 生成 `Core/`/`Drivers/`；`App/` 手写；`main.c` 用 USER CODE 槽 | 业务与 Cube 生成物分离，重生成不丢业务；CubeMX 为可选工具 |
+| `.ioc` + CubeMX 生成 `Core/`/`Drivers/`（每外设一对 .c/.h）；`App/` 手写；`main.c` 用 USER CODE 槽 | 业务与 Cube 生成物分离，重生成不丢业务；CubeMX 为可选工具 |
 | `App/` 独立目录 | 业务与器件驱动不混入 `Core/Src`，边界清晰 |
 | `Debug`/`Release` 双预设 | 对齐 CubeMX；交付用 Release（`-Os`） |
 | 额外产出 bin/hex | 现场烧录与产线使用（CubeMX 默认只有 elf） |
@@ -67,7 +69,7 @@ CMakePresets（Debug|Release）→ CMake + Ninja → yuj-rx.elf → objcopy → 
 |---|---|
 | 工具链文件 | `cmake/gcc-arm-none-eabi.cmake`（`Generic`/`arm`，试编译按静态库处理） |
 | 编译选项 | `-mcpu=cortex-m3 -mthumb -Wall -fdata-sections -ffunction-sections`；Debug `-O0 -g3`、Release `-Os -g0`；**自有代码另加 `-Wextra -Werror`**，vendored ST 源 `-w` |
-| 链接脚本 | `STM32F103C8Tx_FLASH.ld`：Flash **63K** @ `0x08000000`（末页 1K 留 flashcfg）、RAM 20K @ `0x20000000`；ST 启动文件向量表置于 `.isr_vector` |
+| 链接脚本 | `STM32F103xx_FLASH.ld`：Flash **63K** @ `0x08000000`（末页 1K 留 flashcfg）、RAM 20K @ `0x20000000`；ST 启动文件向量表置于 `.isr_vector` |
 | C 库 | `nano.specs`；`syscalls.c` 提供 `_write` 等系统调用，`sysmem.c` 提供 `_sbrk`（堆上限 = `_Min_Stack_Size` 之下的空间）；运行时**不使用堆**（链路禁 malloc） |
 | 内存报告 | `-Wl,--print-memory-usage`（每次链接打印 FLASH/RAM 占比） |
 | 裁剪 | `-Wl,--gc-sections`，未引用段不占镜像 |
@@ -76,7 +78,7 @@ CMakePresets（Debug|Release）→ CMake + Ninja → yuj-rx.elf → objcopy → 
 
 | 项 | 规定 |
 |---|---|
-| STM32CubeF1 | `Drivers/` 源码入库（裁剪至用到的 HAL 模块）；升版本走 PR，同步 `project-skeleton` §1 |
+| STM32CubeF1 | `Drivers/` 为 CubeMX 复制版（HAL 全量源码，仅编译清单中的 16 个模块；CMSIS Include 全量）；升版本走 PR，同步 `project-skeleton` §1 |
 | `yuj-common` | `add_subdirectory(../yuj-common)` + `YUJ_COMMON_BUILD_TESTS=OFF`（交叉编译不需要 Host 单测），链接 `yuj-common` |
 | 依赖方向 | **单向 `common ← rx`**（[总规范 §2](../../docs/ai-coding/law.md)），rx 不得反向提供接口 |
 | 协议版本 | `YJ_PROTOCOL_VERSION` 由 common 定义，rx 侧 `_Static_assert`，不一致**构建失败**（[protocol §7](../../docs/protocol.md)） |

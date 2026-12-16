@@ -22,8 +22,8 @@ yuj-rx/
 ├── CMakeLists.txt / CMakePresets.json   # 根构建脚本 + Debug/Release 预设
 ├── cmake/       # gcc-arm-none-eabi.cmake（工具链）+ stm32cubemx/（手写 Cube 源清单）
 ├── startup_stm32f103xb.s                # ST 官方启动文件
-├── STM32F103C8Tx_FLASH.ld               # 链接脚本：63K Flash（末页 1K 留配置）+ 20K RAM
-├── Core/        # CubeMX 生成区：main（USER CODE 槽）/gpio/it/hal_msp/sysmem/syscalls/system
+├── STM32F103xx_FLASH.ld               # 链接脚本：63K Flash（末页 1K 留配置）+ 20K RAM
+├── Core/        # CubeMX 生成区：main（USER CODE 槽）/gpio/spi/usart/tim/iwdg/it/hal_msp/sysmem/syscalls/system
 ├── Drivers/     # vendored STM32CubeF1：CMSIS + STM32F1xx_HAL_Driver（仅用到的模块）
 ├── App/         # 手写业务与器件驱动（app.c/timebase/link/nrf24/pwm/flashcfg/console）
 └── docs/

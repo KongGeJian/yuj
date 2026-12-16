@@ -94,7 +94,7 @@ STM32_Programmer_CLI --version
 
 仅当**改接线/外设配置或新建工程**时使用；日常编译、烧录、调试不需要它。
 
-- **分工**：CubeMX 负责 `Core/`（`main.c`/`gpio.c`/`stm32f1xx_it.c`/`*_hal_msp.c`/`syscalls.c`/`sysmem.c`/`system_stm32f1xx.c`）与 `Drivers/`；**`App/` 全部手写**，不参与生成。
+- **分工**：CubeMX 负责 `Core/`（`main.c` + `gpio.c`/`spi.c`/`usart.c`/`tim.c`/`iwdg.c` + `stm32f1xx_it.c`/`*_hal_msp.c`/`syscalls.c`/`sysmem.c`/`system_stm32f1xx.c`）与 `Drivers/`；**`App/` 全部手写**，不参与生成。
 - `.ioc` 入库为配置真源；改配置先改 `.ioc`，再让 CubeMX 重生成 `Core/`/`Drivers/`。
 - `Core/Src/main.c` 中业务入口只写在 `/* USER CODE BEGIN 2 */`（`app_init()`）与 `WHILE` 区（`app_loop()`），重生成时保留；业务逻辑都在 `App/`（`app.c`/`timebase.c`/`link.c` 等）。
 - 首次生成清单见 [docs/todo.md](../../docs/todo.md)（Blue Pill 原型配置）。
