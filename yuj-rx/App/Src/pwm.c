@@ -1,6 +1,7 @@
 #include "pwm.h"
 
 #include "main.h"
+#include "tim.h"
 
 /* TIM2 = CH1–4，TIM4 = CH5–8；时基（PSC/ARR）在 MX_TIM2/4_Init 配置 */
 

@@ -42,14 +42,27 @@ target_link_directories(${CMAKE_PROJECT_NAME} PRIVATE
     # Add user defined library search paths
 )
 
-# Add sources to executable
-target_sources(${CMAKE_PROJECT_NAME} PRIVATE
-    # Add user sources here
-)
+# 公共协议库（源码级相对路径，单向依赖 common ← rx）
+set(YUJ_COMMON_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+add_subdirectory(${CMAKE_CURRENT_SOURCE_DIR}/../yuj-common ${CMAKE_CURRENT_BINARY_DIR}/yuj-common)
+target_compile_options(yuj-common PRIVATE -mcpu=cortex-m3 -mthumb -O2 -g)
+
+# Add sources to executable（App 手写业务，不参与 CubeMX 生成）
+set(YJR_APP_SRC
+    App/Src/app.c
+    App/Src/link.c
+    App/Src/nrf24.c
+    App/Src/pwm.c
+    App/Src/flashcfg.c
+    App/Src/console.c
+    App/Src/timebase.c)
+
+target_sources(${CMAKE_PROJECT_NAME} PRIVATE ${YJR_APP_SRC})
+set_source_files_properties(${YJR_APP_SRC} PROPERTIES COMPILE_OPTIONS "-Wextra;-Werror")
 
 # Add include paths
 target_include_directories(${CMAKE_PROJECT_NAME} PRIVATE
-    # Add user defined include paths
+    App/Inc
 )
 
 # Add project symbols (macros)
@@ -63,6 +76,13 @@ list(REMOVE_ITEM CMAKE_C_IMPLICIT_LINK_LIBRARIES ob)
 # Add linked libraries
 target_link_libraries(${CMAKE_PROJECT_NAME}
     stm32cubemx
-
-    # Add user defined libraries
+    yuj-common
 )
+
+# 交付产物：bin（烧录）与 hex（地址内嵌，CubeProgrammer/产线）
+add_custom_command(TARGET ${CMAKE_PROJECT_NAME} POST_BUILD
+    COMMAND arm-none-eabi-objcopy -O binary $<TARGET_FILE:${CMAKE_PROJECT_NAME}>
+            ${CMAKE_CURRENT_BINARY_DIR}/yuj-rx.bin
+    COMMAND arm-none-eabi-objcopy -O ihex $<TARGET_FILE:${CMAKE_PROJECT_NAME}>
+            ${CMAKE_CURRENT_BINARY_DIR}/yuj-rx.hex
+    COMMAND arm-none-eabi-size $<TARGET_FILE:${CMAKE_PROJECT_NAME}>)

@@ -7,6 +7,7 @@
 #include "console.h"
 #include "flashcfg.h"
 #include "link.h"
+#include "iwdg.h"
 #include "main.h"
 #include "nrf24.h"
 #include "pwm.h"

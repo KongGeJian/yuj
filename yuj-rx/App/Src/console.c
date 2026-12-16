@@ -1,6 +1,6 @@
 #include "console.h"
 
-#include "main.h"
+#include "usart.h"
 
 /* CubeMX 生成版 syscalls.c 的 _write 会调用此弱符号；保持实现唯一 */
 int __io_putchar(int ch)

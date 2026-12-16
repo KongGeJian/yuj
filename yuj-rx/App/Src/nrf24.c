@@ -3,6 +3,7 @@
 #include <stdbool.h>
 
 #include "main.h"
+#include "spi.h"
 #include "timebase.h"
 #include "yj_link.h"
 
