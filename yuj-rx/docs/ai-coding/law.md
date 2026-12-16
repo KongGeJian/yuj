@@ -49,6 +49,7 @@
 | 中断 | 全部集中 `stm32f1xx_it.c`；业务 ISR 只调置标志函数，快进快出 |
 | 驱动版本 | CubeF1 **v1.8.7**（hal_driver v1.1.10 / cmsis_device_f1 v4.3.5 / cmsis_core v5.9.0），源码入库，升级走 PR |
 | 构建 | CMake + Ninja，预设 `Debug`/`Release`（`cmake/gcc-arm-none-eabi.cmake`），产物 `yuj-rx.elf/.bin/.hex/.map` |
+| 格式化 | **只对 `App/` 手写代码跑 clang-format**（仓库根 `.clang-format`）；CubeMX 生成区（`Core/`、`Drivers/`、`cmake/` 生成文件、`.ioc`）保持生成原样，不格式化/不重排，重生成不产生无意义 diff |
 
 ## 6. 术语与关键词（本模块）
 

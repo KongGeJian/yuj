@@ -18,16 +18,16 @@ _Static_assert(YJ_CFG_LEN == YJ_LINK_CTRL_WIDTH, "cfg/ctrl radio payload width m
 
 _Static_assert(YJ_BIND_LEN == YJ_LINK_CTRL_WIDTH, "bind/ctrl radio payload width mismatch");
 
-#define YJR_CHASE_GAP_US 4500u   /* 静默起追帧 */
-#define YJR_CHASE_MAX_HOPS 100u  /* 最多预测 400ms（100×4ms） */
-#define YJR_CHASE_MAX_US 400000u /* 超出转扫频；与 MAX_HOPS×4ms 保持一致 */
-#define YJR_BIND_TIMEOUT_MS 30000u /* 绑定模式无 REQUEST 超时退出 */
-#define YJR_BIND_GRACE_MS 500u     /* ACCEPT 后的宽限窗：应答重复 REQUEST 再切回链路 */
+#define YJR_CHASE_GAP_US    4500u   /* 静默起追帧 */
+#define YJR_CHASE_MAX_HOPS  100u    /* 最多预测 400ms（100×4ms） */
+#define YJR_CHASE_MAX_US    400000u /* 超出转扫频；与 MAX_HOPS×4ms 保持一致 */
+#define YJR_BIND_TIMEOUT_MS 30000u  /* 绑定模式无 REQUEST 超时退出 */
+#define YJR_BIND_GRACE_MS   500u    /* ACCEPT 后的宽限窗：应答重复 REQUEST 再切回链路 */
 
 static yjr_link_stat_t s_stat;
 static uint32_t s_win_frames;
 static uint32_t s_seed = YJ_LINK_SEED_DEFAULT; /* 绑定后由 flashcfg 覆盖 */
-static uint8_t s_hop; /* 最近一次收到的 hop */
+static uint8_t s_hop;                          /* 最近一次收到的 hop */
 static bool s_synced;
 static uint32_t s_last_rx_us;
 static bool s_bind_active;
@@ -40,8 +40,8 @@ static uint32_t s_sweep_until_us;
 static uint32_t s_last_arm_us;
 
 /* ---- failsafe：ISR 判定（只写标志），主循环执行预设 ---- */
-static volatile uint32_t s_last_rx_ms; /* 最近一次有效帧的 yjr_ms_now() */
-static volatile bool s_failsafe_flag;  /* 链路已建立且超时未收到有效帧 */
+static volatile uint32_t s_last_rx_ms;   /* 最近一次有效帧的 yjr_ms_now() */
+static volatile bool s_failsafe_flag;    /* 链路已建立且超时未收到有效帧 */
 static volatile bool s_failsafe_pending; /* “刚进入 failsafe” 边沿，主循环取走 */
 static volatile bool s_link_enabled;     /* 收到过有效控制帧后才开始判定 */
 static bool s_pwm_enabled;               /* INIT 不输出，首个有效控制帧放行 */
@@ -145,8 +145,7 @@ bool yjr_bind_active(void)
 
 static bool bind_parse_request(const uint8_t *buf, uint8_t len, yj_bind_frame_t *f)
 {
-    return yj_frame_type(buf, len) == YJ_TYPE_BIND && yj_bind_decode(buf, len, f) &&
-           f->msg == YJ_BIND_MSG_REQUEST;
+    return yj_frame_type(buf, len) == YJ_TYPE_BIND && yj_bind_decode(buf, len, f) && f->msg == YJ_BIND_MSG_REQUEST;
 }
 
 /* 发送 ACCEPT；成功后调用方负责切回 PRX。超时取 1500µs：ACCEPT 需在 core 的应答窗内
@@ -172,8 +171,7 @@ bool yjr_bind_poll(void)
     /* 先取走负载再判超时：恰好命中的 REQUEST 不应被超时检查吞掉 */
     uint8_t buf[YJ_BIND_LEN];
     yj_bind_frame_t f;
-    bool got_req = yjr_nrf24_get_payload(buf, sizeof(buf)) &&
-                   bind_parse_request(buf, sizeof(buf), &f);
+    bool got_req = yjr_nrf24_get_payload(buf, sizeof(buf)) && bind_parse_request(buf, sizeof(buf), &f);
 
     /* 已应答后的宽限窗：留在绑定信道重发 ACCEPT（core 漏收时会重试 REQUEST），
      * 宽限结束才应用新配置切回正常链路 */
@@ -188,7 +186,7 @@ bool yjr_bind_poll(void)
             if (memcmp(f.addr, cfg->addr, sizeof cfg->addr) == 0 && f.seed == cfg->seed) {
                 (void)bind_send_accept(&f);
                 s_bind_ack_ms = yjr_ms_now(); /* 宽限窗顺延 */
-                yjr_nrf24_mode_rx();      /* send 留在 PTX，切回绑定信道监听 */
+                yjr_nrf24_mode_rx();          /* send 留在 PTX，切回绑定信道监听 */
             }
         }
         return false;
@@ -224,8 +222,7 @@ bool yjr_bind_poll(void)
 void yjr_link_tick_1ms(void)
 {
     /* ISR：只置标志；主循环负责应用预设与 LED（law：ISR 不阻塞不打印） */
-    if (s_link_enabled && !s_failsafe_flag &&
-        (yjr_ms_now() - s_last_rx_ms) >= s_failsafe_ms) {
+    if (s_link_enabled && !s_failsafe_flag && (yjr_ms_now() - s_last_rx_ms) >= s_failsafe_ms) {
         s_failsafe_flag = true;
         s_failsafe_pending = true;
     }
@@ -388,8 +385,7 @@ void yjr_link_poll(void)
     uint32_t now = yjr_us_now();
 
     /* 逐拍追信道：静默 4.5ms 起每 4ms 时基前进一个 hop，覆盖全部预测静默（≤400ms） */
-    if (s_synced && (now - s_last_rx_us) >= YJR_CHASE_GAP_US &&
-        (now - s_last_rx_us) < YJR_CHASE_MAX_US &&
+    if (s_synced && (now - s_last_rx_us) >= YJR_CHASE_GAP_US && (now - s_last_rx_us) < YJR_CHASE_MAX_US &&
         (s_last_arm_us == 0u || (now - s_last_arm_us) >= 4000u) &&
         (uint8_t)(s_armed_hop - s_hop) < YJR_CHASE_MAX_HOPS) {
         s_armed_hop++;

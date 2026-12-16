@@ -83,8 +83,8 @@ static void poll_uart(void)
 
 void app_init(void)
 {
-        yjr_timebase_init();
-        yjr_pwm_init(); /* 计数器统一起动，输出门控关闭（INIT 不输出） */
+    yjr_timebase_init();
+    yjr_pwm_init(); /* 计数器统一起动，输出门控关闭（INIT 不输出） */
 
     setvbuf(stdout, NULL, _IONBF, 0); /* newlib-nano 默认全缓冲 */
 
@@ -94,8 +94,7 @@ void app_init(void)
     yjr_nrf24_init();
 
     printf("\r\nyuj-rx boot: 72MHz, build %s %s\r\n", __DATE__, __TIME__);
-    printf("rx cfg: %s, failsafe=%ums\r\n", cfg_ok ? "flash" : "defaults",
-           (unsigned)yjr_flashcfg()->failsafe_ms);
+    printf("rx cfg: %s, failsafe=%ums\r\n", cfg_ok ? "flash" : "defaults", (unsigned)yjr_flashcfg()->failsafe_ms);
 
     /* 上电 5s 内按住 PB11 进绑定；否则按 flash 地址/种子起链路 */
     bool bind = false;
@@ -117,38 +116,37 @@ void app_init(void)
 
 void app_loop(void)
 {
-        HAL_IWDG_Refresh(&hiwdg);
-        if (yjr_link_failsafe_take()) {
-            for (unsigned ch = 1; ch <= 8u; ch++) {
-                yjr_pwm_set(ch, yjr_link_failsafe_us(ch));
-            }
+    HAL_IWDG_Refresh(&hiwdg);
+    if (yjr_link_failsafe_take()) {
+        for (unsigned ch = 1; ch <= 8u; ch++) {
+            yjr_pwm_set(ch, yjr_link_failsafe_us(ch));
         }
-        if (yjr_ms_now() - s_last_lq >= 1000u) {
-            s_last_lq = yjr_ms_now();
-            yjr_link_tick_1s(s_last_lq);
-        }
-        /* PC13：绑定中 4Hz 快闪，failsafe 中 1Hz 周期，否则 1s 慢闪 */
-        uint32_t led_half_ms = yjr_bind_active() ? 125u
-                               : yjr_link_failsafe_active() ? 250u
-                                                            : 1000u;
-        if (yjr_ms_now() - s_last_led >= led_half_ms) {
-            s_last_led = yjr_ms_now();
-            HAL_GPIO_TogglePin(LED_GPIO_Port, LED_Pin);
-        }
-        /* 状态行 2s 一次：打印本身阻塞轮询，缩短高频丢帧窗口 */
-        if (yjr_ms_now() - s_last_print >= 2000u) {
-            s_last_print = yjr_ms_now();
-            yjr_link_stat_t st;
-            yjr_link_stat(&st);
-            printf("rx alive %lu ms, frames=%lu bad=%u hop=%u ch=%u lq_up=%u%% hb_tx=%lu hb_fail=%u cfg_fail=%u fs=%u bind=%u\r\n",
-                   (unsigned long)s_last_print, (unsigned long)st.rx_frames, st.rx_bad, st.last_hop,
-                   st.channel, st.lq_up, (unsigned long)st.hb_tx, st.hb_fail, st.cfg_fail,
-                   yjr_link_failsafe_active() ? 1u : 0u, yjr_bind_active() ? 1u : 0u);
-        }
-        if (yjr_bind_active()) {
-            (void)yjr_bind_poll();
-        } else {
-            yjr_link_poll();
-        }
-        poll_uart();
+    }
+    if (yjr_ms_now() - s_last_lq >= 1000u) {
+        s_last_lq = yjr_ms_now();
+        yjr_link_tick_1s(s_last_lq);
+    }
+    /* PC13：绑定中 4Hz 快闪，failsafe 中 1Hz 周期，否则 1s 慢闪 */
+    uint32_t led_half_ms = yjr_bind_active() ? 125u : yjr_link_failsafe_active() ? 250u : 1000u;
+    if (yjr_ms_now() - s_last_led >= led_half_ms) {
+        s_last_led = yjr_ms_now();
+        HAL_GPIO_TogglePin(LED_GPIO_Port, LED_Pin);
+    }
+    /* 状态行 2s 一次：打印本身阻塞轮询，缩短高频丢帧窗口 */
+    if (yjr_ms_now() - s_last_print >= 2000u) {
+        s_last_print = yjr_ms_now();
+        yjr_link_stat_t st;
+        yjr_link_stat(&st);
+        printf("rx alive %lu ms, frames=%lu bad=%u hop=%u ch=%u lq_up=%u%% hb_tx=%lu hb_fail=%u cfg_fail=%u fs=%u "
+               "bind=%u\r\n",
+               (unsigned long)s_last_print, (unsigned long)st.rx_frames, st.rx_bad, st.last_hop, st.channel, st.lq_up,
+               (unsigned long)st.hb_tx, st.hb_fail, st.cfg_fail, yjr_link_failsafe_active() ? 1u : 0u,
+               yjr_bind_active() ? 1u : 0u);
+    }
+    if (yjr_bind_active()) {
+        (void)yjr_bind_poll();
+    } else {
+        yjr_link_poll();
+    }
+    poll_uart();
 }

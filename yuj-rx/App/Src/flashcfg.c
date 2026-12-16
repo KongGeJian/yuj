@@ -9,10 +9,10 @@
 #include "yj_protocol.h"
 
 /* 64KB Flash 末页（1KB 页），末页由链接脚本 63K 上限隔离 */
-#define YJR_FLASHCFG_PAGE 0x0800FC00u
-#define YJR_FLASHCFG_PAGE_SIZE 1024u
-#define YJR_FLASHCFG_MAGIC 0x594A5243u /* "YJRC" */
-#define YJR_FLASHCFG_VERSION 1u
+#define YJR_FLASHCFG_PAGE       0x0800FC00u
+#define YJR_FLASHCFG_PAGE_SIZE  1024u
+#define YJR_FLASHCFG_MAGIC      0x594A5243u /* "YJRC" */
+#define YJR_FLASHCFG_VERSION    1u
 #define YJR_FLASHCFG_DEFAULT_MS 500u
 
 _Static_assert(YJ_LINK_ADDR_LEN == 5, "yjr_cfg_t.addr 固定 5B，须与 BIND 帧一致");
@@ -126,8 +126,7 @@ bool yjr_flashcfg_save(void)
     /* 擦除期间取指停顿，SysTick 会丢拍，仅 CFG 变更时发生；关中断保证节拍不落到半字编程中间 */
     uint32_t primask = yjr_irq_save();
     HAL_FLASH_Unlock();
-    bool ok = flash_erase_page(YJR_FLASHCFG_PAGE) &&
-              flash_program(YJR_FLASHCFG_PAGE, (const uint8_t *)&c, sizeof c);
+    bool ok = flash_erase_page(YJR_FLASHCFG_PAGE) && flash_program(YJR_FLASHCFG_PAGE, (const uint8_t *)&c, sizeof c);
     HAL_FLASH_Lock();
     yjr_irq_restore(primask);
 

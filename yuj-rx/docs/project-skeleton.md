@@ -89,7 +89,8 @@ CMakePresets（Debug|Release）→ CMake + Ninja → yuj-rx.elf → objcopy → 
 
 | 项 | 做法 |
 |---|---|
-| 编译告警 | `-Wall -Wextra -Werror`，零告警入库 |
+| 编译告警 | `-Wall`（生成区）+ `-Wextra -Werror`（仅 `App/`），零告警入库 |
+| 格式化 | 仅 `App/` 跑 clang-format；生成区保持原样（见 law §5） |
 | Host 单测 | 协议逻辑全部在 yuj-common（Host + CTest）；rx 侧不建 Host 测试 |
 | 上板冒烟 | 心跳 + `radio` + `pwm` 三命令，清单见 [system-design §7](system-design.md) |
 | 体积 | 当前：Debug text **28.4KB** / Release **20.3KB**，bss **3.5KB**（含链接脚本保留的 0x200 堆 + 0x800 栈）；63KB Flash / 20KB RAM 上限，每次链接打印占比 |
