@@ -21,6 +21,7 @@
 | SysTick 1ms ISR | `HAL_IncTick` + `yjr_ms_now()`；failsafe 超时判定置标志（`yjr_link_tick_1ms`） | 只计数/置标志，不打印不阻塞 |
 | µs 时基 | DWT `CYCCNT`（72 cycles/µs），`yjr_us_now()` | 只做差值比较（32 位回绕安全） |
 | nRF24 IRQ | 原型未接，轮询 STATUS；整机板可接 | 若启用：ISR 只置标志 |
+| USART1 RX ISR | 控制台接收：读 SR/DR 入 128B 环形缓冲（顺带清 ORE） | ISR 不打印、不阻塞；主循环取字符与回显 |
 
 - PWM 在收到控制帧时立即写入 CCR，预装载保证下个周期边界同帧生效；**SysTick 1ms 置 failsafe 标志，主循环应用预设**。
 - 现状：P2–P5 已实现；4ms 拍由主循环轮询 + 追信道/扫频维持（非定时器 ISR），待 joint 实测。
@@ -81,15 +82,17 @@ INIT ──有效帧──▶ LINKED ──500ms 无有效帧──▶ FAILSAFE
 | 协议逻辑（帧编解码/跳频/LQ/failsafe 参数） | 全部在 yuj-common，Host + CTest；rx 只调用，不重复实现 |
 | 硬件 IO（PWM/SPI/UART/IWDG） | 裸机无 Host 单测，靠上板冒烟 |
 
-上板冒烟清单：
+上板冒烟清单（命令语义见 [console-commands.md](console-commands.md)）：
 
 | # | 操作 | 期望 |
 |---|---|---|
 | 1 | 上电 | 串口 boot banner；PC13 1s 翻转；`rx alive` 心跳 |
 | 2 | `stat` | 返回递增 uptime |
-| 3 | `radio` | STATUS=0x0E、CONFIG=0x08、RF_CH=0x02（复位默认） |
+| 3 | `radio` | STATUS=0x0E、CONFIG=0x0F（PRX）、RF_CH 在 2–121（链路已初始化后的当前信道） |
 | 4 | `pwm all 1000` / `pwm 5 2000` | 8 路 / 单路输出对应脉宽，无半新半旧 |
 | 5 | （P5）关闭主站 | 500ms 后各路进预设值；重启主站恢复（原型无 LINK LED，双闪指示随整机板落地；failsafe 属 P5 实现） |
+| 6 | `pwmstat` | PSC=71、ARR=19999；CCR 随 `pwm` 命令变化；INIT 时 CCER=0（门控关） |
+| 7 | `pwm gate on/off`（台架） | 开：8 路输出 50Hz/当前 CCR；关：恢复 INIT 不输出。**勿接电调/舵机** |
 
 ## 8. 扩展点
 

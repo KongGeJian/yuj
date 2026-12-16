@@ -154,14 +154,9 @@ USB-TTL 接 USART1，**115200 8N1**（Blue Pill 自带 USB 口不连 USART1，�
 - **VS Code**：Serial Monitor 扩展 → 选端口（macOS `/dev/cu.usbserial-*`，Windows `COMx`）→ 115200。
 - 终端备选：macOS `screen /dev/cu.usbserial-XXXX 115200`（退出 Ctrl-A 再 K）；Windows 用 PuTTY/Tera Term 打开 `COMx`。
 
-上电打印 boot banner；运行中 PC13 每 1s 翻转（绑定/failsafe 时加快），状态行每 2s 输出一次 `rx alive ...`。
+上电打印 boot banner；运行中 PC13 每 1s 翻转（2s 周期；failsafe 250ms、绑定 125ms），状态行每 2s 输出一次 `rx alive ...`。
 
-| 命令 | 作用 | 要点 |
-|---|---|---|
-| `stat` | 打印 uptime（`rx alive, ms=...`） | 心跳/存活检查 |
-| `pwm <1-8> <us>` | 单路脉宽（µs 越界钳位 1000–2000）；通道非法打印 usage | 回显实际值 |
-| `pwm all <us>` | 8 路统一设置 | 同上 |
-| `radio` | nRF24 自检 | 打印 STATUS / CONFIG / RF_CH |
+完整命令清单、`pwmstat` 判读与台架门控说明见 **[console-commands.md](console-commands.md)**。
 
 ## 8. 调试（可选）
 
@@ -199,4 +194,5 @@ Cortex-Debug + ST-LINK GDB Server（CubeCLT / CubeProgrammer 自带）。在 `yu
 | `STM32_Programmer_CLI` 找不到 | 把 CubeCLT/Programmer 的 `bin` 加入 PATH，或用全路径调用 |
 | ST-Link 连接失败 | SWD 四线、目标板供电、BOOT0=0；Windows 装 ST-Link 驱动、换 USB 口/线；macOS 看系统报告是否枚举到 ST-Link |
 | 串口无输出 | PA9/PA10 是否交叉（PA9 TX→TTL RXD，PA10 RX←TTL TXD）；115200 8N1；USB-TTL 是否 3.3V 电平；Windows 确认 COM 口号与驱动 |
-| `radio` 读到全 `0x00` / `0xFF` | E01 供电（**只接 3.3V**、共地）、SPI1 接线（PA5/PA6/PA7）、CSN(PA4)/CE(PB0)；正常应为复位默认值（STATUS=0x0E、CONFIG=0x08、RF_CH=0x02） |
+| 能看输出但输入无响应/丢字符 | 先确认 `rx alive` 是否仍在打印（在打印=MCU 活着）；固件 RX 已改为中断+128B 环形缓冲（v2026-12-16 后）；仍无输入则查 USB-TTL RX 线、换终端/重插 USB-TTL（TX↔RX 短接回环自测） |
+| `radio` 读到全 `0x00` / `0xFF` | E01 供电（**只接 3.3V**、共地）、SPI1 接线（PA5/PA6/PA7）、CSN(PA4)/CE(PB0)；正常应为 STATUS=0x0E、CONFIG=0x0F（PRX）、RF_CH 在 2–121（链路已初始化，非复位默认） |

@@ -53,14 +53,7 @@ STM32_Programmer_CLI -c port=SWD -w build/Debug/yuj-rx.hex -rst
 
 串口 115200 8N1：VS Code Serial Monitor（macOS `/dev/cu.usbserial-*`，Windows `COMx`）或终端工具，详见 getting-started §7。
 
-串口命令（115200 8N1）：
-
-| 命令 | 作用 |
-|---|---|
-| `stat` | 打印 uptime（`rx alive, ms=...`） |
-| `pwm <1-8> <us>` | 单路脉宽（µs 越界钳位 1000–2000）；通道非法打印 usage |
-| `pwm all <us>` | 8 路统一设置 |
-| `radio` | nRF24 STATUS/CONFIG/RF_CH 自检 |
+串口命令（115200 8N1）：完整清单与判读见 **[docs/console-commands.md](docs/console-commands.md)**（`stat` / `radio` / `pwm` / `pwmstat` / `pwm gate`）。
 
 ## 4. 系统详设
 

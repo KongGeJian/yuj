@@ -7,7 +7,7 @@
 | 规定 | 说明 |
 |---|---|
 | 结构 | 主循环（后台）+ 中断（前台），**无 RTOS**——20KB RAM 与确定性优先 |
-| 前台纪律 | ISR 只置标志/写缓冲，禁阻塞禁打印，快进快出 |
+| 前台纪律 | ISR 只置标志/写缓冲，禁阻塞禁打印，快进快出；USART1 RX 中断只读 DR 入 128B 环形缓冲（顺带清 ORE），解析/回显在主循环 |
 | 共享变量 | ISR 与主循环共享的一律 `volatile` + 短临界区（`__disable_irq()`） |
 | 看门狗 | IWDG 必开，主循环喂狗位置即「系统存活」语义 |
 
@@ -46,7 +46,7 @@
 | 配置真源 | `.ioc`（入库）；`Core/`/`Drivers/` 由 CubeMX 生成；引脚标签宏在 `Core/Inc/main.h` |
 | CubeMX | 改接线/外设时重生成 `Core/`+`Drivers/`（每外设一对 .c/.h）；业务只在 `main.c`/`stm32f1xx_it.c` 的 USER CODE 槽接入，全部放 `App/`；日常构建不依赖 CubeMX |
 | 抽象 | 外设一律用 HAL API，**App 禁止直接操作寄存器**；LL 仅在实测证明必要处使用并评审 |
-| 中断 | 全部集中 `stm32f1xx_it.c`；业务 ISR 只调置标志函数，快进快出 |
+| 中断 | 全部集中 `stm32f1xx_it.c`；业务 ISR 只调置标志/入缓冲函数（如 `yjr_console_rx_isr`），快进快出 |
 | 驱动版本 | CubeF1 **v1.8.7**（hal_driver v1.1.10 / cmsis_device_f1 v4.3.5 / cmsis_core v5.9.0），源码入库，升级走 PR |
 | 构建 | CMake + Ninja，预设 `Debug`/`Release`（`cmake/gcc-arm-none-eabi.cmake`），产物 `yuj-rx.elf/.bin/.hex/.map` |
 | 格式化 | **只对 `App/` 手写代码跑 clang-format**（仓库根 `.clang-format`）；CubeMX 生成区（`Core/`、`Drivers/`、`cmake/` 生成文件、`.ioc`）保持生成原样，不格式化/不重排，重生成不产生无意义 diff |

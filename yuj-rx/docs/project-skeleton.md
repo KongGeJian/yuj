@@ -93,5 +93,5 @@ CMakePresets（Debug|Release）→ CMake + Ninja → yuj-rx.elf → objcopy → 
 | 格式化 | 仅 `App/` 跑 clang-format；生成区保持原样（见 law §5） |
 | Host 单测 | 协议逻辑全部在 yuj-common（Host + CTest）；rx 侧不建 Host 测试 |
 | 上板冒烟 | 心跳 + `radio` + `pwm` 三命令，清单见 [system-design §7](system-design.md) |
-| 体积 | 当前：Debug text **28.4KB** / Release **20.3KB**，bss **3.5KB**（含链接脚本保留的 0x200 堆 + 0x800 栈）；63KB Flash / 20KB RAM 上限，每次链接打印占比 |
+| 体积 | 当前：Debug text **29.1KB** / Release **20.8KB**，bss **3.6KB**（含链接脚本保留的 0x200 堆 + 0x800 栈）；63KB Flash / 20KB RAM 上限，每次链接打印占比 |
 | 版本纪律 | 协议版本双端断言；模块版本独立演进 |
