@@ -6,7 +6,7 @@
 
 ### 1.1. 开发前置
 
-- [ ] **链路原型验证**：yuj-core 不搭面包板，按 datasheet 直投 PCB（打样前做好校验/核算/审查）；yuj-rx 用 F103 最小系统板 + E01 面包板联动验证；core 侧验收口径 = **250Hz 稳定 + failsafe 可靠**（PRD-stage-1 §4）。**core 服务层/UI/硬件自检与 core↔rx 链路 P2–P5 均已实现（2026-12-11），待 joint 双板实测 250Hz/心跳/failsafe/绑定（PRD 验收 #2/#3）**（步骤见 [link-test.md](../yuj-rx/docs/link-test.md)）
+- [ ] **链路原型验证**：yuj-core 不搭面包板，按 datasheet 直投 PCB（打样前做好校验/核算/审查）；yuj-rx 用 F103 最小系统板 + E01 面包板联动验证；core 侧验收口径 = **250Hz 稳定 + failsafe 可靠**（PRD-stage-1 §4）。**core 服务层/UI/硬件自检与 core↔rx 链路 P2–P5 均已实现（2026-12-11），待 joint 双板实测 250Hz/心跳/failsafe/绑定（PRD 验收 #2/#3）**（步骤见 [link-test.md](link-test.md)）
 - [ ] CI 双端构建流水线（动 yuj-common 必双端构建）
 
 ### 1.2. 硬件

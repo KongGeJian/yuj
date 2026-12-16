@@ -125,7 +125,7 @@
 |---|---|
 | 根 `README.md` / `CLAUDE.md` | 对外介绍 / 统筹入口（总领例外） |
 | `docs/prd/` | 阶段 PRD（需求单一真源：目标/范围/验收/边界） |
-| `docs/` | 跨模块：架构/UI、协议、选型、PCB、todo、datasheet、总规范 |
+| `docs/` | 跨模块：架构/UI、协议、选型、PCB、todo、datasheet、联调手册/验收清单、总规范 |
 | `yuj-<x>/docs/` | 模块独有设计 + `ai-coding/law.md` 增补规范 |
 
 | 改动 | 必须同步 |

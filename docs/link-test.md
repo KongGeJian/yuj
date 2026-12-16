@@ -1,7 +1,8 @@
 # 双板链路联调 - link-test.md
 
-> **目标（P3–P5 验收）**：core 主站单向 **250Hz** 控制下发 + rx 心跳回传 + 跳频联调 + **failsafe 与绑定**。
-> 信道/地址/帧宽见 [yj_link.h](../../yuj-common/include/yj_link.h)；跳频序列见 [yj_fhss.h](../../yuj-common/include/yj_fhss.h) / [protocol.md](../../docs/protocol.md) §3；空口速率/周期见 protocol.md；rx 接线：[prototype-wiring.md](prototype-wiring.md)。
+> **定位**：双板联调**操作手册**（跨模块）——怎么测、日志怎么判读；验收结论与数据记录在 [验收清单](acceptance-checklist.md)（joint）与 [rx 清单](../yuj-rx/docs/acceptance-checklist.md)。
+> **目标**：core 主站单向 **250Hz** 控制下发 + rx 心跳回传 + 跳频联调 + failsafe 与绑定。
+> 信道/地址/帧宽见 [yj_link.h](../yuj-common/include/yj_link.h)；跳频序列见 [yj_fhss.h](../yuj-common/include/yj_fhss.h) / [protocol.md](protocol.md) §3；空口速率/周期见 protocol.md；rx 接线：[prototype-wiring.md](../yuj-rx/docs/prototype-wiring.md)。
 
 ## 1. 双板准备
 
@@ -11,9 +12,9 @@
 | rx Blue Pill | ST-Link：`STM32_Programmer_CLI -c port=SWD -w build/Debug/yuj-rx.hex -rst`；**3.3V 供电** | USB-TTL（USART1，**115200 8N1**）打印；PC13 心跳、PA0 PWM |
 | E01 ×2 | **仅 3.3V**，共地，天线远离金属 | — |
 
-> 构建/烧录见 [getting-started.md](getting-started.md)（cwd=yuj-rx）。
+> 构建/烧录见 [getting-started.md](../yuj-rx/docs/getting-started.md)（cwd=yuj-rx）。
 
-> 安全：E01 **只可 3.3V 供电**（超压即损坏），天线区保持净空、远离金属与人体；接线细节见 [prototype-wiring.md](prototype-wiring.md)。
+> 安全：E01 **只可 3.3V 供电**（超压即损坏），天线区保持净空、远离金属与人体；接线细节见 [prototype-wiring.md](../yuj-rx/docs/prototype-wiring.md)。
 
 ## 2. 链路参数
 
@@ -21,7 +22,7 @@
 |---|---|---|---|---|---|
 | 跳频 2–121（120 个，见 §4） | `59 4A 6C 3E A1` | 250kbps | 19B | 5B | 4ms（250Hz） |
 
-> 信道/地址/帧宽以 [yj_link.h](../../yuj-common/include/yj_link.h)、跳频序列以 [yj_fhss.h](../../yuj-common/include/yj_fhss.h) / [protocol.md](../../docs/protocol.md) §3 为准。
+> 信道/地址/帧宽以 [yj_link.h](../yuj-common/include/yj_link.h)、跳频序列以 [yj_fhss.h](../yuj-common/include/yj_fhss.h) / [protocol.md](protocol.md) §3 为准。
 
 ## 3. 观测口径
 
@@ -67,16 +68,16 @@ rx alive <ms> ms, frames=<n> bad=<n> hop=<n> ch=<n> lq_up=<n>% hb_tx=<n> hb_fail
 
 > 另看硬件指示：PC13 正常慢闪（1s 翻转）、failsafe 快闪（250ms 翻转）、绑定 4Hz（125ms 翻转）；PA0 上用逻辑分析仪测 **20ms 周期**（50Hz PWM），脉宽随 core 控制变化。
 
-## 4. P4 跳频
+## 4. 跳频
 
 | 项 | 内容 |
 |---|---|
-| 信道序列 | `yj_hop_channel(seed, hop)`，**120 信道（2–121）**，seed = `YJ_LINK_SEED_DEFAULT`（[yj_link.h](../../yuj-common/include/yj_link.h)），公式见 [protocol.md](../../docs/protocol.md) §3 |
+| 信道序列 | `yj_hop_channel(seed, hop)`，**120 信道（2–121）**，seed = `YJ_LINK_SEED_DEFAULT`（[yj_link.h](../yuj-common/include/yj_link.h)），公式见 [protocol.md](protocol.md) §3 |
 | 观测 | rx `hop` 每帧 +1、`ch` 在 2–121 内按跳频序列变化（xorshift 序列，非顺序轮转）；两端 `ch` 均落在 2–121 跳频表（rx 收到帧后提前一跳守听，且各自 1s/2s 采样，**打印值不要求相等**）；core 状态行含 `tx_fail` |
 | 失步自愈 | 拔 core **≥4.5ms** 再恢复：rx 先逐拍追信道（覆盖 ≤400ms 预测静默）；超过 **400ms** 无帧转扫频，每信道驻留 **1550µs**（一轮 ≈186ms）；重同步阈值通常 **~1s、最坏 ≤2.3s**；core `echo_mismatch` 仅检出 rx 过期应答（诊断量，正常恒 0），主站是 hop 权威，不回退 |
 | 已知 | 扫频非阻塞：每轮 120×**1550µs**≈**186ms**，期间主循环持续喂狗/刷状态；驻留与 4ms 节拍非整除（186/4=46.5），避免每轮同相位锁定；P5 结合 failsafe 评估 |
 
-## 5. P5 failsafe 与绑定
+## 5. failsafe 与绑定
 
 | 项 | 操作 | 预期 |
 |---|---|---|
@@ -86,7 +87,7 @@ rx alive <ms> ms, frames=<n> bad=<n> hop=<n> ch=<n> lq_up=<n>% hb_tx=<n> hb_fail
 | 绑定 | rx 上电 5s 内按住 PB11（PC13 4Hz；30s 无 REQUEST 自动退出）→ core 启动（NVS 无绑定时自动发起） | core 日志 `bind=1`（进行中）→ `bind=2 valid=1`；rx 串口 `bind=1`，ACCEPT 后回 0；双方重启后保持绑定 |
 | 换 core 重绑 | 新 core（无绑定）+ rx 上电按 PB11 | 必须重新 REQUEST/ACCEPT；旧绑定被覆盖 |
 
-> 绑定信道/地址见 [yj_link.h](../../yuj-common/include/yj_link.h)；协议帧见 [protocol.md](../../docs/protocol.md) §2。
+> 绑定信道/地址见 [yj_link.h](../yuj-common/include/yj_link.h)；协议帧见 [protocol.md](protocol.md) §2。
 
 ## 6. 失败判读
 
@@ -102,10 +103,4 @@ rx alive <ms> ms, frames=<n> bad=<n> hop=<n> ch=<n> lq_up=<n>% hb_tx=<n> hb_fail
 
 > 已知取舍：rx `lq_up` 为 1s 计数近似，core `up` 为简单存活判定。
 
-## 7. 实测记录
-
-| 时间 | 距离 (m) | lq down % | lq up % | tx 1s 增量 | rx 1s 增量 | 备注 |
-|---|---|---|---|---|---|---|
-|  |  |  |  |  |  |  |
-|  |  |  |  |  |  |  |
-|  |  |  |  |  |  |  |
+> 测量数据与通过/失败结论记入验收清单（单端/联调），本文不保留记录表。
