@@ -16,7 +16,7 @@ VS Code（CMake Tools / Cortex-Debug / Serial Monitor）
 | 角色 | 工具 | Windows 10/11 | macOS |
 |---|---|---|---|
 | 编辑/调试前端 | VS Code + 扩展 | 同 | 同 |
-| 编译器 + 构建 | arm-none-eabi-gcc（带 newlib）、CMake ≥3.22、Ninja | **STM32CubeCLT** 一次装齐 | **STM32CubeCLT**；也可用等价 brew 组合 |
+| 编译器 + 构建 | arm-none-eabi-gcc（带 newlib）、CMake ≥3.22、Ninja | **STM32CubeCLT** 一次装齐 | **STM32CubeCLT**（GCC/Programmer/GDB）+ brew `cmake ninja` |
 | 烧录 / 调试服务 | `STM32_Programmer_CLI`、`ST-LINK_gdbserver` | STM32CubeCLT 内含 | 同（CubeCLT 内含；或单独装 CubeProgrammer GUI版） |
 | 配置生成（按需） | STM32CubeMX（维护 `.ioc`，不参与构建） | 同 | 同 |
 | 串口 | VS Code Serial Monitor（备选见 §7） | 同 | 同 |
@@ -72,16 +72,15 @@ find /opt/ST -maxdepth 5 -name "ST-LINK_gdbserver" 2>/dev/null
 # STLink-gdb-server/bin 追加到 ~/.zshrc 的 PATH
 ```
 
-> **方案 B（等价，已有 brew 环境可直接沿用）**：`brew install cmake ninja` +
-> `brew install osx-cross/arm/arm-gcc-bin@13`（export 其 bin）。烧录/调试统一走 CubeCLT/CubeProgrammer CLI，不装 stlink。
-> 若 CubeCLT 版本未带 CMake/Ninja，也可用 brew 单独补齐，二者可并存。
+> **构建/烧录工具来源**：GNU 工具链、`STM32_Programmer_CLI`、`ST-LINK_gdbserver` 全部来自 **CubeCLT**；
+> `cmake`/`ninja` 用 **brew 版**（与 yuj-core/ESP-IDF 共用）。不再安装 brew 的 `arm-gcc-bin@13`/stlink。
 
 > 想永久生效：macOS 追加到 `~/.zshrc`；Windows 用「系统属性 → 环境变量」。
 > 不加载 shell 配置的脚本/CI 环境也必须具备同样的 PATH，否则 CMake 报 `is not a full path and was not found in the PATH`。
 
 ### 3.3 验证（两平台相同）
 
-> CMake/Ninja 同时供 yuj-core（ESP-IDF）使用：brew 版保留，与 CubeCLT 自带版并存，PATH 先后两种组合均已验证可构建。
+> PATH 组成：CubeCLT 的 `GNU-tools-for-STM32/bin`、`STM32CubeProgrammer/bin`、`STLink-gdb-server/bin` + brew 的 `cmake`/`ninja`；该组合已实测可构建。
 
 ```sh
 arm-none-eabi-gcc --version   # ≥ 13.2，且带 newlib

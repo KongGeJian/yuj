@@ -8,7 +8,7 @@ STM32CubeF1 HAL + CMake。2.4GHz nRF24 TDMA 从站，4ms 应答拍、8 路 PWM �
 
 - 主控芯片：STM32F103C8T6（Cortex-M3，64KB Flash / 20KB RAM）
 - 驱动框架：STM32CubeF1 v1.8.7（HAL 为主，LL 按需；源码已入库 `Drivers/`）
-- 工具链：STM32CubeCLT（GCC 14.3 带 newlib）+ CMake ≥ 3.22 + Ninja；brew 等价组合可用
+- 工具链：STM32CubeCLT（GCC 14.3 带 newlib + Programmer/GDB Server）+ brew `cmake`/`ninja`（与 yuj-core 共用）
 - 烧录/调试：STM32CubeCLT 自带 `STM32_Programmer_CLI` + `ST-LINK_gdbserver`（不装 GUI；不装 stlink）
 - 运行环境：无 RTOS（前后台裸机）；newlib-nano
 - 配置（可选）：STM32CubeMX 维护 `.ioc`（不参与构建）

@@ -7,7 +7,7 @@
 
 | 组件 | 版本 | 约束 / 依据 |
 |---|---|---|
-| 编译工具链 | Arm GNU Toolchain **≥ 13.2（必须含 newlib）** | **STM32CubeCLT**（Windows/macOS 均支持）内置；或等价的独立安装；见 getting-started §3 |
+| 编译工具链 | Arm GNU Toolchain **≥ 13.2（必须含 newlib）** | **STM32CubeCLT**（Windows/macOS 均支持）内置（macOS 在 `/opt/ST`）；CMake/Ninja 用 brew 版（与 core 共用） |
 | 构建 | **CMake ≥ 3.22 + Ninja** | `CMakePresets.json` 预设 `Debug`/`Release`（两平台同命令）；CubeCLT 新版内含（缺则单独装） |
 | 烧录/调试服务 | `STM32_Programmer_CLI` + `ST-LINK_gdbserver` | CubeCLT 自带；GUI 版不安装 |
 | RTOS | **无** | 前后台裸机（[law §1](ai-coding/law.md)）；20KB RAM 与确定性优先 |
