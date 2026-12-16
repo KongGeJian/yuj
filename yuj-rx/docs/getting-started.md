@@ -16,7 +16,7 @@ VS Code（CMake Tools / Cortex-Debug / Serial Monitor）
 | 角色 | 工具 | Windows 10/11 | macOS |
 |---|---|---|---|
 | 编辑/调试前端 | VS Code + 扩展 | 同 | 同 |
-| 编译器 + 构建 | arm-none-eabi-gcc（带 newlib）、CMake ≥3.21、Ninja | **STM32CubeCLT** 一次装齐 | **STM32CubeCLT**；也可用等价 brew 组合 |
+| 编译器 + 构建 | arm-none-eabi-gcc（带 newlib）、CMake ≥3.22、Ninja | **STM32CubeCLT** 一次装齐 | **STM32CubeCLT**；也可用等价 brew 组合 |
 | 烧录 / 调试服务 | `STM32_Programmer_CLI`、`ST-LINK_gdbserver` | STM32CubeCLT 内含 | 同（CubeCLT 内含；或单独装 CubeProgrammer GUI版） |
 | 配置生成（**可选**） | STM32CubeMX（维护 `.ioc`，不参与构建） | 同 | 同 |
 | 串口 | VS Code Serial Monitor（备选见 §7） | 同 | 同 |
@@ -85,7 +85,7 @@ find /opt/ST -maxdepth 5 -name "ST-LINK_gdbserver" 2>/dev/null
 
 ```sh
 arm-none-eabi-gcc --version   # ≥ 13.2，且带 newlib
-cmake --version               # ≥ 3.21（CMakePresets 需要）
+cmake --version               # ≥ 3.22（CMakeLists/Presets 需要）
 ninja --version
 STM32_Programmer_CLI --version
 ```

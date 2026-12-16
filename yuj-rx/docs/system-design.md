@@ -17,7 +17,7 @@
 
 | 上下文 | 职责 | 纪律 |
 |---|---|---|
-| 主循环（后台） | 喂 IWDG、PC13 1s 翻转、串口状态行（2s）、UART 命令解析/回显、链路轮询（收帧/追信道/扫频） | 只做非实时任务；**failsafe 判定不依赖主循环健康** |
+| 主循环 `app_loop()`（后台，`App/Src/app.c`） | 喂 IWDG、PC13 1s 翻转、串口状态行（2s）、UART 命令解析/回显、链路轮询（收帧/追信道/扫频） | 只做非实时任务；**failsafe 判定不依赖主循环健康** |
 | SysTick 1ms ISR | `HAL_IncTick` + `yjr_ms_now()`；failsafe 超时判定置标志（`yjr_link_tick_1ms`） | 只计数/置标志，不打印不阻塞 |
 | µs 时基 | DWT `CYCCNT`（72 cycles/µs），`yjr_us_now()` | 只做差值比较（32 位回绕安全） |
 | nRF24 IRQ | 原型未接，轮询 STATUS；整机板可接 | 若启用：ISR 只置标志 |

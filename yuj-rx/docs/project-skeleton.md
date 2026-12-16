@@ -1,6 +1,6 @@
 # 工程骨架 - project-skeleton.md
 
-> **Scope**：yuj-rx 工程结构与构建基线——版本、目录、构建原理、依赖纪律、质量线、里程碑。
+> **Scope**：yuj-rx 工程结构与构建基线——版本、目录、构建原理、依赖纪律、质量线。
 > **约束**：固件详设见 [system-design.md](system-design.md)；安装/烧录见 [getting-started.md](getting-started.md)；接线见 [prototype-wiring.md](prototype-wiring.md)。
 
 ## 1. 版本基线
@@ -88,5 +88,5 @@ CMakePresets（Debug|Release）→ CMake + Ninja → yuj-rx.elf → objcopy → 
 | 编译告警 | `-Wall -Wextra -Werror`，零告警入库 |
 | Host 单测 | 协议逻辑全部在 yuj-common（Host + CTest）；rx 侧不建 Host 测试 |
 | 上板冒烟 | 心跳 + `radio` + `pwm` 三命令，清单见 [system-design §7](system-design.md) |
-| 体积 | 基线：Debug text 26.9KB / Release 19.3KB，bss 0.9KB（63KB Flash、20KB RAM 上限）；每次链接打印占比 |
+| 体积 | 基线：Debug text 27.0KB / Release 19.3KB，bss 0.9KB（63KB Flash、20KB RAM 上限）；每次链接打印占比 |
 | 版本纪律 | 协议版本双端断言；模块版本独立演进 |
