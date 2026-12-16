@@ -18,7 +18,7 @@ VS Code（CMake Tools / Cortex-Debug / Serial Monitor）
 | 编辑/调试前端 | VS Code + 扩展 | 同 | 同 |
 | 编译器 + 构建 | arm-none-eabi-gcc（带 newlib）、CMake ≥3.22、Ninja | **STM32CubeCLT** 一次装齐 | **STM32CubeCLT**；也可用等价 brew 组合 |
 | 烧录 / 调试服务 | `STM32_Programmer_CLI`、`ST-LINK_gdbserver` | STM32CubeCLT 内含 | 同（CubeCLT 内含；或单独装 CubeProgrammer GUI版） |
-| 配置生成（**可选**） | STM32CubeMX（维护 `.ioc`，不参与构建） | 同 | 同 |
+| 配置生成（按需） | STM32CubeMX（维护 `.ioc`，不参与构建） | 同 | 同 |
 | 串口 | VS Code Serial Monitor（备选见 §7） | 同 | 同 |
 | USB 驱动 | ST-Link、CH340/CP2102 | 需要安装 | 免驱 |
 
@@ -90,14 +90,17 @@ ninja --version
 STM32_Programmer_CLI --version
 ```
 
-### 3.4 CubeMX（可选，仅配置期使用）
+### 3.4 CubeMX（仅配置期使用）
 
-仅当**改接线/外设配置或新建工程**时使用；日常编译、烧录、调试不需要它。
+日常编译/烧录/调试不需要 CubeMX；仅**改接线/外设配置或新建工程**时使用。
 
-- **分工**：CubeMX 负责 `Core/`（`main.c` + `gpio.c`/`spi.c`/`usart.c`/`tim.c`/`iwdg.c` + `stm32f1xx_it.c`/`*_hal_msp.c`/`syscalls.c`/`sysmem.c`/`system_stm32f1xx.c`）与 `Drivers/`；**`App/` 全部手写**，不参与生成。
-- `.ioc` 入库为配置真源；改配置先改 `.ioc`，再让 CubeMX 重生成 `Core/`/`Drivers/`。
-- `Core/Src/main.c` 中业务入口只写在 `/* USER CODE BEGIN 2 */`（`app_init()`）与 `WHILE` 区（`app_loop()`），重生成时保留；业务逻辑都在 `App/`（`app.c`/`timebase.c`/`link.c` 等）。
-- 首次生成清单见 [docs/todo.md](../../docs/todo.md)（Blue Pill 原型配置）。
+- **分工**：CubeMX 负责 `Core/`（`main.c` + 每外设一对 `gpio.c/spi.c/usart.c/tim.c/iwdg.c` + `stm32f1xx_it.c`/`*_hal_msp.c`/`syscalls.c`/`sysmem.c`/`system_stm32f1xx.c`）与 `Drivers/`；**`App/` 全部手写**，不参与生成。
+- `.ioc` 已入库为配置真源：改配置先改 `.ioc`，再重生成 `Core/`/`Drivers/`。
+- 重生成后需恢复的差异（见 [project-skeleton §2](project-skeleton.md)）：
+  1. 链接脚本 Flash **63K**（末页 1K 留 flashcfg）；
+  2. `main.c` 的 `USER CODE` 槽接 `app_init()/app_loop()`；`stm32f1xx_it.c` 的 SysTick 槽接 `yjr_link_tick_1ms()`；
+  3. 根 `CMakeLists.txt` 用户区：`App/` 源 + `App/Inc` + `yuj-common` + App 源 `-Wextra -Werror` + bin/hex 后处理。
+- `Drivers/` 为 CubeMX 复制版（CMSIS 必要头 21 个；HAL 全量源码、仅 16 个模块参与编译）——新增外设只改 `cmake/stm32cubemx/CMakeLists.txt`，不必重拷 Drivers。
 
 ## 4. 接线
 
