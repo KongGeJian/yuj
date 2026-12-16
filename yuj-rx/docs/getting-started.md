@@ -176,6 +176,8 @@ Cortex-Debug + ST-LINK GDB Server（CubeCLT / CubeProgrammer 自带）。在 `yu
       "type": "cortex-debug",
       "request": "launch",
       "servertype": "stlink",
+      "serverpath": "/opt/ST/STM32CubeCLT_1.23.0/STLink-gdb-server/bin/ST-LINK_gdbserver",
+      "stm32cubeprogrammer": "/opt/ST/STM32CubeCLT_1.23.0/STM32CubeProgrammer/bin",
       "device": "STM32F103C8",
       "interface": "swd",
       "executable": "${workspaceFolder}/build/Debug/yuj-rx.elf",
@@ -186,7 +188,7 @@ Cortex-Debug + ST-LINK GDB Server（CubeCLT / CubeProgrammer 自带）。在 `yu
 }
 ```
 
-> 若 `ST-LINK_gdbserver` 不在 PATH，加 `"stlinkPath": "<CubeCLT 的 bin 路径>/ST-LINK_gdbserver"`（Windows 带 `.exe`）。
+> cortex-debug 的 `servertype: "stlink"` 不会从 PATH 中查找 `ST-LINK_gdbserver`，所以要在 launch.json 中设置 `serverpath`（旧名 `stlinkPath`）和 `stm32cubeprogrammer`。
 
 ## 9. 排障
 
