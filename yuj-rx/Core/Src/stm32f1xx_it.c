@@ -22,6 +22,7 @@
 #include "stm32f1xx_it.h"
 /* Private includes ----------------------------------------------------------*/
 /* USER CODE BEGIN Includes */
+#include "console.h"
 #include "link.h"
 /* USER CODE END Includes */
 
@@ -201,5 +202,9 @@ void SysTick_Handler(void)
 /******************************************************************************/
 
 /* USER CODE BEGIN 1 */
-
+/* USART1 控制台接收中断（NVIC 在 yjr_console_init 中开启；CubeMX 未启用 USART1 全局中断） */
+void USART1_IRQHandler(void)
+{
+  yjr_console_rx_isr();
+}
 /* USER CODE END 1 */

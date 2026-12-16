@@ -11,8 +11,25 @@
 #include "main.h"
 #include "nrf24.h"
 #include "pwm.h"
+#include "tim.h"
 #include "timebase.h"
 #include "yj_link.h"
+
+static void pwm_dump(void)
+{
+    const TIM_TypeDef *t2 = htim2.Instance;
+    const TIM_TypeDef *t4 = htim4.Instance;
+    printf("TIM2 PSC=%lu ARR=%lu CCMR1=0x%04lX CCMR2=0x%04lX CCER=0x%04lX CCR=%lu/%lu/%lu/%lu\r\n",
+           (unsigned long)t2->PSC, (unsigned long)t2->ARR, (unsigned long)t2->CCMR1,
+           (unsigned long)t2->CCMR2, (unsigned long)t2->CCER, (unsigned long)t2->CCR1,
+           (unsigned long)t2->CCR2, (unsigned long)t2->CCR3, (unsigned long)t2->CCR4);
+    printf("TIM4 PSC=%lu ARR=%lu CCMR1=0x%04lX CCMR2=0x%04lX CCER=0x%04lX CCR=%lu/%lu/%lu/%lu\r\n",
+           (unsigned long)t4->PSC, (unsigned long)t4->ARR, (unsigned long)t4->CCMR1,
+           (unsigned long)t4->CCMR2, (unsigned long)t4->CCER, (unsigned long)t4->CCR1,
+           (unsigned long)t4->CCR2, (unsigned long)t4->CCR3, (unsigned long)t4->CCR4);
+    printf("pwm gate: %s (CCER 输出门控)\r\n",
+           (t2->CCER == 0u && t4->CCER == 0u) ? "off" : "on");
+}
 
 static char s_line[64];
 static unsigned s_len;
@@ -24,6 +41,16 @@ static void handle_line(char *line)
 {
     if (strcmp(line, "stat") == 0) {
         printf("rx alive, ms=%lu\r\n", (unsigned long)yjr_ms_now());
+        return;
+    }
+    if (strcmp(line, "pwmstat") == 0) {
+        pwm_dump();
+        return;
+    }
+    if (strncmp(line, "pwm gate ", 9) == 0) {
+        bool on = strcmp(line + 9, "on") == 0;
+        yjr_pwm_enable(on);
+        printf("pwm gate %s (bench only; INIT/链路放行会覆盖)\r\n", on ? "on" : "off");
         return;
     }
     if (strcmp(line, "radio") == 0) {
@@ -84,6 +111,7 @@ static void poll_uart(void)
 void app_init(void)
 {
     yjr_timebase_init();
+    yjr_console_init();
     yjr_pwm_init(); /* 计数器统一起动，输出门控关闭（INIT 不输出） */
 
     setvbuf(stdout, NULL, _IONBF, 0); /* newlib-nano 默认全缓冲 */
