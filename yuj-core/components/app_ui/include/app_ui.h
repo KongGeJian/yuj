@@ -11,9 +11,16 @@ extern "C" {
  */
 /**
  * 初始化 LVGL 端口与首屏 splash（显示 HAL 未初始化时一并初始化），并点亮背光。
- * 调用上下文：app_main，服务启动后；仅调用一次。
+ * 调用上下文：app_main，尽早调用（输入 HAL 初始化之后）；仅调用一次。
  */
 esp_err_t yjc_ui_init(void);
+
+/**
+ * 服务就绪后构建页面体系并启动 10Hz 刷新/按键事件分发。
+ * splash 最短展示 max(UI_SPLASH_MIN_MS, 页面就绪耗时) 后自动移除。
+ * 调用上下文：app_main，各服务初始化/启动完成后；仅调用一次。
+ */
+esp_err_t yjc_ui_pages_start(void);
 
 #ifdef __cplusplus
 }

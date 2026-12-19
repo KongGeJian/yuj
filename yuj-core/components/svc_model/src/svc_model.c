@@ -14,9 +14,9 @@ ESP_EVENT_DEFINE_BASE(YJC_EVENT_MODEL);
 
 static const char *TAG = "svc_model";
 
-#define MODEL_NVS_KEY "list"
+#define MODEL_NVS_KEY    "list"
 #define MODEL_BLOB_MAGIC 0x594D4F44u /* "YMOD" */
-#define MODEL_BLOB_VER 1u
+#define MODEL_BLOB_VER   2u          /* 2: 模板重排为 7 类（与图标序号一致），旧 NVS 记录作废重建 */
 
 typedef struct {
     uint32_t magic;
@@ -29,7 +29,7 @@ typedef struct {
 static model_blob_t s_db = {.magic = MODEL_BLOB_MAGIC, .ver = MODEL_BLOB_VER};
 
 static const char *k_tpl_names[YJC_TPL_COUNT] = {
-    "多旋翼", "固定翼", "轮式车", "履带差速", "工程车", "快艇", "潜艇", "自定义",
+    "固定翼", "多旋翼", "轮式车", "履带差速", "船艇", "潜艇", "工程车",
 };
 
 const char *yjc_model_template_name(uint8_t tpl)
@@ -66,18 +66,8 @@ static void template_defaults(uint8_t tpl, yjc_model_t *m)
     m->tpl = tpl;
     set_center_defaults(m);
     switch (tpl) {
-    case YJC_TPL_MULTIROTOR:
-        map_axis(m, 0, YJC_AXIS_LY);
-        map_axis(m, 1, YJC_AXIS_LX);
-        map_axis(m, 2, YJC_AXIS_RY);
-        map_axis(m, 3, YJC_AXIS_RX);
-        map_axis(m, 4, YJC_AXIS_KNOB_L);
-        map_axis(m, 5, YJC_AXIS_KNOB_R);
-        map_switch(m, 6, 0);
-        map_switch(m, 7, 1);
-        m->failsafe_us[0] = 1000;
-        break;
     case YJC_TPL_FIXEDWING:
+        /* 注意：油门暂映射自回中摇杆 LY（松杆≈1500µs）。后续换「可切换回中/不回中」摇杆硬件后改非回中。 */
         map_axis(m, 0, YJC_AXIS_LY);
         map_axis(m, 1, YJC_AXIS_RX);
         map_axis(m, 2, YJC_AXIS_RY);
@@ -88,6 +78,18 @@ static void template_defaults(uint8_t tpl, yjc_model_t *m)
         m->expo[1] = 300;
         m->expo[2] = 300;
         m->expo[3] = 200;
+        m->failsafe_us[0] = 1000;
+        break;
+    case YJC_TPL_MULTIROTOR:
+        /* 油门保持回中（中位≈悬停）；可用按键锁定当前油门值（功能后续实现）。 */
+        map_axis(m, 0, YJC_AXIS_LY);
+        map_axis(m, 1, YJC_AXIS_LX);
+        map_axis(m, 2, YJC_AXIS_RY);
+        map_axis(m, 3, YJC_AXIS_RX);
+        map_axis(m, 4, YJC_AXIS_KNOB_L);
+        map_axis(m, 5, YJC_AXIS_KNOB_R);
+        map_switch(m, 6, 0);
+        map_switch(m, 7, 1);
         m->failsafe_us[0] = 1000;
         break;
     case YJC_TPL_WHEELED:
@@ -104,6 +106,13 @@ static void template_defaults(uint8_t tpl, yjc_model_t *m)
         map_axis(m, 4, YJC_AXIS_KNOB_L);
         map_axis(m, 5, YJC_AXIS_KNOB_R);
         break;
+    case YJC_TPL_SUBMARINE:
+        /* 注意：油门暂映射自回中摇杆 LY，同固定翼，后续换可切换摇杆硬件。 */
+        map_axis(m, 0, YJC_AXIS_LY);
+        map_axis(m, 1, YJC_AXIS_RX);
+        map_axis(m, 2, YJC_AXIS_KNOB_L);
+        map_axis(m, 3, YJC_AXIS_KNOB_R);
+        break;
     case YJC_TPL_ENGINEERING:
         map_axis(m, 0, YJC_AXIS_LY);
         map_axis(m, 1, YJC_AXIS_RX);
@@ -114,17 +123,7 @@ static void template_defaults(uint8_t tpl, yjc_model_t *m)
         map_switch(m, 6, 0);
         map_switch(m, 7, 1);
         break;
-    case YJC_TPL_SUBMARINE:
-        map_axis(m, 0, YJC_AXIS_LY);
-        map_axis(m, 1, YJC_AXIS_RX);
-        map_axis(m, 2, YJC_AXIS_KNOB_L);
-        map_axis(m, 3, YJC_AXIS_KNOB_R);
-        break;
-    case YJC_TPL_CUSTOM:
     default:
-        for (uint8_t ch = 0; ch < YJC_MODEL_CHANNELS; ch++) {
-            m->source[ch] = ch;
-        }
         break;
     }
 }

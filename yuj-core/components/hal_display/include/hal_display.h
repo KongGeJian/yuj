@@ -20,6 +20,9 @@ esp_err_t yjc_display_init(void);
 /** 返回 ST7789 panel 句柄（LVGL 端口用）；init 之前为 NULL。 */
 esp_lcd_panel_handle_t display_panel(void);
 
+/** 返回 ST7789 panel IO 句柄（esp_lvgl_port 2.9+ 要求 disp_cfg.io_handle 非 NULL）；init 之前为 NULL。 */
+esp_lcd_panel_io_handle_t display_io(void);
+
 /** 整屏填充 RGB565 颜色。 */
 esp_err_t display_fill(uint16_t rgb565);
 

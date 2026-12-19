@@ -52,14 +52,19 @@ esp_err_t yjc_display_init(void)
     ESP_RETURN_ON_ERROR(esp_lcd_panel_invert_color(s_panel, true), TAG, "panel invert");
     ESP_RETURN_ON_ERROR(esp_lcd_panel_disp_on_off(s_panel, true), TAG, "panel on");
 
-    ESP_LOGI(TAG, "ST7789 %dx%d ready (SPI%d %dMHz, cs=%d dc=%d)", BOARD_LCD_H_RES, BOARD_LCD_V_RES, BOARD_LCD_SPI_HOST + 1,
-             LCD_PCLK_HZ / 1000000, BOARD_LCD_PIN_CS, BOARD_LCD_PIN_DC);
+    ESP_LOGI(TAG, "ST7789 %dx%d ready (SPI%d %dMHz, cs=%d dc=%d)", BOARD_LCD_H_RES, BOARD_LCD_V_RES,
+             BOARD_LCD_SPI_HOST + 1, LCD_PCLK_HZ / 1000000, BOARD_LCD_PIN_CS, BOARD_LCD_PIN_DC);
     return ESP_OK;
 }
 
 esp_lcd_panel_handle_t display_panel(void)
 {
     return s_panel;
+}
+
+esp_lcd_panel_io_handle_t display_io(void)
+{
+    return s_io;
 }
 
 esp_err_t display_fill(uint16_t rgb565)

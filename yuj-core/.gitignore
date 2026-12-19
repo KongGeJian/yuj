@@ -4,3 +4,7 @@ build/
 sdkconfig
 sdkconfig.old
 managed_components/
+
+# Python 脚本缓存（tools 脚本如 gen_icons.py）
+__pycache__/
+*.pyc

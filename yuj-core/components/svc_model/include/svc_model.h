@@ -16,17 +16,18 @@ extern "C" {
 
 #define YJC_MODEL_CHANNELS 12
 #define YJC_MODEL_NAME_MAX 24
-#define YJC_MODEL_MAX 8
+#define YJC_MODEL_MAX      8
 
+/* 模板 ID 顺序与 docs/icons/1.模型管理 下 PNG 文件序号一一对应（图标直接按 id 取，不维护映射表）。
+ * 扩展模板：追加到末尾并同步新增图标，保持 id == 图标序号。 */
 typedef enum {
-    YJC_TPL_MULTIROTOR = 0, /* 多旋翼无人机 */
-    YJC_TPL_FIXEDWING,      /* 固定翼无人机 */
-    YJC_TPL_WHEELED,        /* 轮式车 */
-    YJC_TPL_TRACKED,        /* 履带差速车 */
-    YJC_TPL_ENGINEERING,    /* 工程车 */
-    YJC_TPL_BOAT,           /* 快艇（映射同轮式车，参数独立） */
-    YJC_TPL_SUBMARINE,      /* 潜艇 */
-    YJC_TPL_CUSTOM,         /* 自定义（恒等映射） */
+    YJC_TPL_FIXEDWING = 0, /* 1 固定翼无人机 */
+    YJC_TPL_MULTIROTOR,    /* 2 多旋翼无人机 */
+    YJC_TPL_WHEELED,       /* 3 轮式车 */
+    YJC_TPL_TRACKED,       /* 4 履带差速车 */
+    YJC_TPL_BOAT,          /* 5 船艇（映射同轮式车，参数独立） */
+    YJC_TPL_SUBMARINE,     /* 6 潜艇 */
+    YJC_TPL_ENGINEERING,   /* 7 工程车 */
     YJC_TPL_COUNT
 } yjc_template_id_t;
 

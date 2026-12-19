@@ -9,10 +9,13 @@
 ### 1.1 启动顺序
 
 ```text
-NVS → board → hal_display → lvgl_port → hal_input / hal_io
-→ svc_storage → svc_model（载入当前模型）→ svc_input → svc_power → svc_link → svc_feedback
-→ app_ui（建屏）→ 启动 power / feedback / ui / input 任务 → link_task 就绪后加入（等 input 通知）
+NVS/storage → board → input HAL（hal_input + hal_io 初始化 I2C0/1）
+→ hal_display → lvgl_port → splash（logo 尽早亮屏）
+→ svc_input/model（载入当前模型）/power/link/feedback → 启动 input/power/feedback 任务 → link_task
+→ 页面体系（ui_pages_init）就绪 → splash 至少停留 2s 后移除，进入 A 主界面
 ```
+
+- **开机 splash**：logo 展示时长 = `max(2s, 页面就绪耗时)`；页面在 splash 下方先建好，到时一次性揭幕，避免 logo 闪现或白屏。
 
 - HAL 初始化失败：**除射频外降级继续**，UI 系统信息页红标；射频失败 → **不启动 link_task**，输入/UI/菜单/校准不受影响，主界面持续告警。
 
@@ -21,7 +24,7 @@ NVS → board → hal_display → lvgl_port → hal_input / hal_io
 | 任务 | 优先级 | 核 | 栈 | 触发 | 职责 | 数据位置 |
 |---|---|---|---|---|---|---|
 | `link_task` | 21（最高） | 1 | 4 KB | **自持 4ms `vTaskDelayUntil`** | 取最新快照 → 组帧/切信道/TX → 收遥测 → LQ → 发布快照 | 内部 RAM，热路径 `IRAM_ATTR` |
-| `input_task` | 20 | 1 | 4 KB | **自持 4ms `vTaskDelayUntil`** | ADS7828 8ch + TCA×2 + 直连键 → 去抖/解码/映射 → 快照 + 按键事件（link 直接读快照，无通知） | 内部 RAM |
+| `input_task` | 20 | **0** | 4 KB | **自持 4ms `vTaskDelayUntil`** | ADS7828 CH0–5（CH6–7 预留）+ TCA×2 + 直连键 → 去抖/解码/映射 → 快照 + 按键事件（link 直接读快照，无通知） | 内部 RAM |
 | 事件循环（**IDF 默认 loop**） | 20 | 0 | 默认 ≈2.8 KB | esp_event | 分发状态类事件，**只投递不干活**（不写 NVS、不调 `lv_*`） | — |
 | `ui_task`（esp_lvgl_port） | 5 | 0 | 6 KB | LVGL | 唯一可调 `lv_*` 的上下文；**模型唯一写入者**（含防抖落盘） | 绘制缓冲 PSRAM |
 | `power_task` | 4 | 0 | 3 KB | 50ms | 充电位 20Hz + 电池 ADC 10Hz → 状态机 → 事件 | 内部 RAM |
@@ -29,8 +32,9 @@ NVS → board → hal_display → lvgl_port → hal_input / hal_io
 | 阶段二三：WiFi/BLE/音频流 | 最低 | **0** | — | — | 固定 core 0，不干扰链路；链路独占 core 1 | — |
 
 - 优先级数值在 `sdkconfig.defaults` 固化；**link 不得高于 esp_timer/WiFi 任务**（否则被系统任务抢占造成节拍抖动）。
-- **事件循环用 IDF 默认 loop**（`esp_event_loop_create_default`：core 0、优先级 20、队列 32）：与 core 1 的 link/input **跨核**，同优先级不互相抢占，**无需自建 loop**；仅当需要更大队列/栈时再改 `esp_event_loop_create`。
-- 链路+输入绑 core 1、其余绑 core 0：与阶段三 WiFi/BLE 天然隔离。
+- **事件循环用 IDF 默认 loop**（`esp_event_loop_create_default`：core 0、优先级 20、队列 32）：与 core 1 的 link 跨核；与 core 0 的 input 同优先级时间片轮转（事件循环只投递、极短），**无需自建 loop**；仅当需要更大队列/栈时再改 `esp_event_loop_create`。
+- **link 独占 core 1，input 放 core 0**：ADS7828 实测 ~0.28ms/通道（6ch≈1.7ms），与 link（4ms 内 ≈2.65ms）同核放不进 4ms 预算，且 link(21) 抢占会把 input 的 I2C 事务超时打断（控制器报 busy）。input(20) 在 core 0 高于事件循环/UI(5)/电源(4)/反馈(3)；阶段三 WiFi/BLE 若与 input 冲突再评估。
+- **I2C1 共享**（input 读 TCA、power 读充电位）：hal_io 内用 PI 互斥量串行化，避免低优先级 power 持总线被 input 抢占造成优先级反转。
 
 ### 1.3 4ms 节拍（各任务自持定时）
 
@@ -43,8 +47,8 @@ NVS → board → hal_display → lvgl_port → hal_input / hal_io
 
 - link 不等 input 通知：两任务相位独立；快照 `seq` 未变则沿用上一帧并置 `INPUT_STALE`
 - link 4ms 预算：快照拷贝≈0.05ms + 组帧/切信道≈0.2ms + TX≤1.2ms + RX≤1.2ms ≈ 2.65ms（余量≈1.3ms）
-- input 4ms 预算：ADS 8ch（正常≈0.8ms）+ TCA×2（故障时 `input_read_all_fast` 2ms 总预算兜底）+ 解码≈0.2ms
-- **同核优先级**：input 20 < link 21，link 处理期间压住下一拍采样——4ms 预算内设计，不是缺陷
+- input 4ms 预算：ADS 6ch（≈1.7ms，单事务 2ms 超时 + 瞬态 NACK 重试一次）+ TCA×2（≈0.6ms）+ 解码≈0.2ms ≈ 2.5ms，余量≈1.5ms（给 core 0 的 UI/IDLE）
+- 采样周期 4ms 由 `vTaskDelayUntil` 保底；若单拍超 4ms（极端 I2C 抖动）下一拍立即补偿
 
 ### 1.4 消息机制
 
@@ -187,7 +191,7 @@ CHARGE_NONE ──插 5V──▶ CHARGE_SLOW ──充满──▶ CHARGE_FULL
 
 | 层 | 内容 |
 |---|---|
-| 模板 | 按操作习惯归类 → 默认通道映射/EXPO/失控值（多旋翼/固定翼/轮式车/履带差速/工程车/快艇/潜艇/自定义）。**快艇与轮式车操作同构但水/陆实物大类不同，保持独立模板，参数独立演进** |
+| 模板 | 按操作习惯归类 → 默认通道映射/EXPO/失控值，**7 类**：固定翼/多旋翼/轮式车/履带差速/船艇/潜艇/工程车。**模板 id 顺序 = `docs/icons/1.模型管理` 图标序号（0–6）**，扩展即追加。船艇与轮式车操作同构但水/陆实物大类不同，保持独立模板、参数独立演进；固定翼/潜艇油门暂映射自回中摇杆（后续换可切换回中摇杆硬件） |
 | 实例 | 编号自动分配、可命名；**通道设置/失控保护/输出模式随模型**；全局校准/显示设置不随模型 |
 | 绑定表 | 模型 ↔ 接收机（地址+跳频种子），一控多机，切模型自动对端 |
 | RAM 快照 | 当前模型整包只读快照，`svc_input`/`svc_link` 读；**唯一写入者是 ui_task** |
@@ -218,7 +222,7 @@ CHARGE_NONE ──插 5V──▶ CHARGE_SLOW ──充满──▶ CHARGE_FULL
 |---|---|
 | 主题 | 全局暗色（定稿）；系统设置「主题」阶段一不启用，仅预留 |
 | 色板 | 底 `#0F172A`；卡片/行 `#1E293B`；描边/轨道 `#334155`；选中底 `#1E3A8A`；主文字 `#F8FAFC`；次文字 `#94A3B8`；强调/选中 `#3B82F6`；一级未选指示 `#8B5CF6`；在线 `#22C55E`；低电/故障 `#EF4444`；状态栏底黑 |
-| 圆角 | 统一 macOS 圆角：机身/浮层 12，卡片/行 8–12，应用图标块 22%（渐变底 + 白色图形），指示器胶囊 50% |
+| 圆角 | 统一 macOS 圆角：机身/浮层 12，卡片/行 8–12，应用图标块 22%（彩色图形，透明底 PNG；源图 `docs/icons`），指示器胶囊 50% |
 | 字体 | 状态栏/正文/标题三级（线框字号为示意，实现字号与裁剪见 3.2） |
 | 状态栏 | 高 20：**左**信号格 + `LQ ↓x ↑y`；**中** A/B、`n/5`、二级页名；**右**电池 |
 | 电池 | 横放描边电池（26×13 + 正极帽），居中叠加百分比；文字颜色随填充自适应（≥70% 黑、≤30% 白、中间描边）；**<20% 红框**；充电时数字换闪电：**1 折=慢充、2 折=快充**；故障红框「!」 |
@@ -241,6 +245,7 @@ CHARGE_NONE ──插 5V──▶ CHARGE_SLOW ──充满──▶ CHARGE_FULL
 | 背光 | **纯开关无调光**（TCA2 P1_0）：显示设置只做**开/超时/主题**，**不做亮度**（硬件约束） |
 
 > **实现状态（2026-12-11）**：LVGL 接入、状态栏/电池、A/B、一级 5 页轮播、二级页（模型/设置/校准/绑定/信息/调试）、提示浮层、按键导航、中文字体已实现；**长按加速、View 长按清栈、X 快捷微调浮层、模型“失控保护/输出模式”子页待实现**。
+> **图标（2026-12-18）**：一级页 96、A 页模型头像 64、模型列表/模板选择 32，编译进固件（`app_ui/src/assets`，源图 `docs/icons`，`gen_icons.py` 生成）。
 
 ### 3.3 屏树（阶段一可见部分；阶段二/三入口隐藏或标 demo）
 
@@ -251,7 +256,7 @@ CHARGE_NONE ──插 5V──▶ CHARGE_SLOW ──充满──▶ CHARGE_FULL
     ▼
 [一级：5 页轮播]  ←→ 切换  A 进入  View 返回
  ├ 模型管理 ─┬ 当前模型 / 模型列表（切换/重命名/删除）
- │           ├ 新建模型 → [模板选择：多旋翼/固定翼/轮式车/履带差速/工程车/快艇/潜艇/自定义]
+ │           ├ 新建模型 → [模板选择（7 类，图标见 docs/icons/1.模型管理）]
  │           └ 模型设置 ─┬ 通道设置（源/反向/行程/微调/EXPO）
  │                       ├ 失控保护（逐通道安全值 + 触发时间）
  │                       └ 输出模式（50/333Hz、SBUS 开关）

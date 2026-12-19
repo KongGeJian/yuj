@@ -24,7 +24,7 @@ static lv_obj_t *plain_obj(lv_obj_t *parent, uint32_t color, uint32_t radius)
     lv_obj_set_style_bg_color(o, ui_color(color), 0);
     lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
     lv_obj_set_style_radius(o, radius, 0);
-    lv_obj_clear_flag(o, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(o, false);
     return o;
 }
 
@@ -65,7 +65,7 @@ void ui_statusbar_create(ui_statusbar_t *sb, lv_obj_t *parent)
     lv_obj_set_style_border_width(sb->batt, 2, 0);
     lv_obj_set_style_border_color(sb->batt, ui_color(UI_COLOR_TEXT), 0);
     lv_obj_set_style_radius(sb->batt, 3, 0);
-    lv_obj_clear_flag(sb->batt, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(sb->batt, false);
 
     lv_obj_t *tip = plain_obj(sb->batt, UI_COLOR_TEXT, 1);
     lv_obj_set_size(tip, 3, 6);
@@ -83,24 +83,39 @@ void ui_statusbar_create(ui_statusbar_t *sb, lv_obj_t *parent)
     sb->batt_bolt = lv_line_create(sb->batt);
     lv_obj_set_style_line_color(sb->batt_bolt, ui_color(UI_COLOR_TEXT), 0);
     lv_obj_set_style_line_width(sb->batt_bolt, 2, 0);
-    lv_obj_add_flag(sb->batt_bolt, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(sb->batt_bolt, true);
 
     sb->batt_fault = lv_label_create(sb->batt);
     lv_label_set_text(sb->batt_fault, "!");
     label_style(sb->batt_fault, UI_COLOR_RED, NULL);
     lv_obj_center(sb->batt_fault);
-    lv_obj_add_flag(sb->batt_fault, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(sb->batt_fault, true);
 }
 
 void ui_statusbar_update(ui_statusbar_t *sb, int lq_down, int lq_up, const char *center_text, uint8_t pct,
                          ui_batt_state_t batt)
 {
+    /* 仅内容变化才刷新：10Hz 调用下避免无谓 invalidate/重绘（core0 与 input 共用） */
+    static char s_lq_last[24];
+    static char s_ctr_last[24];
+    static uint8_t s_pct_last = 0xFF;
+    static ui_batt_state_t s_batt_last = (ui_batt_state_t)0xFF;
+
     char buf[24];
     lv_snprintf(buf, sizeof(buf), "%d/%d", lq_down, lq_up);
-    lv_label_set_text(sb->lq, buf);
-    if (center_text != NULL) {
+    if (strcmp(buf, s_lq_last) != 0) {
+        strcpy(s_lq_last, buf);
+        lv_label_set_text(sb->lq, buf);
+    }
+    if (center_text != NULL && strcmp(center_text, s_ctr_last) != 0) {
+        strcpy(s_ctr_last, center_text);
         lv_label_set_text(sb->center, center_text);
     }
+    if (pct == s_pct_last && batt == s_batt_last) {
+        return;
+    }
+    s_pct_last = pct;
+    s_batt_last = batt;
 
     bool low = (batt == UI_BATT_LOW || batt == UI_BATT_FAULT);
     uint32_t stroke = low ? UI_COLOR_RED : UI_COLOR_TEXT;
@@ -114,18 +129,18 @@ void ui_statusbar_update(ui_statusbar_t *sb, int lq_down, int lq_up, const char 
 
     bool charging = (batt == UI_BATT_SLOW || batt == UI_BATT_FAST);
     if (charging || batt == UI_BATT_FAULT) {
-        lv_obj_add_flag(sb->batt_label, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_hidden(sb->batt_label, true);
     } else {
-        lv_obj_clear_flag(sb->batt_label, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_hidden(sb->batt_label, false);
         lv_snprintf(buf, sizeof(buf), "%u%%", pct);
         lv_label_set_text(sb->batt_label, buf);
         lv_obj_set_style_text_color(sb->batt_label, ui_color(pct >= 50 ? UI_COLOR_BG : UI_COLOR_TEXT), 0);
     }
 
     if (!charging) {
-        lv_obj_add_flag(sb->batt_bolt, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_hidden(sb->batt_bolt, true);
     } else {
-        lv_obj_clear_flag(sb->batt_bolt, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_hidden(sb->batt_bolt, false);
         int cx = UI_BATT_W / 2;
         int cy = UI_BATT_H / 2;
         if (batt == UI_BATT_SLOW) {
@@ -146,9 +161,9 @@ void ui_statusbar_update(ui_statusbar_t *sb, int lq_down, int lq_up, const char 
     }
 
     if (batt == UI_BATT_FAULT) {
-        lv_obj_clear_flag(sb->batt_fault, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_hidden(sb->batt_fault, false);
     } else {
-        lv_obj_add_flag(sb->batt_fault, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_hidden(sb->batt_fault, true);
     }
 }
 
@@ -191,7 +206,7 @@ static void hint_timer_cb(lv_timer_t *t)
 {
     (void)t;
     if (!s_hint_persistent && s_hint_box != NULL) {
-        lv_obj_add_flag(s_hint_box, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_hidden(s_hint_box, true);
     }
     lv_timer_pause(s_hint_timer);
 }
@@ -204,7 +219,7 @@ void ui_hint_create(lv_obj_t *parent)
     lv_obj_align(s_hint_box, LV_ALIGN_BOTTOM_MID, 0, 0);
     lv_obj_set_style_bg_color(s_hint_box, ui_color(UI_COLOR_BLACK), 0);
     lv_obj_set_style_bg_opa(s_hint_box, 140, 0);
-    lv_obj_clear_flag(s_hint_box, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(s_hint_box, false);
 
     s_hint_label = lv_label_create(s_hint_box);
     lv_label_set_text(s_hint_label, "");
@@ -221,7 +236,7 @@ void ui_hint_show(const char *text)
         return;
     }
     lv_label_set_text(s_hint_label, text == NULL ? "" : text);
-    lv_obj_clear_flag(s_hint_box, LV_OBJ_FLAG_HIDDEN);
+    lv_obj_set_hidden(s_hint_box, false);
     if (!s_hint_persistent) {
         lv_timer_reset(s_hint_timer);
         lv_timer_resume(s_hint_timer);

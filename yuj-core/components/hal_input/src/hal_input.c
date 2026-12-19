@@ -75,19 +75,28 @@ esp_err_t input_read_all(uint16_t raw[INPUT_ADC_CHANNELS])
     return ESP_OK;
 }
 
-/* 静默快速读：实时任务用 1ms/事务，总预算 2ms；超预算返回超时。 */
+/* 实时路径（4ms 节拍）：只读正在使用的 CH0–5（摇杆×4 + 旋钮×2），CH6–7 预留不采。
+ * 实测 @400kHz 每通道 ~280µs：6 通道 ~1.7ms（8 通道 ~2.3ms 会挤占 core 0 留给 UI/IDLE 的时间）。
+ * 单事务超时 2ms（容忍 I2C1 等锁/抖动）；通道间总预算 3ms；瞬态 NACK 重试一次。 */
+#define INPUT_ADC_FAST_CHANNELS  6
+#define INPUT_ADC_TXN_TIMEOUT_MS 2
+#define INPUT_ADC_FAST_BUDGET_US 3000
+
 esp_err_t input_read_all_fast(uint16_t raw[INPUT_ADC_CHANNELS])
 {
     if (!s_adc) {
         return ESP_ERR_INVALID_STATE;
     }
     int64_t start = esp_timer_get_time();
-    for (uint8_t ch = 0; ch < INPUT_ADC_CHANNELS; ch++) {
-        esp_err_t err = ads7828_read(ch, &raw[ch], 1);
+    for (uint8_t ch = 0; ch < INPUT_ADC_FAST_CHANNELS; ch++) {
+        esp_err_t err = ads7828_read(ch, &raw[ch], INPUT_ADC_TXN_TIMEOUT_MS);
+        if (err != ESP_OK) {
+            err = ads7828_read(ch, &raw[ch], INPUT_ADC_TXN_TIMEOUT_MS); /* 瞬态 NACK 重试一次 */
+        }
         if (err != ESP_OK) {
             return err;
         }
-        if (esp_timer_get_time() - start >= 2000) {
+        if (ch + 1u < INPUT_ADC_FAST_CHANNELS && esp_timer_get_time() - start >= INPUT_ADC_FAST_BUDGET_US) {
             return ESP_ERR_TIMEOUT;
         }
     }

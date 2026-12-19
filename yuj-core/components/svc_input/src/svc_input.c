@@ -16,10 +16,12 @@
 ESP_EVENT_DEFINE_BASE(YJC_EVENT_INPUT);
 
 /* ---- 服务常量 ---- */
-#define INPUT_TASK_NAME        "svc_input"
-#define INPUT_TASK_PRIO        20
-#define INPUT_TASK_STACK       4096
-#define INPUT_TASK_CORE        1
+#define INPUT_TASK_NAME  "svc_input"
+#define INPUT_TASK_PRIO  20
+#define INPUT_TASK_STACK 4096
+/* 与 link_task 分核：ADS7828 8ch 实测 ~2.2ms（非 0.8ms），与 link(21) 同核会被抢占致
+ * I2C 事务超时/FAULT 且 2.65+2.2ms 超出 4ms 预算；core 0 上 input(20) 高于 UI(5)/电源(4)/反馈(3)。 */
+#define INPUT_TASK_CORE        0
 #define INPUT_PERIOD_MS        4
 #define INPUT_DEBOUNCE_SAMPLES 2 /* 轮询组：连续 2 拍一致才生效（8ms） */
 #define INPUT_DIRECT_SAMPLES   3 /* 直连键：再叠加 1 次确认（12ms） */
@@ -27,11 +29,11 @@ ESP_EVENT_DEFINE_BASE(YJC_EVENT_INPUT);
 #define INPUT_FAULT_SAMPLES    3 /* I2C 连续失败 ≥3 拍 → unhealthy */
 
 /* ---- 轴：raw 12bit → ±1000（零点采集 + 行程分段映射） ---- */
-#define AXIS_LIMIT              1000
-#define AXIS_RAW_MAX            4095
-#define AXIS_SELF_CENTER_COUNT  4    /* CH0–3 摇杆回中轴；CH4–5 为绝对旋钮（不做零点采集/跟踪） */
-#define AXIS_ZERO_TRACK_BAND    32   /* 近中位 ±32 码内才慢跟踪（每拍 ±1），带外不跟，避免吃掉杆量 */
-#define AXIS_ZERO_CAPTURE_MS    2000u
+#define AXIS_LIMIT             1000
+#define AXIS_RAW_MAX           4095
+#define AXIS_SELF_CENTER_COUNT 4  /* CH0–3 摇杆回中轴；CH4–5 为绝对旋钮（不做零点采集/跟踪） */
+#define AXIS_ZERO_TRACK_BAND   32 /* 近中位 ±32 码内才慢跟踪（每拍 ±1），带外不跟，避免吃掉杆量 */
+#define AXIS_ZERO_CAPTURE_MS   2000u
 
 typedef struct {
     int16_t zero;

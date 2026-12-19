@@ -18,6 +18,7 @@
 #include "yuj_version.h"
 #include "hal_io.h"
 #include "esp_timer.h"
+#include "assets/icons_gen.h"
 
 typedef enum { MODE_MAIN_A = 0, MODE_MAIN_B, MODE_MENU, MODE_LEVEL2 } ui_mode_t;
 
@@ -70,6 +71,7 @@ static lv_obj_t *s_knob_lbl[2];
 static lv_obj_t *s_stick_dot[2];
 static lv_obj_t *s_model_lbl;
 static lv_obj_t *s_link_lbl;
+static lv_obj_t *s_model_img;
 
 /* B 页控件 */
 static lv_obj_t *s_lq_arc[2];
@@ -84,7 +86,7 @@ static lv_obj_t *plain(lv_obj_t *parent, uint32_t color, uint32_t radius)
     lv_obj_set_style_bg_color(o, ui_color(color), 0);
     lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
     lv_obj_set_style_radius(o, radius, 0);
-    lv_obj_clear_flag(o, LV_OBJ_FLAG_SCROLLABLE);
+    lv_obj_set_scrollable(o, false);
     return o;
 }
 
@@ -95,6 +97,15 @@ static lv_obj_t *text(lv_obj_t *parent, const char *s, uint32_t color)
     lv_obj_set_style_text_color(l, ui_color(color), 0);
     lv_obj_set_style_text_font(l, UI_FONT_BODY, 0);
     return l;
+}
+
+/* 仅内容变化才 set_text：避免 10Hz 刷新时无谓 invalidate/布局重算（浪费 core0 CPU） */
+static void text_update(lv_obj_t *l, const char *s)
+{
+    const char *cur = lv_label_get_text(l);
+    if (cur == NULL || strcmp(cur, s) != 0) {
+        lv_label_set_text(l, s);
+    }
 }
 
 static lv_obj_t *title(lv_obj_t *parent, const char *s)
@@ -138,11 +149,17 @@ static void main_a_build(lv_obj_t *parent)
         lv_obj_set_pos(s_knob_lbl[i], i == 0 ? 26 : 192, 118);
     }
 
+    /* 模型头像（模板图标 64，按当前模型模板取） */
+    s_model_img = lv_image_create(s_main_a);
+    lv_image_set_src(s_model_img, ui_icon_tpl(yjc_model_current()->tpl, true));
+    lv_obj_set_pos(s_model_img, 88, 52);
+    lv_obj_set_style_bg_opa(s_model_img, LV_OPA_TRANSP, 0);
+
     /* 模型与链路摘要 */
     s_model_lbl = text(s_main_a, "轮式车 车01", UI_COLOR_TEXT);
-    lv_obj_set_pos(s_model_lbl, 75, 60);
+    lv_obj_set_pos(s_model_lbl, 66, 118);
     s_link_lbl = text(s_main_a, "在线 --", UI_COLOR_GREEN);
-    lv_obj_set_pos(s_link_lbl, 75, 80);
+    lv_obj_set_pos(s_link_lbl, 72, 134);
 
     /* 摇杆 */
     for (int i = 0; i < 2; i++) {
@@ -202,26 +219,18 @@ static void menu_build(lv_obj_t *parent)
     lv_obj_set_style_bg_opa(s_menu, LV_OPA_COVER, 0);
 
     for (int i = 0; i < MENU_PAGES; i++) {
-        lv_obj_t *tile = plain(s_menu, UI_COLOR_ACCENT, 22);
-        lv_obj_set_size(tile, 96, 96);
+        /* 图标序号 = 一级页序号（docs/icons/0.主菜单，脚本按序号生成符号） */
+        lv_obj_t *tile = lv_image_create(s_menu);
+        lv_image_set_src(tile, ui_icon_menu((uint8_t)i));
         lv_obj_set_pos(tile, 72, 34);
-        if (i == 1) {
-            lv_obj_set_style_bg_color(tile, ui_color(UI_COLOR_PURPLE), 0);
-        } else if (i == 2) {
-            lv_obj_set_style_bg_color(tile, ui_color(0x06B6D4), 0);
-        } else if (i == 3) {
-            lv_obj_set_style_bg_color(tile, ui_color(0x3B82F6), 0);
-        } else if (i == 4) {
-            lv_obj_set_style_bg_color(tile, ui_color(0x64748B), 0);
-        }
-        lv_obj_add_flag(tile, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_hidden(tile, true);
         lv_obj_set_user_data(tile, (void *)(intptr_t)(i + 1));
         lv_obj_t *lbl = lv_label_create(s_menu);
         lv_label_set_text(lbl, k_menu_titles[i]);
         lv_obj_set_style_text_font(lbl, UI_FONT_TITLE, 0);
         lv_obj_set_style_text_color(lbl, ui_color(UI_COLOR_TEXT), 0);
         lv_obj_set_pos(lbl, 120 - (int)strlen(k_menu_titles[i]) * 3, 140);
-        lv_obj_add_flag(lbl, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_hidden(lbl, true);
         lv_obj_set_user_data(lbl, (void *)(intptr_t)(i + 1));
     }
     ui_indicators_create(&s_ind, s_menu, MENU_PAGES);
@@ -237,9 +246,9 @@ static void menu_show_page(uint8_t page)
         intptr_t idx = (intptr_t)lv_obj_get_user_data(c);
         if (idx > 0) {
             if ((uint8_t)idx - 1u == page) {
-                lv_obj_clear_flag(c, LV_OBJ_FLAG_HIDDEN);
+                lv_obj_set_hidden(c, false);
             } else {
-                lv_obj_add_flag(c, LV_OBJ_FLAG_HIDDEN);
+                lv_obj_set_hidden(c, true);
             }
         }
     }
@@ -301,14 +310,34 @@ static void model_page_build(void)
         if (s_model_view == 3) {
             lv_obj_set_size(row, 216, 20);
             lv_obj_set_pos(row, 12, 28 + i * 22);
+        } else if (s_model_view == 1 || s_model_view == 2) {
+            /* 模板/模型最多 7–8 行，一屏放下：32 高 + 34 步进 */
+            lv_obj_set_size(row, 216, 32);
+            lv_obj_set_pos(row, 12, 30 + i * 34);
         } else {
             lv_obj_set_size(row, 216, 36);
             lv_obj_set_pos(row, 12, 34 + i * 42);
         }
         lv_obj_set_style_border_width(row, 1, 0);
         lv_obj_set_style_border_color(row, ui_color(UI_COLOR_BORDER), 0);
+        /* 模板图标 32：当前模型 / 模型列表 / 模板选择 */
+        const lv_image_dsc_t *ic = NULL;
+        if (s_model_view == 0 && i == 0) {
+            ic = ui_icon_tpl(yjc_model_current()->tpl, false);
+        } else if (s_model_view == 1 && i < yjc_model_count()) {
+            ic = ui_icon_tpl(yjc_model_at(i)->tpl, false);
+        } else if (s_model_view == 2) {
+            ic = ui_icon_tpl(i, false);
+        }
+        int tx = 8;
+        if (ic != NULL) {
+            lv_obj_t *im = lv_image_create(row);
+            lv_image_set_src(im, ic);
+            lv_obj_align(im, LV_ALIGN_LEFT_MID, 2, 0);
+            tx = 38;
+        }
         lv_obj_t *rl = text(row, labels[i], UI_COLOR_TEXT);
-        lv_obj_align(rl, LV_ALIGN_LEFT_MID, 8, 0);
+        lv_obj_align(rl, LV_ALIGN_LEFT_MID, tx, 0);
         lv_obj_t *arrow = text(row, ">", UI_COLOR_TEXT2);
         lv_obj_align(arrow, LV_ALIGN_RIGHT_MID, -8, 0);
         s_l2_rows[i] = row;
@@ -417,23 +446,31 @@ static bool model_page_key(uint8_t key_id)
                 break;
             case 3:
                 m->min_us[ch] = (uint16_t)((int)m->min_us[ch] + dir * 50);
-                if (m->min_us[ch] < 1000u) m->min_us[ch] = 1000u;
-                if (m->min_us[ch] >= m->max_us[ch]) m->min_us[ch] = m->max_us[ch] - 50u;
+                if (m->min_us[ch] < 1000u)
+                    m->min_us[ch] = 1000u;
+                if (m->min_us[ch] >= m->max_us[ch])
+                    m->min_us[ch] = m->max_us[ch] - 50u;
                 break;
             case 4:
                 m->max_us[ch] = (uint16_t)((int)m->max_us[ch] + dir * 50);
-                if (m->max_us[ch] > 2000u) m->max_us[ch] = 2000u;
-                if (m->max_us[ch] <= m->min_us[ch]) m->max_us[ch] = m->min_us[ch] + 50u;
+                if (m->max_us[ch] > 2000u)
+                    m->max_us[ch] = 2000u;
+                if (m->max_us[ch] <= m->min_us[ch])
+                    m->max_us[ch] = m->min_us[ch] + 50u;
                 break;
             case 5:
                 m->trim[ch] = (int16_t)((int)m->trim[ch] + dir * 5);
-                if (m->trim[ch] > 100) m->trim[ch] = 100;
-                if (m->trim[ch] < -100) m->trim[ch] = -100;
+                if (m->trim[ch] > 100)
+                    m->trim[ch] = 100;
+                if (m->trim[ch] < -100)
+                    m->trim[ch] = -100;
                 break;
             default:
                 m->failsafe_us[ch] = (uint16_t)((int)m->failsafe_us[ch] + dir * 50);
-                if (m->failsafe_us[ch] < 1000u) m->failsafe_us[ch] = 1000u;
-                if (m->failsafe_us[ch] > 2000u) m->failsafe_us[ch] = 2000u;
+                if (m->failsafe_us[ch] < 1000u)
+                    m->failsafe_us[ch] = 1000u;
+                if (m->failsafe_us[ch] > 2000u)
+                    m->failsafe_us[ch] = 2000u;
                 break;
             }
             model_page_build();
@@ -627,12 +664,10 @@ static void settings_page_build(void)
         (void)yjc_link_status(&lk);
         if (yjc_input_snapshot(&in)) {
             lv_snprintf(labels[n++], 40, "AX %d %d %d %d", in.axes[0], in.axes[1], in.axes[2], in.axes[3]);
-            lv_snprintf(labels[n++], 40, "SW %d%d%d%d", in.switches[0], in.switches[1], in.switches[2],
-                        in.switches[3]);
+            lv_snprintf(labels[n++], 40, "SW %d%d%d%d", in.switches[0], in.switches[1], in.switches[2], in.switches[3]);
         }
-        lv_snprintf(labels[n++], 40, "LK tx%lu rx%lu ch%u", (unsigned long)lk.tx, (unsigned long)lk.rx,
-                    lk.channel);
-        for (uint8_t i = 0; i < 2 && (int)(s_log_n) - 1 - (int)i >= 0; i++) {
+        lv_snprintf(labels[n++], 40, "LK tx%lu rx%lu ch%u", (unsigned long)lk.tx, (unsigned long)lk.rx, lk.channel);
+        for (uint8_t i = 0; i < 2 && (int)(s_log_n)-1 - (int)i >= 0; i++) {
             int idx = (int)((s_log_n + 6u - 1u - i) % 6u);
             lv_snprintf(labels[n++], 40, "%s", s_log[idx]);
         }
@@ -804,26 +839,25 @@ static void settings_page_tick(void)
 static void show_mode(ui_mode_t m)
 {
     s_mode = m;
-    lv_obj_add_flag(s_main_a, m == MODE_MAIN_A ? 0 : LV_OBJ_FLAG_HIDDEN);
     if (m != MODE_MAIN_A) {
-        lv_obj_add_flag(s_main_a, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_hidden(s_main_a, true);
     } else {
-        lv_obj_clear_flag(s_main_a, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_hidden(s_main_a, false);
     }
     if (m == MODE_MAIN_B) {
-        lv_obj_clear_flag(s_main_b, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_hidden(s_main_b, false);
     } else {
-        lv_obj_add_flag(s_main_b, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_hidden(s_main_b, true);
     }
     if (m == MODE_MENU) {
-        lv_obj_clear_flag(s_menu, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_hidden(s_menu, false);
     } else {
-        lv_obj_add_flag(s_menu, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_hidden(s_menu, true);
     }
     if (m != MODE_LEVEL2 && s_level2 != NULL) {
-        lv_obj_add_flag(s_level2, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_hidden(s_level2, true);
     } else if (m == MODE_LEVEL2 && s_level2 != NULL) {
-        lv_obj_clear_flag(s_level2, LV_OBJ_FLAG_HIDDEN);
+        lv_obj_set_hidden(s_level2, false);
     }
 }
 
@@ -832,8 +866,8 @@ static void on_log_event(void *arg, esp_event_base_t base, int32_t event_id, voi
     (void)arg;
     (void)data;
     if (base == YJC_EVENT_LINK) {
-        log_add(event_id == YJC_LINK_DOWN ? "事件: 链路断开" : (event_id == YJC_BIND_OK ? "事件: 绑定成功"
-                                                                                     : "事件: 绑定超时"));
+        log_add(event_id == YJC_LINK_DOWN ? "事件: 链路断开"
+                                          : (event_id == YJC_BIND_OK ? "事件: 绑定成功" : "事件: 绑定超时"));
     } else if (base == YJC_EVENT_POWER) {
         if (event_id == YJC_BATT_LOW) {
             log_add("事件: 电池低");
@@ -942,39 +976,63 @@ void ui_pages_tick(void)
     }
 
     if (s_mode == MODE_MAIN_A) {
-        lv_label_set_text(s_model_lbl, yjc_model_current()->name);
-        lv_label_set_text(s_link_lbl, lk.up ? "在线" : "搜索");
-        lv_obj_set_style_text_color(s_link_lbl, ui_color(lk.up ? UI_COLOR_GREEN : UI_COLOR_TEXT2), 0);
+        static uint8_t s_tpl_shown = 0xFF;
+        const yjc_model_t *cur = yjc_model_current();
+        if (cur->tpl != s_tpl_shown) {
+            s_tpl_shown = cur->tpl;
+            lv_image_set_src(s_model_img, ui_icon_tpl(cur->tpl, true));
+        }
+        text_update(s_model_lbl, cur->name);
+        text_update(s_link_lbl, lk.up ? "在线" : "搜索");
+        lv_color_t lk_col = ui_color(lk.up ? UI_COLOR_GREEN : UI_COLOR_TEXT2);
+        if (!lv_color_eq(lv_obj_get_style_text_color(s_link_lbl, 0), lk_col)) {
+            lv_obj_set_style_text_color(s_link_lbl, lk_col, 0);
+        }
         for (int i = 0; i < 4; i++) {
             int pos = in.switches[i] + 1; /* -1..1 → 0..2 */
             for (int p = 0; p < 3; p++) {
-                lv_obj_set_style_bg_color(s_lev_cell[i][p],
-                                          ui_color(p == pos ? UI_COLOR_ACCENT : UI_COLOR_BORDER), 0);
+                lv_color_t want = ui_color(p == pos ? UI_COLOR_ACCENT : UI_COLOR_BORDER);
+                if (!lv_color_eq(lv_obj_get_style_bg_color(s_lev_cell[i][p], 0), want)) {
+                    lv_obj_set_style_bg_color(s_lev_cell[i][p], want, 0);
+                }
             }
         }
         for (int i = 0; i < 2; i++) {
             int v = (in.axes[YJC_AXIS_KNOB_L + i] + 1000) / 20;
-            lv_arc_set_value(s_knob_arc[i], v);
+            if (lv_arc_get_value(s_knob_arc[i]) != v) {
+                lv_arc_set_value(s_knob_arc[i], v);
+            }
             char b[8];
             lv_snprintf(b, sizeof(b), "%d", v);
-            lv_label_set_text(s_knob_lbl[i], b);
+            text_update(s_knob_lbl[i], b);
         }
         int x0 = in.axes[0] * 24 / 1000;
         int y0 = in.axes[1] * 24 / 1000;
         int x1 = in.axes[2] * 24 / 1000;
         int y1 = in.axes[3] * 24 / 1000;
-        lv_obj_set_pos(s_stick_dot[0], 32 + 28 + x0, 190 + 28 + y0);
-        lv_obj_set_pos(s_stick_dot[1], 144 + 28 + x1, 190 + 28 + y1);
+        int nx[2] = {32 + 28 + x0, 144 + 28 + x1};
+        int ny[2] = {190 + 28 + y0, 190 + 28 + y1};
+        for (int i = 0; i < 2; i++) {
+            if (lv_obj_get_x(s_stick_dot[i]) != nx[i] || lv_obj_get_y(s_stick_dot[i]) != ny[i]) {
+                lv_obj_set_pos(s_stick_dot[i], nx[i], ny[i]);
+            }
+        }
     } else if (s_mode == MODE_MAIN_B) {
-        lv_arc_set_value(s_lq_arc[0], lk.lq_down);
-        lv_arc_set_value(s_lq_arc[1], lk.lq_up);
+        if (lv_arc_get_value(s_lq_arc[0]) != lk.lq_down) {
+            lv_arc_set_value(s_lq_arc[0], lk.lq_down);
+        }
+        if (lv_arc_get_value(s_lq_arc[1]) != lk.lq_up) {
+            lv_arc_set_value(s_lq_arc[1], lk.lq_up);
+        }
         char b[32];
         lv_snprintf(b, sizeof(b), "TX %u.%02uV  RX --", pw.mv / 100, pw.mv % 100);
-        lv_label_set_text(s_v_lbl, b);
+        text_update(s_v_lbl, b);
         uint16_t ch[YJC_MODEL_CHANNELS];
         if (yjc_model_apply_channels(ch)) {
             for (int i = 0; i < 12; i++) {
-                lv_bar_set_value(s_ch_bar[i], ch[i], LV_ANIM_OFF);
+                if (lv_bar_get_value(s_ch_bar[i]) != ch[i]) {
+                    lv_bar_set_value(s_ch_bar[i], ch[i], LV_ANIM_OFF);
+                }
             }
         }
     }

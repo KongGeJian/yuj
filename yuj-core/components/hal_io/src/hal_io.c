@@ -3,6 +3,8 @@
 #include "board.h"
 #include "driver/gpio.h"
 #include "driver/i2c_master.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
 #include "esp_check.h"
 #include "esp_log.h"
 
@@ -18,17 +20,40 @@ static const char *TAG = "hal_io";
 static i2c_master_bus_handle_t s_bus;
 static i2c_master_dev_handle_t s_tca1;
 static i2c_master_dev_handle_t s_tca2;
+static SemaphoreHandle_t s_mux; /* I2C1 串行化（PI 互斥量）：input(20) 与 power(4) 共用，防优先级反转 */
+
+static esp_err_t tca_xfer_lock(uint32_t timeout_ms)
+{
+    if (s_mux == NULL) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    return (xSemaphoreTake(s_mux, pdMS_TO_TICKS(timeout_ms)) == pdTRUE) ? ESP_OK : ESP_ERR_TIMEOUT;
+}
+
+static void tca_xfer_unlock(void)
+{
+    (void)xSemaphoreGive(s_mux);
+}
 
 static esp_err_t tca_write(i2c_master_dev_handle_t dev, uint8_t reg, uint8_t value)
 {
     uint8_t buf[2] = {reg, value};
-    return i2c_master_transmit(dev, buf, sizeof(buf), 100);
+    if (tca_xfer_lock(100) != ESP_OK) {
+        return ESP_ERR_TIMEOUT;
+    }
+    esp_err_t err = i2c_master_transmit(dev, buf, sizeof(buf), 100);
+    tca_xfer_unlock();
+    return err;
 }
 
-static esp_err_t tca_read_timeout(i2c_master_dev_handle_t dev, uint8_t reg, uint8_t *out, size_t len,
-                                  int timeout_ms)
+static esp_err_t tca_read_timeout(i2c_master_dev_handle_t dev, uint8_t reg, uint8_t *out, size_t len, int timeout_ms)
 {
-    return i2c_master_transmit_receive(dev, &reg, 1, out, len, timeout_ms);
+    if (tca_xfer_lock((uint32_t)timeout_ms) != ESP_OK) {
+        return ESP_ERR_TIMEOUT;
+    }
+    esp_err_t err = i2c_master_transmit_receive(dev, &reg, 1, out, len, timeout_ms);
+    tca_xfer_unlock();
+    return err;
 }
 
 static esp_err_t tca_read(i2c_master_dev_handle_t dev, uint8_t reg, uint8_t *out, size_t len)
@@ -57,6 +82,8 @@ esp_err_t yjc_io_init(void)
         .flags.enable_internal_pullup = true,
     };
     ESP_RETURN_ON_ERROR(i2c_new_master_bus(&bus_cfg, &s_bus), TAG, "i2c1 bus init failed");
+    s_mux = xSemaphoreCreateMutex();
+    ESP_RETURN_ON_FALSE(s_mux != NULL, ESP_ERR_NO_MEM, TAG, "bus mux");
     ESP_RETURN_ON_ERROR(add_device(BOARD_TCA1_ADDR, &s_tca1), TAG, "tca1 add failed");
     ESP_RETURN_ON_ERROR(add_device(BOARD_TCA2_ADDR, &s_tca2), TAG, "tca2 add failed");
 
@@ -111,14 +138,14 @@ esp_err_t io_read_expanders_fast(uint16_t *tca1_ports, uint16_t *tca2_ports)
 {
     uint8_t p[2] = {0};
     if (tca1_ports) {
-        esp_err_t err = tca_read_timeout(s_tca1, TCA_REG_INPUT0, p, 2, 1);
+        esp_err_t err = tca_read_timeout(s_tca1, TCA_REG_INPUT0, p, 2, 2);
         if (err != ESP_OK) {
             return err;
         }
         *tca1_ports = (uint16_t)p[0] | ((uint16_t)p[1] << 8);
     }
     if (tca2_ports) {
-        esp_err_t err = tca_read_timeout(s_tca2, TCA_REG_INPUT0, p, 2, 1);
+        esp_err_t err = tca_read_timeout(s_tca2, TCA_REG_INPUT0, p, 2, 2);
         if (err != ESP_OK) {
             return err;
         }
@@ -138,7 +165,7 @@ esp_err_t io_read_charge_status(uint8_t *status_bits)
 esp_err_t io_read_charge_status_fast(uint8_t *status_bits)
 {
     uint8_t p1 = 0;
-    esp_err_t err = tca_read_timeout(s_tca2, TCA_REG_INPUT1, &p1, 1, 1);
+    esp_err_t err = tca_read_timeout(s_tca2, TCA_REG_INPUT1, &p1, 1, 2);
     if (err != ESP_OK) {
         return err;
     }
