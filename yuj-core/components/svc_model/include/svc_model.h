@@ -66,6 +66,9 @@ esp_err_t yjc_model_delete(uint8_t idx);
 
 const char *yjc_model_template_name(uint8_t tpl);
 
+/** 模板使用的通道数（1..YJC_MODEL_CHANNELS）；B 页按此数量展示通道条。 */
+uint8_t yjc_model_template_channel_count(uint8_t tpl);
+
 /** 当前模型 + 输入快照 → 12 通道脉宽（1000–2000µs）。输入不可用返回 false。 */
 bool yjc_model_apply_channels(uint16_t us_out[YJC_MODEL_CHANNELS]);
 

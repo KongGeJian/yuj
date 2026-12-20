@@ -8,7 +8,7 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 FONT_PATH="${YJ_UI_FONT:-/System/Library/Fonts/Supplemental/Arial Unicode.ttf}"
 SYMBOLS="$(tr -d '\n' < "$HERE/ui_chars.txt")"
 
-for SIZE in 14 20; do
+for SIZE in 14 16 20; do
     npx --yes lv_font_conv \
         --font "$FONT_PATH" \
         --range "0x20-0x7E" \
@@ -20,4 +20,4 @@ for SIZE in 14 20; do
         --lv-font-name "yj_font_${SIZE}" \
         -o "$HERE/lv_font_yj_${SIZE}.c"
 done
-echo "fonts regenerated: lv_font_yj_14.c / lv_font_yj_20.c"
+echo "fonts regenerated: lv_font_yj_14.c / lv_font_yj_16.c / lv_font_yj_20.c"

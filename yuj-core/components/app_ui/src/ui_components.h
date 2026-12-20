@@ -16,6 +16,8 @@ typedef struct {
     lv_obj_t *lq;
     lv_obj_t *center;
     lv_obj_t *batt;
+    lv_obj_t *batt_tip;
+    lv_obj_t *batt_tip2;
     lv_obj_t *batt_fill;
     lv_obj_t *batt_label;
     lv_obj_t *batt_bolt;

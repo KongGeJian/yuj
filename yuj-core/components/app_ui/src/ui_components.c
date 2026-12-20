@@ -39,12 +39,13 @@ void ui_statusbar_create(ui_statusbar_t *sb, lv_obj_t *parent)
     lv_obj_set_size(sb->bar, 240, UI_STATUS_H);
     lv_obj_set_pos(sb->bar, 0, 0);
 
-    /* 信号格（3 根） */
+    /* 信号格（3 根）：以最长条垂直居中为基准，其余底部对齐，整体底边距状态栏底边 5px */
     static const int hs[3] = {4, 6, 9};
+    const int sig_bottom = UI_STATUS_H - 5;
     for (int i = 0; i < 3; i++) {
         lv_obj_t *b = plain_obj(sb->bar, UI_COLOR_TEXT, 1);
         lv_obj_set_size(b, 3, hs[i]);
-        lv_obj_set_pos(b, 6 + i * 4, UI_STATUS_H - hs[i]);
+        lv_obj_set_pos(b, 6 + i * 4, sig_bottom - hs[i]);
     }
 
     sb->lq = lv_label_create(sb->bar);
@@ -62,22 +63,26 @@ void ui_statusbar_create(ui_statusbar_t *sb, lv_obj_t *parent)
     lv_obj_remove_style_all(sb->batt);
     lv_obj_set_size(sb->batt, UI_BATT_W, UI_BATT_H);
     lv_obj_set_pos(sb->batt, 204, 3);
-    lv_obj_set_style_border_width(sb->batt, 2, 0);
+    lv_obj_set_style_border_width(sb->batt, 1, 0);
     lv_obj_set_style_border_color(sb->batt, ui_color(UI_COLOR_TEXT), 0);
     lv_obj_set_style_radius(sb->batt, 3, 0);
     lv_obj_set_scrollable(sb->batt, false);
 
-    lv_obj_t *tip = plain_obj(sb->batt, UI_COLOR_TEXT, 1);
-    lv_obj_set_size(tip, 3, 6);
-    lv_obj_set_pos(tip, UI_BATT_W, 4);
+    /* 正极凸嘴 2px 宽（左列高 6、右列高 4），挂在状态栏上避免被电池本体裁剪 */
+    sb->batt_tip = plain_obj(sb->bar, UI_COLOR_TEXT, 0);
+    lv_obj_set_size(sb->batt_tip, 1, 6);
+    lv_obj_set_pos(sb->batt_tip, 204 + UI_BATT_W, 7);
+    sb->batt_tip2 = plain_obj(sb->bar, UI_COLOR_TEXT, 0);
+    lv_obj_set_size(sb->batt_tip2, 1, 4);
+    lv_obj_set_pos(sb->batt_tip2, 204 + UI_BATT_W + 1, 8);
 
     sb->batt_fill = plain_obj(sb->batt, UI_COLOR_TEXT, 2);
     lv_obj_set_size(sb->batt_fill, 12, UI_BATT_H - 4);
-    lv_obj_set_pos(sb->batt_fill, 2, 2);
+    lv_obj_set_pos(sb->batt_fill, 1, 1);
 
     sb->batt_label = lv_label_create(sb->batt);
     lv_label_set_text(sb->batt_label, "82%");
-    label_style(sb->batt_label, UI_COLOR_BG, NULL);
+    label_style(sb->batt_label, UI_COLOR_BG, &lv_font_montserrat_10);
     lv_obj_center(sb->batt_label);
 
     sb->batt_bolt = lv_line_create(sb->batt);
@@ -87,7 +92,7 @@ void ui_statusbar_create(ui_statusbar_t *sb, lv_obj_t *parent)
 
     sb->batt_fault = lv_label_create(sb->batt);
     lv_label_set_text(sb->batt_fault, "!");
-    label_style(sb->batt_fault, UI_COLOR_RED, NULL);
+    label_style(sb->batt_fault, UI_COLOR_RED, &lv_font_montserrat_10);
     lv_obj_center(sb->batt_fault);
     lv_obj_set_hidden(sb->batt_fault, true);
 }
@@ -120,6 +125,8 @@ void ui_statusbar_update(ui_statusbar_t *sb, int lq_down, int lq_up, const char 
     bool low = (batt == UI_BATT_LOW || batt == UI_BATT_FAULT);
     uint32_t stroke = low ? UI_COLOR_RED : UI_COLOR_TEXT;
     lv_obj_set_style_border_color(sb->batt, ui_color(stroke), 0);
+    lv_obj_set_style_bg_color(sb->batt_tip, ui_color(stroke), 0);
+    lv_obj_set_style_bg_color(sb->batt_tip2, ui_color(stroke), 0);
     lv_obj_set_style_bg_color(sb->batt_fill, ui_color(low ? UI_COLOR_RED : UI_COLOR_TEXT), 0);
     int fw = (int)((UI_BATT_W - 4) * pct / 100);
     if (fw < 2) {
@@ -174,31 +181,31 @@ void ui_indicators_create(ui_indicators_t *ind, lv_obj_t *parent, uint8_t count)
     }
     memset(ind, 0, sizeof(*ind));
     ind->count = count;
-    const int w = 20, h = 5, gap = 8;
-    int total = count * w + (count - 1) * gap;
+    /* 线框 §16：圆角矩形 h10，未选 15、选中 20，间距 13 */
+    const int w_sel = 20, w_unsel = 15, h = 10, gap = 13;
+    int total = (count > 0) ? w_sel + (count - 1) * (w_unsel + gap) : 0;
     ind->box = lv_obj_create(parent);
     lv_obj_remove_style_all(ind->box);
     lv_obj_set_size(ind->box, total, h);
     lv_obj_set_style_bg_opa(ind->box, LV_OPA_TRANSP, 0);
     for (uint8_t i = 0; i < count; i++) {
         ind->pills[i] = plain_obj(ind->box, UI_COLOR_PURPLE, 50);
-        lv_obj_set_size(ind->pills[i], 8, h);
-        lv_obj_set_pos(ind->pills[i], i * (w + gap), 0);
+        lv_obj_set_size(ind->pills[i], w_unsel, h);
+        lv_obj_set_pos(ind->pills[i], i * (w_unsel + gap), 0);
     }
 }
 
 void ui_indicators_update(ui_indicators_t *ind, uint8_t selected)
 {
-    for (uint8_t i = 0; i < ind->count; i++) {
-        bool sel = (i == selected);
-        lv_obj_set_width(ind->pills[i], sel ? 20 : 8);
-        lv_obj_set_style_bg_color(ind->pills[i], ui_color(sel ? UI_COLOR_ACCENT : UI_COLOR_PURPLE), 0);
-    }
-    /* 重新排布：选中项加宽，后续顺延 */
+    const int w_sel = 20, w_unsel = 15, gap = 13;
     int x = 0;
     for (uint8_t i = 0; i < ind->count; i++) {
+        bool sel = (i == selected);
+        int w = sel ? w_sel : w_unsel;
+        lv_obj_set_width(ind->pills[i], w);
+        lv_obj_set_style_bg_color(ind->pills[i], ui_color(sel ? UI_COLOR_ACCENT : UI_COLOR_PURPLE), 0);
         lv_obj_set_pos(ind->pills[i], x, 0);
-        x += lv_obj_get_width(ind->pills[i]) + 8;
+        x += w + gap;
     }
 }
 

@@ -37,6 +37,13 @@ const char *yjc_model_template_name(uint8_t tpl)
     return (tpl < YJC_TPL_COUNT) ? k_tpl_names[tpl] : "未知";
 }
 
+uint8_t yjc_model_template_channel_count(uint8_t tpl)
+{
+    /* 模板声明的通道数（协议帧仍固定 12ch；多旋翼按 12ch 保留扩展位） */
+    static const uint8_t k_tpl_ch[YJC_TPL_COUNT] = {7, 12, 6, 6, 6, 4, 8};
+    return (tpl < YJC_TPL_COUNT) ? k_tpl_ch[tpl] : YJC_MODEL_CHANNELS;
+}
+
 static void set_center_defaults(yjc_model_t *m)
 {
     for (uint8_t ch = 0; ch < YJC_MODEL_CHANNELS; ch++) {
