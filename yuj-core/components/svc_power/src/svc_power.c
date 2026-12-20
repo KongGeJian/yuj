@@ -21,10 +21,10 @@ ESP_EVENT_DEFINE_BASE(YJC_EVENT_POWER);
 #define POWER_PERIOD_MS  50
 
 /* ---- 充电状态机 ---- */
-#define POWER_DEBOUNCE_N     3  /* 连续 3 拍一致才切换 */
-#define POWER_LED_WINDOW_N   30 /* 30 × 50ms = 1.5s */
-#define POWER_LED_FAULT_EDGES 3 /* 窗口内翻转 ≥3 次 → 故障 */
-#define POWER_FULL_MV        8300
+#define POWER_DEBOUNCE_N      3  /* 连续 3 拍一致才切换 */
+#define POWER_LED_WINDOW_N    30 /* 30 × 50ms = 1.5s */
+#define POWER_LED_FAULT_EDGES 3  /* 窗口内翻转 ≥3 次 → 故障 */
+#define POWER_FULL_MV         8300
 
 /* board.h：当前板 P1_4 未接 STDBY（实为 EXT_IO#2）；改板接入后置 1 启用低有效判满。 */
 #ifndef YJC_POWER_STDBY_CONNECTED
@@ -32,15 +32,15 @@ ESP_EVENT_DEFINE_BASE(YJC_EVENT_POWER);
 #endif
 
 /* ---- 电量 ---- */
-#define POWER_BATT_DIV        2 /* 每 2 拍采样 = 100ms */
-#define POWER_BATT_MEDIAN_N   5
-#define POWER_BATT_EMA_SHIFT  2 /* α = 1/4 */
-#define POWER_LEVEL_MIN_MV    6000
-#define POWER_LEVEL_SPAN_MV   2400 /* 6.0–8.4V */
-#define POWER_LOW_MV          6400
-#define POWER_LOW_CLEAR_MV    6500 /* 0.1V 回差 */
-#define POWER_CRIT_MV         6100
-#define POWER_CRIT_CLEAR_MV   6200 /* 0.1V 回差 */
+#define POWER_BATT_DIV       2 /* 每 2 拍采样 = 100ms */
+#define POWER_BATT_MEDIAN_N  5
+#define POWER_BATT_EMA_SHIFT 2 /* α = 1/4 */
+#define POWER_LEVEL_MIN_MV   6000
+#define POWER_LEVEL_SPAN_MV  2400 /* 6.0–8.4V */
+#define POWER_LOW_MV         6400
+#define POWER_LOW_CLEAR_MV   6500 /* 0.1V 回差 */
+#define POWER_CRIT_MV        6100
+#define POWER_CRIT_CLEAR_MV  6200 /* 0.1V 回差 */
 
 /* ---- 运行态（仅电源任务写） ---- */
 static yjc_charge_state_t s_charge;
@@ -64,6 +64,7 @@ static bool s_critical;
 
 static uint32_t s_tick;
 static uint32_t s_seq;
+static uint8_t s_raw_status;
 
 /* ---- 快照双缓冲 ---- */
 static yjc_power_snapshot_t s_buf[2];
@@ -110,14 +111,16 @@ static bool led_blink_fault(void)
     return edges >= POWER_LED_FAULT_EDGES;
 }
 
-/* 优先级 FAULT > FAST > SLOW > FULL > NONE。 */
+/* 优先级 FAST > FAULT > SLOW > FULL > NONE。
+ * 注意：PD 9V 下 IP2326 处于输入 OVP 停机，其 LED 会按异常闪烁，不能因此把
+ * TP5100 快充误判为故障；CHRG 低（TP5100 正在充电）时以 FAST 为准。 */
 static yjc_charge_state_t decode_charge(uint8_t p1, bool chrg_low, bool led_low, bool blink_fault)
 {
-    if (blink_fault) {
-        return YJC_CHARGE_FAULT;
-    }
     if (chrg_low) {
         return YJC_CHARGE_FAST;
+    }
+    if (blink_fault) {
+        return YJC_CHARGE_FAULT;
     }
     if (led_low) {
         return YJC_CHARGE_SLOW;
@@ -137,6 +140,7 @@ static bool charge_tick(void)
     if (io_read_charge_status(&p1) != ESP_OK) {
         return false; /* I2C 失败：保持上一稳定态 */
     }
+    s_raw_status = p1;
 
     bool chrg_low = ((p1 >> BOARD_TCA2_P1_TP5100_CHRG) & 1u) == 0u;
     bool led_low = ((p1 >> BOARD_TCA2_P1_IP2326_LED) & 1u) == 0u;
@@ -260,6 +264,7 @@ static void publish_snapshot(void)
     snap->level = s_level;
     snap->low = s_low;
     snap->critical = s_critical;
+    snap->raw_status = s_raw_status;
     snap->seq = ++s_seq;
 
     atomic_store_explicit(&s_snap_idx, next, memory_order_release);
@@ -325,6 +330,7 @@ esp_err_t yjc_power_service_init(void)
     }
 
     s_charge = YJC_CHARGE_NONE;
+    s_raw_status = 0u;
     s_cand = YJC_CHARGE_NONE;
     s_cand_n = 0;
     memset(s_led_hist, 0, sizeof(s_led_hist));

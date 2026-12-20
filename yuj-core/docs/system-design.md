@@ -162,9 +162,9 @@ CHARGE_NONE ──插 5V──▶ CHARGE_SLOW ──充满──▶ CHARGE_FULL
 | `CHARGE_FULL` | IP LED 灭 + 电池≈8.3–8.4V；或 STDBY 低 | 充满图标，无闪电 |
 | `CHARGE_FAULT` | IP LED 翻转；或 PG 低 + CHRG/STDBY 都高 | 故障图标/告警，无闪电 |
 
-- 优先级：`FAULT > FAST > SLOW > FULL > NONE`。
+- 优先级：`FAST > FAULT > SLOW > FULL > NONE`（TP5100 CHRG 低时即使 IP2326 LED 闪烁也判 FAST）。
 - **FAST 只看 CHRG**：快充旁路跳线短接时 PD 5V 也会拉低 PG，但 CHRG 仍高 → 1 个闪电。
-- 9V/12V 时 IP2326 过压停充、IP LED 灭，只有 TP5100 CHRG 低 → 2 个闪电。
+- 9V/12V 时 IP2326 输入过压停充，其 LED 会按“异常”闪烁（实测 LED4 闪），属预期现象；TP5100 CHRG 低 → 2 个闪电。若需诊断原始电平，DEBUG 日志 `pwr ... p1=0xXX`：bit1=CHRG、bit2=IP LED、bit3=PG（低有效）。
 
 | 项 | 口径 |
 |---|---|

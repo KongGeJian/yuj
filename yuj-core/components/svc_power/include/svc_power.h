@@ -33,10 +33,11 @@ typedef enum {
 
 typedef struct {
     yjc_charge_state_t charge;
-    uint16_t mv; /* EMA 后的电池电压（mV） */
-    uint8_t level; /* 0–100 */
-    bool low;      /* ≤6.4V（0.1V 回差） */
-    bool critical; /* ≤6.1V（0.1V 回差） */
+    uint16_t mv;        /* EMA 后的电池电压（mV） */
+    uint8_t level;      /* 0–100 */
+    bool low;           /* ≤6.4V（0.1V 回差） */
+    bool critical;      /* ≤6.1V（0.1V 回差） */
+    uint8_t raw_status; /* 最近一次 TCA2 P1 原始位（诊断：bit1=CHRG bit2=IP LED bit3=PG） */
     uint32_t seq;
 } yjc_power_snapshot_t;
 

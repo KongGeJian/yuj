@@ -134,8 +134,8 @@ void app_main(void)
                      yjc_input_healthy() ? "ok" : "FAULT");
         }
         if (pw_ok) {
-            ESP_LOGI(TAG, "pwr chg=%d mv=%u lvl=%u low=%d crit=%d", (int)pw.charge, pw.mv, pw.level, pw.low,
-                     pw.critical);
+            ESP_LOGI(TAG, "pwr chg=%d mv=%u lvl=%u low=%d crit=%d p1=0x%02X", (int)pw.charge, pw.mv, pw.level, pw.low,
+                     pw.critical, pw.raw_status);
         }
         if (ch_ok) {
             ESP_LOGI(TAG, "ch us: %u %u %u %u %u %u %u %u %u %u %u %u", ch[0], ch[1], ch[2], ch[3], ch[4], ch[5], ch[6],
