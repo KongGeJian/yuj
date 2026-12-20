@@ -32,7 +32,9 @@ yuj/
 ├── yuj-common/          # 链路协议公共库（纯源码，双端软件共享）
 │   └── docs/ai-coding/law.md
 ├── yuj-core/            # 遥控终端嵌入式软件（ESP-IDF + LVGL）
-│   └── docs/ai-coding/law.md
+│   └── docs/
+│       ├── ai-coding/law.md  # 遥控端增补规范
+│       └── case-log.md       # 问题与排查记录
 ├── yuj-rx/              # 接收机嵌入式软件（STM32F103, CMake）
 │   └── docs/ai-coding/law.md
 └── hw/                  # 嘉立创EDA 工程（.eprj3 文件夹化，Git 友好）

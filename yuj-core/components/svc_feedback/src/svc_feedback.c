@@ -11,12 +11,12 @@
 #include "hal_audio.h"
 #include "hal_motor.h"
 
-#define FEEDBACK_TASK_NAME "svc_feedback"
-#define FEEDBACK_TASK_PRIO 3
-#define FEEDBACK_TASK_STACK 3072
-#define FEEDBACK_TASK_CORE 0
-#define FEEDBACK_QUEUE_LEN 8
-#define FEEDBACK_DEDUPE_US 100000
+#define FEEDBACK_TASK_NAME    "svc_feedback"
+#define FEEDBACK_TASK_PRIO    3
+#define FEEDBACK_TASK_STACK   3072
+#define FEEDBACK_TASK_CORE    0
+#define FEEDBACK_QUEUE_LEN    8
+#define FEEDBACK_DEDUPE_US    100000
 #define FEEDBACK_VIB_ON_LEVEL 80
 
 /*
@@ -24,11 +24,10 @@
  * 例：单脉冲 10ms = 0x0100；双脉冲（10ms on/80ms off ×2）…
  */
 typedef struct {
-    const uint16_t *vib;   /* 震动片段，NULL = 无 */
-    const int16_t *tones;  /* 音调：freq_hz, dur_ms 成对，0 频率=结束 */
+    const uint16_t *vib;  /* 震动片段，NULL = 无 */
+    const int16_t *tones; /* 音调：freq_hz, dur_ms 成对，0 频率=结束 */
 } yjc_fb_pattern_t;
 
-static const uint16_t p_short[] = {0x0101, 0};          /* 10ms */
 static const uint16_t p_mid[] = {0x0610, 0};            /* 60ms */
 static const uint16_t p_long[] = {0x1E1E, 0};           /* 300ms */
 static const uint16_t p_double[] = {0x0108, 0x0108, 0}; /* 双短脉冲 */
@@ -37,6 +36,7 @@ static const uint16_t p_triple[] = {0x0108, 0x0108, 0x0100, 0};
 static const int16_t t_menu[] = {1800, 20, 0, 0};
 static const int16_t t_confirm[] = {2400, 30, 0, 0};
 static const int16_t t_back[] = {1200, 25, 0, 0};
+static const int16_t t_key[] = {2000, 20, 0, 0};
 static const int16_t t_low[] = {800, 200, 600, 250, 0, 0};
 static const int16_t t_crit[] = {600, 150, 600, 150, 600, 200, 0, 0};
 static const int16_t t_down[] = {500, 300, 400, 300, 0, 0};
@@ -44,23 +44,26 @@ static const int16_t t_model[] = {1600, 40, 2200, 60, 0, 0};
 static const int16_t t_bind[] = {1800, 40, 2600, 80, 0, 0};
 static const int16_t t_fault[] = {1000, 120, 700, 120, 1000, 120, 0, 0};
 
+/* 10 键按键反馈只有提示音、不带震动；震动留给开火/撞击等特殊场景 */
 static const yjc_fb_pattern_t s_patterns[] = {
-    [YJC_FB_MENU_MOVE] = {p_short, t_menu},
-    [YJC_FB_CONFIRM] = {p_short, t_confirm},
-    [YJC_FB_BACK] = {p_short, t_back},
-    [YJC_FB_LOW_BATTERY] = {p_double, t_low},
-    [YJC_FB_CRITICAL] = {p_triple, t_crit},
-    [YJC_FB_LINK_DOWN] = {p_long, t_down},
-    [YJC_FB_MODEL_SWITCH] = {p_mid, t_model},
-    [YJC_FB_BIND_OK] = {p_mid, t_bind},
-    [YJC_FB_CHARGE_FAULT] = {p_double, t_fault},
+    [YJC_FB_MENU_MOVE] = {NULL, t_menu},      [YJC_FB_CONFIRM] = {NULL, t_confirm},
+    [YJC_FB_BACK] = {NULL, t_back},           [YJC_FB_KEY] = {NULL, t_key},
+    [YJC_FB_LOW_BATTERY] = {p_double, t_low}, [YJC_FB_CRITICAL] = {p_triple, t_crit},
+    [YJC_FB_LINK_DOWN] = {p_long, t_down},    [YJC_FB_MODEL_SWITCH] = {p_mid, t_model},
+    [YJC_FB_BIND_OK] = {p_mid, t_bind},       [YJC_FB_CHARGE_FAULT] = {p_double, t_fault},
 };
 
 static QueueHandle_t s_queue;
 static bool s_muted;
+static bool s_key_beep = true;
 static bool s_started;
 static uint8_t s_last_id;
 static int64_t s_last_us;
+
+static bool is_key_beep_id(yjc_feedback_id_t id)
+{
+    return id == YJC_FB_MENU_MOVE || id == YJC_FB_CONFIRM || id == YJC_FB_BACK || id == YJC_FB_KEY;
+}
 
 static void vibrate(const uint16_t *vib)
 {
@@ -150,6 +153,7 @@ static void on_model_event(void *arg, esp_event_base_t base, int32_t event_id, v
 esp_err_t yjc_feedback_init(void)
 {
     s_muted = false;
+    s_key_beep = true;
     s_last_id = 0;
     s_last_us = 0;
     if (s_queue == NULL) {
@@ -180,8 +184,8 @@ esp_err_t yjc_feedback_start(void)
     if (s_queue == NULL) {
         return ESP_ERR_INVALID_STATE;
     }
-    if (xTaskCreatePinnedToCore(feedback_task, FEEDBACK_TASK_NAME, FEEDBACK_TASK_STACK, NULL, FEEDBACK_TASK_PRIO,
-                                NULL, FEEDBACK_TASK_CORE) != pdPASS) {
+    if (xTaskCreatePinnedToCore(feedback_task, FEEDBACK_TASK_NAME, FEEDBACK_TASK_STACK, NULL, FEEDBACK_TASK_PRIO, NULL,
+                                FEEDBACK_TASK_CORE) != pdPASS) {
         return ESP_ERR_NO_MEM;
     }
     s_started = true;
@@ -192,6 +196,9 @@ esp_err_t yjc_feedback_play(yjc_feedback_id_t id)
 {
     if (s_queue == NULL) {
         return ESP_ERR_INVALID_STATE;
+    }
+    if (!s_key_beep && is_key_beep_id(id)) {
+        return ESP_OK;
     }
     int64_t now = esp_timer_get_time();
     if (id == s_last_id && (now - s_last_us) < FEEDBACK_DEDUPE_US) {
@@ -209,4 +216,9 @@ esp_err_t yjc_feedback_play(yjc_feedback_id_t id)
 void yjc_feedback_set_mute(bool mute)
 {
     s_muted = mute;
+}
+
+void yjc_feedback_set_key_beep(bool on)
+{
+    s_key_beep = on;
 }

@@ -33,7 +33,29 @@ ESP_EVENT_DEFINE_BASE(YJC_EVENT_INPUT);
 #define AXIS_RAW_MAX           4095
 #define AXIS_SELF_CENTER_COUNT 4  /* CH0–3 摇杆回中轴；CH4–5 为绝对旋钮（不做零点采集/跟踪） */
 #define AXIS_ZERO_TRACK_BAND   32 /* 近中位 ±32 码内才慢跟踪（每拍 ±1），带外不跟，避免吃掉杆量 */
+#define AXIS_FILTER_SHIFT      2  /* 一阶低通 α=1/4（4ms 节拍 → τ≈16ms），压 ADC 末位抖动 */
 #define AXIS_ZERO_CAPTURE_MS   2000u
+
+/*
+ * 物理接线映射（2026-12-19 首板实测，2026-12-20 统一极性，见 system-design.md §2.1）。
+ * 摇杆 6P 线序与原理图网络名交叉：ADS7828 CH0（网名 LX）=左摇杆纵向、CH1（网名 LY）=左摇杆横向、
+ * CH2（网名 RX）=右摇杆纵向、CH3（网名 RY）=右摇杆横向、CH4=左旋钮 KNOB_L、CH5=右旋钮 KNOB_R。
+ * 统一输出语义：摇杆 X 右为正（左负右正 ±1000）、Y 上为正（上正下负 ±1000）；
+ * 旋钮为单极绝对轴：左端/最小 = 0，右端/最大 = 1000（A 页显示 0–100）。
+ */
+typedef struct {
+    uint8_t ch;
+    int8_t sign;
+} axis_map_t;
+
+static const axis_map_t s_axis_map[YJC_AXIS_COUNT] = {
+    [YJC_AXIS_LX] = {.ch = 1, .sign = 1},      /* 左摇杆横向：左负右正 */
+    [YJC_AXIS_LY] = {.ch = 0, .sign = -1},     /* 左摇杆纵向：上正下负 */
+    [YJC_AXIS_RX] = {.ch = 3, .sign = -1},     /* 右摇杆横向：左负右正（硬件左正 → 取反） */
+    [YJC_AXIS_RY] = {.ch = 2, .sign = 1},      /* 右摇杆纵向：上正下负 */
+    [YJC_AXIS_KNOB_L] = {.ch = 4, .sign = -1}, /* 左旋钮：硬件左正右负 → 取反后左 0 / 右 1000 */
+    [YJC_AXIS_KNOB_R] = {.ch = 5, .sign = -1}, /* 右旋钮：同左旋钮 */
+};
 
 typedef struct {
     int16_t zero;
@@ -114,8 +136,11 @@ static deb_i8_t s_sw_deb[YJC_SWITCH_COUNT];
 static int8_t s_switches[YJC_SWITCH_COUNT];
 static int16_t s_axes[YJC_AXIS_COUNT];
 
-static uint16_t s_raw[INPUT_ADC_CHANNELS]; /* 最近一次成功读到的原始码值 */
-static uint16_t s_tca1_ports = 0xFFFF;     /* 上电全高：无键按下、拨杆中位 */
+static uint16_t s_raw[INPUT_ADC_CHANNELS];     /* 最近一次成功读到的芯片通道原始码值（按 CH0..7 索引） */
+static uint16_t s_axis_raw[YJC_AXIS_COUNT];    /* 按轴映射重排后的原始码值（按 YJC_AXIS_* 索引） */
+static int32_t s_axis_filt_q8[YJC_AXIS_COUNT]; /* 轴原始码值一阶低通（Q8 定点，输入/输出均为 raw） */
+static bool s_axis_filt_valid;
+static uint16_t s_tca1_ports = 0xFFFF; /* 上电全高：无键按下、拨杆中位 */
 static uint16_t s_tca2_ports = 0xFFFF;
 static uint8_t s_direct_bits;
 static uint32_t s_fail_count;
@@ -204,10 +229,10 @@ static int16_t axis_from_cal(const axis_cal_t *cal, uint16_t raw)
     int32_t v;
     if (raw > (uint16_t)cal->zero) {
         int32_t span = (int32_t)cal->max_raw - cal->zero;
-        v = (span > 0) ? ((int32_t)raw - cal->zero) * AXIS_LIMIT / span : AXIS_LIMIT;
+        v = (span > 0) ? (((int32_t)raw - cal->zero) * AXIS_LIMIT + span / 2) / span : AXIS_LIMIT;
     } else if (raw < (uint16_t)cal->zero) {
         int32_t span = (int32_t)cal->zero - cal->min_raw;
-        v = (span > 0) ? -((int32_t)cal->zero - raw) * AXIS_LIMIT / span : -AXIS_LIMIT;
+        v = (span > 0) ? -(((int32_t)cal->zero - raw) * AXIS_LIMIT + span / 2) / span : -AXIS_LIMIT;
     } else {
         v = 0;
     }
@@ -269,6 +294,7 @@ void yjc_input_calib_get(uint8_t axis, int16_t *zero, int16_t *min_raw, int16_t 
 static bool zero_capture_tick(int64_t now_us, bool adc_ok)
 {
     if (atomic_exchange(&s_zero_req, false)) {
+        s_axis_filt_valid = false; /* 采集结束后用新样本重新收敛 */
         s_zero_active = true;
         s_zero_start_us = now_us;
         s_zero_n = 0u;
@@ -283,9 +309,9 @@ static bool zero_capture_tick(int64_t now_us, bool adc_ok)
     if (!adc_ok) {
         return false; /* 读失败不污染均值；采集期间轴输出 0 */
     }
-    /* 只对回中摇杆（CH0–3）采集零点；旋钮（CH4–5）是绝对轴 */
+    /* 只对回中摇杆（LX/LY/RX/RY，即芯片 CH0–3）采集零点；旋钮是绝对轴 */
     for (uint8_t i = 0; i < AXIS_SELF_CENTER_COUNT; i++) {
-        s_zero_acc[i] += s_raw[i];
+        s_zero_acc[i] += s_axis_raw[i];
     }
     s_zero_n++;
     uint32_t duration_ms = atomic_load(&s_zero_req_ms);
@@ -360,6 +386,20 @@ static void input_tick(void)
     } else {
         i2c_ok = false;
     }
+    for (uint8_t i = 0; i < YJC_AXIS_COUNT; i++) {
+        s_axis_raw[i] = s_raw[s_axis_map[i].ch];
+    }
+    if (adc_ok) {
+        for (uint8_t i = 0; i < YJC_AXIS_COUNT; i++) {
+            int32_t x = (int32_t)s_axis_raw[i] << 8;
+            if (!s_axis_filt_valid) {
+                s_axis_filt_q8[i] = x;
+            } else {
+                s_axis_filt_q8[i] += (x - s_axis_filt_q8[i]) / (1 << AXIS_FILTER_SHIFT);
+            }
+        }
+        s_axis_filt_valid = true;
+    }
 
     /* 键/拨杆：TCA1、TCA2 分两次读，一个失败不拖累另一个 */
     bool tca1_ok = false;
@@ -408,7 +448,7 @@ static void input_tick(void)
     }
 
     if (s_range_axis >= 0 && s_range_axis < YJC_AXIS_COUNT && adc_ok) {
-        int16_t r = (int16_t)s_raw[s_range_axis];
+        int16_t r = (int16_t)s_axis_raw[s_range_axis];
         if (r < s_range_min) {
             s_range_min = r;
         }
@@ -417,7 +457,7 @@ static void input_tick(void)
         }
     }
 
-    /* ADS7828 CH0..5 → LX/LY/RX/RY/KNOB_L/KNOB_R（零点采集期间输出 0） */
+    /* 轴映射（s_axis_map）：CH→逻辑轴 + 极性；零点采集期间输出 0 */
     if (zero_capture_tick(now_us, adc_ok)) {
         axis_cal_t cal[YJC_AXIS_COUNT];
         portENTER_CRITICAL(&s_cal_mux);
@@ -425,14 +465,28 @@ static void input_tick(void)
         portEXIT_CRITICAL(&s_cal_mux);
 
         for (uint8_t i = 0; i < YJC_AXIS_COUNT; i++) {
+            int32_t fq = (s_axis_filt_q8[i] + 128) >> 8; /* Q8 四舍五入回 raw */
+            if (fq < 0) {
+                fq = 0;
+            } else if (fq > AXIS_RAW_MAX) {
+                fq = AXIS_RAW_MAX;
+            }
+            uint16_t raw_f = (uint16_t)fq;
             /* 仅回中摇杆、且只在近中位带内慢跟踪（±1 码/拍）；带外一律不跟，避免吃掉杆量 */
             if (adc_ok && i < AXIS_SELF_CENTER_COUNT) {
-                int32_t diff = (int32_t)s_raw[i] - cal[i].zero;
+                int32_t diff = (int32_t)raw_f - cal[i].zero;
                 if (diff <= AXIS_ZERO_TRACK_BAND && diff >= -AXIS_ZERO_TRACK_BAND && diff != 0) {
                     cal[i].zero = (int16_t)(cal[i].zero + ((diff > 0) ? 1 : -1));
                 }
             }
-            s_axes[i] = axis_from_cal(&cal[i], s_raw[i]);
+            int16_t v = axis_from_cal(&cal[i], raw_f);
+            int16_t signed_v = (int16_t)(s_axis_map[i].sign * v);
+            if (i >= YJC_AXIS_KNOB_L) {
+                /* 绝对旋钮改单极：[-1000,+1000] → [0,1000]（左端 0 / 右端 1000） */
+                s_axes[i] = (int16_t)((signed_v + AXIS_LIMIT) / 2);
+            } else {
+                s_axes[i] = signed_v;
+            }
         }
 
         portENTER_CRITICAL(&s_cal_mux);

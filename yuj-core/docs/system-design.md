@@ -15,7 +15,7 @@ NVS/storage → board → input HAL（hal_input + hal_io 初始化 I2C0/1）
 → 页面体系（ui_pages_init）就绪 → splash 至少停留 2s 后移除，进入 A 主界面
 ```
 
-- **开机 splash**：logo 展示时长 = `max(2s, 页面就绪耗时)`；页面在 splash 下方先建好，到时一次性揭幕，避免 logo 闪现或白屏。
+- **开机 splash**：纯黑底 + 居中 logo，展示时长 = `max(2s, 页面就绪耗时)`；开机先在背光关闭时清黑 GRAM、首帧上屏后再开背光，避免复位残影/白闪；页面在 splash 下方先建好，到时一次性揭幕。**面板 VCOM 调校为 0x1B（0.775V）**：默认 0x20（0.9V）直流残留导致跨页残影明显，实测 0x1A~0x1C（0.75~0.8V）无残影，取窗口中值。
 
 - HAL 初始化失败：**除射频外降级继续**，UI 系统信息页红标；射频失败 → **不启动 link_task**，输入/UI/菜单/校准不受影响，主界面持续告警。
 
@@ -26,7 +26,7 @@ NVS/storage → board → input HAL（hal_input + hal_io 初始化 I2C0/1）
 | `link_task` | 21（最高） | 1 | 4 KB | **自持 4ms `vTaskDelayUntil`** | 取最新快照 → 组帧/切信道/TX → 收遥测 → LQ → 发布快照 | 内部 RAM，热路径 `IRAM_ATTR` |
 | `input_task` | 20 | **0** | 4 KB | **自持 4ms `vTaskDelayUntil`** | ADS7828 CH0–5（CH6–7 预留）+ TCA×2 + 直连键 → 去抖/解码/映射 → 快照 + 按键事件（link 直接读快照，无通知） | 内部 RAM |
 | 事件循环（**IDF 默认 loop**） | 20 | 0 | 默认 ≈2.8 KB | esp_event | 分发状态类事件，**只投递不干活**（不写 NVS、不调 `lv_*`） | — |
-| `ui_task`（esp_lvgl_port） | 5 | 0 | 6 KB | LVGL | 唯一可调 `lv_*` 的上下文；**模型唯一写入者**（含防抖落盘） | 绘制缓冲 PSRAM |
+| `ui_task`（esp_lvgl_port） | 5 | 0 | 6 KB | LVGL | 唯一可调 `lv_*` 的上下文；**模型唯一写入者**（含防抖落盘） | 绘制缓冲内部 DMA RAM |
 | `power_task` | 4 | 0 | 3 KB | 50ms | 充电位 20Hz + 电池 ADC 10Hz → 状态机 → 事件 | 内部 RAM |
 | `feedback_task` | 3（最低） | 0 | 3 KB | 队列 | 震动 PWM 模式 + I2S 音调（阻塞播放不占 UI） | 内部 RAM |
 | 阶段二三：WiFi/BLE/音频流 | 最低 | **0** | — | — | 固定 core 0，不干扰链路；链路独占 core 1 | — |
@@ -63,7 +63,7 @@ NVS/storage → board → input HAL（hal_input + hal_io 初始化 I2C0/1）
 
 | 项 | 决定 |
 |---|---|
-| LVGL 绘制 | **PSRAM 整屏双缓冲 2×153.6KB**（32B 对齐，`MALLOC_CAP_SPIRAM`）+ TE 同步；实测帧率不足则退内部 RAM 分块 |
+| LVGL 绘制 | **内部 DMA RAM 分块双缓冲 2×240×40 RGB565（19.2KB×2）**（`buff_dma=true`/`buff_spiram=false`，免 PSRAM→临时缓冲拷贝）；TE 同步未启用 |
 | 实时数据/栈 | 全部内部 RAM；链路/输入热路径不得触碰 PSRAM |
 | nRF24 IRQ | ISR 只置标志/写环形缓冲；SPI 事务只在 `link_task` 内发起 |
 | 落盘 | 仅 `ui_task` 写 NVS，模型改动 500ms 防抖；链路只读快照 |
@@ -80,8 +80,8 @@ raw(4ms) → 去抖(2–3 次确认) → 拨杆解码 → 校准(零点/行程) 
 
 | 子职责 | 口径 |
 |---|---|
-| 采样 | ADS7828 CH0–3 摇杆、CH4–5 旋钮（CH6–7 预留）；TCA1 P0 = 方向+XYAB 8 键、P1_0–3 = 肩键 4 键（P1_4–7 扩展）；TCA2 P0 = 4 拨杆 ×2 位（**2-3-3-2 布局，按 3 档编码**，2 档杆第二输入按实物决定） |
-| 去抖 | 轮询组连续 2–3 次一致才生效（8–12ms）；View/Menu 直连键时间戳滤波（pcb.md §2.1 定稿） |
+| 采样 | ADS7828 CH0–3 摇杆、CH4–5 旋钮（CH6–7 预留）；**命令字通道编码按 Table II 非二进制**（C2=bit0/C1=bit2/C0=bit1）；**首板实测接线**：CH0/CH1=左摇杆纵/横、CH2/CH3=右摇杆纵/横（原理图网名 LX/LY、RX/RY 与物理轴向交叉）、CH4/CH5=左/右旋钮（KNOB_L/KNOB_R）；轴映射与极性统一在 `svc_input` 表（摇杆 X 左负右正、Y 上正下负 ±1000；旋钮单极 0=左端/最小、1000=右端/最大，A 页显示 axis/10 四舍五入为 0–100）；TCA1 P0 = 方向+XYAB 8 键、P1_0–3 = 肩键 4 键（P1_4–7 扩展）；TCA2 P0 = 4 拨杆 ×2 位（**2-3-3-2 布局，按 3 档编码**，2 档杆第二输入按实物决定） |
+| 滤波/去抖 | 轴原始码一阶低通 α=1/4（Q8 定点，4ms 节拍 τ≈16ms，压 ADC 末位抖动）；轮询组连续 2–3 次一致才生效（8–12ms）；View/Menu 直连键时间戳滤波（pcb.md §2.1 定稿） |
 | 拨杆 | 2 位编码 → 位置 `{-1,0,+1}`；**解码表是配置而非硬编码**（2 档换 3 档零改版） |
 | 零点 | 上电 `ZERO_CAPTURE` 2s 静止均值定零（UI 提示「手离杆」）；运行中一阶低通慢跟踪缓漂 |
 | 映射 | 每通道：源 → 反向 → 微调 → 行程(min/max) → EXPO；参数来自当前模型只读快照 |
@@ -203,13 +203,14 @@ CHARGE_NONE ──插 5V──▶ CHARGE_SLOW ──充满──▶ CHARGE_FULL
 
 | 事件 | 震动 | 音频 |
 |---|---|---|
-| `MENU_MOVE` / `CONFIRM` / `BACK` | 短脉冲 10ms | 短提示音 |
+| `MENU_MOVE` / `CONFIRM` / `BACK` / `KEY`（10 键） | — | 短提示音 |
 | `LOW_BATTERY` / `CRITICAL` | 双脉冲 / 三脉冲 | 低音提示 |
 | `LINK_DOWN` | 长震 300ms | 降调 |
 | `MODEL_SWITCH` / `BIND_OK` | 中脉冲 | 上行双音 |
 | `CHARGE_FAULT` | 双脉冲 | 告警音 |
 
 - 表驱动：id → {震动段序列, 音调序列}，不散落调度代码；**100ms 内同 id 去重**；全局静音只关震动。
+- **10 键按下仅提示音、无震动**；按键音可在系统设置→显示设置中开关（NVS `beep`），只影响按键音、不影响系统告警音；震动留给开火（肩键）/撞击等特殊场景。
 - 音调走 `feedback_task` 阻塞播放（16kHz 正弦），不占 UI；WAV 音效归阶段二。
 
 ## 3. UI 设计（LVGL）
@@ -240,8 +241,8 @@ CHARGE_NONE ──插 5V──▶ CHARGE_SLOW ──充满──▶ CHARGE_FULL
 | 导航 | 栈式 push/pop；**View 长按 = 清栈回主界面**；**主界面 View 短按 = A/B 切换**（架构 §4.1/§4.3） |
 | 输入 | `svc_input` 按键事件 → 事件循环 → `lvgl_port_lock` 内更新页面（当前实现） |
 | 长按加速 | UI 收 `LONG` 后自持定时器：600ms 起 ±1，2s 后切 ±10（导航语义在 UI） |
-| 字体 | 中文用字子集（`ui_chars.txt` + `gen_fonts.sh`）编译进固件，14/20 号；assets 迁移后续 |
-| 防撕裂 | PSRAM 双缓冲已启用；TE（GPIO8）同步待首件实测接入 |
+| 字体 | 中文用字子集（`ui_chars.txt` + `gen_fonts.sh`）编译进固件，14/20 号；**lv_font_conv 输出为压缩位图，须开启 `CONFIG_LV_USE_FONT_COMPRESSED`**（否则无字形）；assets 迁移后续 |
+| 防撕裂 | 内部 DMA RAM 双缓冲已启用；TE（GPIO8）同步未启用 |
 | 背光 | **纯开关无调光**（TCA2 P1_0）：显示设置只做**开/超时/主题**，**不做亮度**（硬件约束） |
 
 > **实现状态（2026-12-11）**：LVGL 接入、状态栏/电池、A/B、一级 5 页轮播、二级页（模型/设置/校准/绑定/信息/调试）、提示浮层、按键导航、中文字体已实现；**长按加速、View 长按清栈、X 快捷微调浮层、模型“失控保护/输出模式”子页待实现**。

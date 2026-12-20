@@ -50,6 +50,7 @@ static uint8_t s_cal_step;
 static uint8_t s_cal_axis;
 static bool s_newbie;
 static bool s_muted;
+static bool s_beep;
 static uint32_t s_refresh_s;
 static uint16_t s_bl_timeout_s; /* 0=关 */
 static int64_t s_last_activity_us;
@@ -161,9 +162,9 @@ static void main_a_build(lv_obj_t *parent)
     s_link_lbl = text(s_main_a, "在线 --", UI_COLOR_GREEN);
     lv_obj_set_pos(s_link_lbl, 72, 134);
 
-    /* 摇杆 */
+    /* 摇杆：方形框（摇杆 XY 实际行程约 ±800，方形更贴合两轴范围） */
     for (int i = 0; i < 2; i++) {
-        lv_obj_t *ring = plain(s_main_a, UI_COLOR_BG, 64);
+        lv_obj_t *ring = plain(s_main_a, UI_COLOR_BG, 4);
         lv_obj_set_size(ring, 64, 64);
         lv_obj_set_pos(ring, i == 0 ? 32 : 144, 190);
         lv_obj_set_style_border_width(ring, 2, 0);
@@ -634,6 +635,7 @@ static void settings_page_build(void)
         lv_snprintf(labels[n++], 40, "背光: A 切换开关");
         lv_snprintf(labels[n++], 40, "提示常驻: %s (A)", s_newbie ? "开" : "关");
         lv_snprintf(labels[n++], 40, "震动静音: %s (A)", s_muted ? "开" : "关");
+        lv_snprintf(labels[n++], 40, "按键音: %s (A)", s_beep ? "开" : "关");
         if (s_bl_timeout_s == 0u) {
             lv_snprintf(labels[n++], 40, "背光超时: 关 (A)");
         } else {
@@ -796,6 +798,10 @@ static bool settings_page_key(uint8_t key_id)
                 yjc_feedback_set_mute(s_muted);
                 cfg_set_u8("mute", s_muted ? 1u : 0u);
             } else if (s_set_sel == 3) {
+                s_beep = !s_beep;
+                yjc_feedback_set_key_beep(s_beep);
+                cfg_set_u8("beep", s_beep ? 1u : 0u);
+            } else if (s_set_sel == 4) {
                 s_bl_timeout_s = (s_bl_timeout_s == 0u) ? 30u : ((s_bl_timeout_s == 30u) ? 60u : 0u);
                 cfg_set_u8("blto", s_bl_timeout_s == 0u ? 0u : (s_bl_timeout_s == 30u ? 30u : 60u));
             }
@@ -859,6 +865,8 @@ static void show_mode(ui_mode_t m)
     } else if (m == MODE_LEVEL2 && s_level2 != NULL) {
         lv_obj_set_hidden(s_level2, false);
     }
+    /* 切换页面整屏重绘（含状态栏/提示条），不留上一页残留 */
+    lv_obj_invalidate(lv_screen_active());
 }
 
 static void on_log_event(void *arg, esp_event_base_t base, int32_t event_id, void *data)
@@ -883,10 +891,12 @@ void ui_pages_init(void)
 {
     s_newbie = cfg_get_u8("newbie", 0u) != 0u;
     s_muted = cfg_get_u8("mute", 0u) != 0u;
+    s_beep = cfg_get_u8("beep", 1u) != 0u;
     s_bl_timeout_s = cfg_get_u8("blto", 0u);
     s_last_activity_us = esp_timer_get_time();
     ui_hint_set_persistent(s_newbie);
     yjc_feedback_set_mute(s_muted);
+    yjc_feedback_set_key_beep(s_beep);
     (void)esp_event_handler_register(YJC_EVENT_LINK, ESP_EVENT_ANY_ID, on_log_event, NULL);
     (void)esp_event_handler_register(YJC_EVENT_POWER, ESP_EVENT_ANY_ID, on_log_event, NULL);
     (void)esp_event_handler_register(YJC_EVENT_INPUT, ESP_EVENT_ANY_ID, on_log_event, NULL);
@@ -989,7 +999,8 @@ void ui_pages_tick(void)
             lv_obj_set_style_text_color(s_link_lbl, lk_col, 0);
         }
         for (int i = 0; i < 4; i++) {
-            int pos = in.switches[i] + 1; /* -1..1 → 0..2 */
+            /* 快照语义：+1 = 上、0 = 中、-1 = 下；格子 p=0 在顶部 → pos = 1 - sw */
+            int pos = 1 - in.switches[i];
             for (int p = 0; p < 3; p++) {
                 lv_color_t want = ui_color(p == pos ? UI_COLOR_ACCENT : UI_COLOR_BORDER);
                 if (!lv_color_eq(lv_obj_get_style_bg_color(s_lev_cell[i][p], 0), want)) {
@@ -998,7 +1009,8 @@ void ui_pages_tick(void)
             }
         }
         for (int i = 0; i < 2; i++) {
-            int v = (in.axes[YJC_AXIS_KNOB_L + i] + 1000) / 20;
+            /* 旋钮 0..1000 → 0..100（四舍五入，端点抖动不会在 99/100 间跳） */
+            int v = (in.axes[YJC_AXIS_KNOB_L + i] + 5) / 10;
             if (lv_arc_get_value(s_knob_arc[i]) != v) {
                 lv_arc_set_value(s_knob_arc[i], v);
             }
@@ -1007,9 +1019,9 @@ void ui_pages_tick(void)
             text_update(s_knob_lbl[i], b);
         }
         int x0 = in.axes[0] * 24 / 1000;
-        int y0 = in.axes[1] * 24 / 1000;
+        int y0 = -in.axes[1] * 24 / 1000; /* 轴 Y 上正下负，屏幕坐标向下为正 */
         int x1 = in.axes[2] * 24 / 1000;
-        int y1 = in.axes[3] * 24 / 1000;
+        int y1 = -in.axes[3] * 24 / 1000;
         int nx[2] = {32 + 28 + x0, 144 + 28 + x1};
         int ny[2] = {190 + 28 + y0, 190 + 28 + y1};
         for (int i = 0; i < 2; i++) {
@@ -1058,8 +1070,13 @@ void ui_pages_key(uint8_t key_id, int event_id)
     case YJC_KEY_VIEW_ID:
         (void)yjc_feedback_play(YJC_FB_BACK);
         break;
-    default:
+    case YJC_KEY_X_ID:
+    case YJC_KEY_Y_ID:
+    case YJC_KEY_B_ID:
+        (void)yjc_feedback_play(YJC_FB_KEY);
         break;
+    default:
+        break; /* 肩键等特殊场景（开火/撞击）不走按键音/震动 */
     }
     switch (s_mode) {
     case MODE_MAIN_A:

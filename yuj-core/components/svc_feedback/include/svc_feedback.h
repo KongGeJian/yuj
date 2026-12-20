@@ -12,6 +12,7 @@ extern "C" {
 
 /**
  * 反馈服务：震动 + 提示音，表驱动 + 100ms 同 id 去重。
+ * 10 键按键反馈仅提示音、无震动；震动用于低电/链路等系统告警及后续开火/撞击场景。
  * 事件订阅：POWER（低电/严重低电/故障）、LINK（DOWN/BIND_OK）、MODEL（切换）。
  * 音调在 feedback 任务内阻塞播放（16kHz 正弦），不占 UI 任务。
  */
@@ -27,6 +28,9 @@ esp_err_t yjc_feedback_play(yjc_feedback_id_t id);
 
 /** 全局静音（只关震动，音频保留）。 */
 void yjc_feedback_set_mute(bool mute);
+
+/** 按键提示音开关（只影响 10 键按键音，系统告警音不受影响）。 */
+void yjc_feedback_set_key_beep(bool on);
 
 #ifdef __cplusplus
 }

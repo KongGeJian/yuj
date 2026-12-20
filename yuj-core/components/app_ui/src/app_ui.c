@@ -14,11 +14,13 @@
 
 static const char *TAG = "app_ui";
 
-#define UI_SPLASH_MIN_MS 2000 /* logo 最短展示时长（从 splash 上屏算起） */
-#define UI_TICK_MS       100  /* 页面快照绑定刷新 10Hz */
+#define UI_SPLASH_MIN_MS      2000 /* logo 最短展示时长（从 splash 上屏算起） */
+#define UI_TICK_MS            100  /* 页面快照绑定刷新 10Hz */
+#define UI_BACKLIGHT_DELAY_MS 100  /* 等首帧 splash 刷到屏上再开背光，避免露出 GRAM 旧画面 */
 
 static lv_display_t *s_disp;
 static lv_obj_t *s_splash;
+
 static lv_timer_t *s_tick_timer;
 static int64_t s_splash_t0_us;
 
@@ -42,6 +44,16 @@ static void splash_remove_cb(lv_timer_t *t)
              (long long)((esp_timer_get_time() - s_splash_t0_us) / 1000), (long long)(esp_timer_get_time() / 1000));
 }
 
+/* 首帧渲染完成后再开背光：开机期间屏保持黑，不显示复位前 GRAM 残留 */
+static void backlight_on_cb(lv_timer_t *t)
+{
+    lv_timer_delete(t);
+    esp_err_t err = io_backlight_set(true);
+    if (err != ESP_OK) {
+        ESP_LOGW(TAG, "backlight on failed: %s", esp_err_to_name(err));
+    }
+}
+
 /* 全屏 splash 容器（不透明底 + 居中 logo），盖在页面上方 */
 static void splash_create(lv_obj_t *scr)
 {
@@ -49,7 +61,8 @@ static void splash_create(lv_obj_t *scr)
     lv_obj_remove_style_all(s_splash);
     lv_obj_set_size(s_splash, LV_PCT(100), LV_PCT(100));
     lv_obj_set_pos(s_splash, 0, 0);
-    lv_obj_set_style_bg_color(s_splash, lv_color_hex(0x0F172A), 0);
+    /* 纯黑底（类 mac 开机只有一个 logo） */
+    lv_obj_set_style_bg_color(s_splash, lv_color_hex(0x000000), 0);
     lv_obj_set_style_bg_opa(s_splash, LV_OPA_COVER, 0);
     lv_obj_set_scrollable(s_splash, false);
     lv_obj_set_clickable(s_splash, false);
@@ -64,6 +77,12 @@ esp_err_t yjc_ui_init(void)
     /* LVGL 端口要求 panel + panel IO 句柄非 NULL（add_disp 内断言），生产路径需先初始化显示 HAL */
     if (display_panel() == NULL || display_io() == NULL) {
         ESP_RETURN_ON_ERROR(yjc_display_init(), TAG, "display init");
+    }
+
+    /* 上电/复位后 GRAM 可能残留上一次画面：背光尚关时整屏清黑 */
+    esp_err_t fill_err = display_fill(0x0000);
+    if (fill_err != ESP_OK) {
+        ESP_LOGW(TAG, "panel clear failed: %s", esp_err_to_name(fill_err));
     }
 
     lvgl_port_cfg_t port_cfg = ESP_LVGL_PORT_INIT_CONFIG();
@@ -91,30 +110,28 @@ esp_err_t yjc_ui_init(void)
             },
         .flags =
             {
-                .buff_dma = false,
-                .buff_spiram = true,
+                .buff_dma = true, /* 内部 DMA RAM 双缓冲：免 PSRAM→临时缓冲拷贝，链路更短 */
+                .buff_spiram = false,
                 .sw_rotate = false,
                 /* ST7789 默认 RAMCTL 大端接收，LVGL RGB565 缓冲为小端，需交换字节 */
                 .swap_bytes = true,
             },
     };
-    s_disp = lvgl_port_add_disp(&disp_cfg);
-    if (s_disp == NULL) {
-        return ESP_ERR_INVALID_STATE;
-    }
-
-    if (!lvgl_port_lock(0)) {
+    /* 持锁建显示 + splash：避免 LVGL 任务在两者之间先渲染默认主题浅色底（开机白闪） */
+    if (!lvgl_port_lock(portMAX_DELAY)) {
         return ESP_ERR_TIMEOUT;
     }
+    s_disp = lvgl_port_add_disp(&disp_cfg);
+    if (s_disp == NULL) {
+        lvgl_port_unlock();
+        return ESP_ERR_INVALID_STATE;
+    }
     lv_obj_t *scr = lv_screen_active();
-    lv_obj_set_style_bg_color(scr, lv_color_hex(0x0F172A), 0);
+    lv_obj_set_style_bg_color(scr, lv_color_hex(0x000000), 0);
     lv_obj_set_style_bg_opa(scr, LV_OPA_COVER, 0);
     splash_create(scr);
-    esp_err_t backlight_err = io_backlight_set(true);
+    lv_timer_create(backlight_on_cb, UI_BACKLIGHT_DELAY_MS, NULL);
     lvgl_port_unlock();
-    if (backlight_err != ESP_OK) {
-        ESP_LOGW(TAG, "backlight on failed: %s", esp_err_to_name(backlight_err));
-    }
 
     ESP_LOGI(TAG, "LVGL %d.%d ready, splash at %lld ms", LVGL_VERSION_MAJOR, LVGL_VERSION_MINOR,
              (long long)(esp_timer_get_time() / 1000));
@@ -126,7 +143,7 @@ esp_err_t yjc_ui_pages_start(void)
     if (s_disp == NULL) {
         return ESP_ERR_INVALID_STATE;
     }
-    if (!lvgl_port_lock(0)) {
+    if (!lvgl_port_lock(portMAX_DELAY)) {
         return ESP_ERR_TIMEOUT;
     }
     /* 服务就绪后建页面体系；splash 继续盖在上面保证 logo 展示时长 */
@@ -160,7 +177,7 @@ static void on_input_event(void *arg, esp_event_base_t base, int32_t event_id, v
     if (ev == NULL) {
         return;
     }
-    if (lvgl_port_lock(10)) {
+    if (lvgl_port_lock(1000)) {
         ui_pages_key(ev->key_id, (int)event_id);
         lvgl_port_unlock();
     }

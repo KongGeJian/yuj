@@ -10,7 +10,8 @@ extern "C" {
 
 /**
  * 采样 HAL：ADS7828（I2C0，0x48，外部 REF = 3.3V 摇杆轨，比率测量）。
- * CH0–3 摇杆、CH4–5 旋钮、CH6–7 模拟扳机预留；本 HAL 只出原始码值。
+ * CH0–3 摇杆、CH4–5 旋钮、CH6–7 模拟扳机预留；本 HAL 只出芯片通道原始码值。
+ * 物理轴向（CH→摇杆横纵）与方向极性在 svc_input 的轴映射表统一处理。
  */
 
 #define INPUT_ADC_CHANNELS 8

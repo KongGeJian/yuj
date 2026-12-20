@@ -29,6 +29,7 @@
 |---|---|---|
 | [yuj-common/docs/](../yuj-common/docs/) | 协议实现纪律增补 | 协议库开发 |
 | [yuj-core/docs/](../yuj-core/docs/) | 遥控端增补规范 | 遥控端开发 |
+| [yuj-core/docs/case-log.md](../yuj-core/docs/case-log.md) | 遥控端问题与排查记录（精简） | 遥控端排查问题、复盘 |
 | [yuj-rx/docs/](../yuj-rx/docs/) | 接收机增补规范 | 接收机开发 |
 | [hw/review/](../hw/review/) | 硬件设计评审记录 | 追溯设计决策与偏差 |
 

@@ -20,3 +20,6 @@ CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y
 # ---- 分区表：OTA×2 / NVS 96K / assets 9M / coredump ----
 CONFIG_PARTITION_TABLE_CUSTOM=y
 CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions.csv"
+
+# ---- LVGL 字体：gen_fonts.sh 产出的自定义字体为压缩位图（bitmap_format=1），必须开启解压 ----
+CONFIG_LV_USE_FONT_COMPRESSED=y

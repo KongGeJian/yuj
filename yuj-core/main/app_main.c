@@ -14,6 +14,7 @@
 #include "svc_power.h"
 #include "svc_storage.h"
 #include "app_ui.h"
+#include "hal_motor.h"
 #include "hal_radio.h"
 #include "svc_link.h"
 #include "selftest.h"
@@ -33,6 +34,13 @@ static uint16_t keys_bitmap(const yjc_input_snapshot_t *in)
 
 void app_main(void)
 {
+    /* 最早拉低马达脚：GPIO40 复位默认是 JTAG MTDO（USB 连接时复位窗口可能被驱动），
+     * 先配成 LEDC 0 占空比，避免 monitor/Ctrl+R 复位期间马达误转（PCB 改版建议换非 JTAG 脚）。 */
+    esp_err_t motor_err = yjc_motor_init();
+    if (motor_err != ESP_OK) {
+        ESP_LOGE(TAG, "motor early init failed: %s", esp_err_to_name(motor_err));
+    }
+
     const esp_app_desc_t *desc = esp_app_get_description();
     ESP_LOGI(TAG, "yuj-core %s boot (built %s %s), IDF %s", desc->version, desc->date, desc->time,
              esp_get_idf_version());
@@ -118,9 +126,12 @@ void app_main(void)
         bool ch_ok = yjc_model_apply_channels(ch);
 
         if (in_ok) {
-            ESP_LOGI(TAG, "in seq=%" PRIu32 " ax=%d/%d/%d/%d/%d/%d sw=%d%d%d%d keys=0x%04X %s", in.seq, in.axes[0],
-                     in.axes[1], in.axes[2], in.axes[3], in.axes[4], in.axes[5], in.switches[0], in.switches[1],
-                     in.switches[2], in.switches[3], keys_bitmap(&in), yjc_input_healthy() ? "ok" : "FAULT");
+            ESP_LOGI(TAG, "in seq=%" PRIu32 " LS=%d/%d RS=%d/%d KNOB=%d/%d sw=%d%d%d%d LB=%d%d RB=%d%d keys=0x%04X %s",
+                     in.seq, in.axes[YJC_AXIS_LX], in.axes[YJC_AXIS_LY], in.axes[YJC_AXIS_RX], in.axes[YJC_AXIS_RY],
+                     in.axes[YJC_AXIS_KNOB_L], in.axes[YJC_AXIS_KNOB_R], in.switches[0], in.switches[1], in.switches[2],
+                     in.switches[3], in.keys[YJC_KEY_L1_ID].down ? 1 : 0, in.keys[YJC_KEY_L2_ID].down ? 1 : 0,
+                     in.keys[YJC_KEY_R2_ID].down ? 1 : 0, in.keys[YJC_KEY_R1_ID].down ? 1 : 0, keys_bitmap(&in),
+                     yjc_input_healthy() ? "ok" : "FAULT");
         }
         if (pw_ok) {
             ESP_LOGI(TAG, "pwr chg=%d mv=%u lvl=%u low=%d crit=%d", (int)pw.charge, pw.mv, pw.level, pw.low,

@@ -4,6 +4,7 @@
 #include "driver/spi_master.h"
 #include "esp_check.h"
 #include "esp_lcd_io_spi.h"
+#include "esp_lcd_panel_io.h"
 #include "esp_lcd_panel_ops.h"
 #include "esp_lcd_panel_st7789.h"
 #include "esp_log.h"
@@ -13,9 +14,13 @@ static const char *TAG = "hal_display";
 #define LCD_SPI_HOST ((spi_host_device_t)BOARD_LCD_SPI_HOST)
 #define LCD_PCLK_HZ  (40 * 1000 * 1000) /* 保守档；ST7789 上限与走线余量待首件实测再提 */
 
+#define LCD_FILL_ROWS   16   /* display_fill 每次 16 行，减少命令轮询次数 */
+#define LCD_CMD_VCOMS   0xBB /* ST7789 VCOMS：0.025V/LSB，0.1V 起 */
+#define LCD_VCOMS_TUNED 0x1B /* 0.775V：实测 0x1A~0x1C(0.75~0.8V) 无残影，取窗口中间值；默认 0x20(0.9V) 残影明显 */
 static esp_lcd_panel_io_handle_t s_io;
 static esp_lcd_panel_handle_t s_panel;
 static uint16_t s_line[BOARD_LCD_H_RES];
+static uint16_t s_fill[BOARD_LCD_H_RES * LCD_FILL_ROWS];
 
 esp_err_t yjc_display_init(void)
 {
@@ -25,7 +30,8 @@ esp_err_t yjc_display_init(void)
         .sclk_io_num = BOARD_LCD_PIN_SCK,
         .quadwp_io_num = -1,
         .quadhd_io_num = -1,
-        .max_transfer_sz = BOARD_LCD_H_RES * 32 * sizeof(uint16_t),
+        /* ≥ LVGL 单次 flush 块（app_ui：240×40 RGB565 = 19200B），避免大块被拆成两笔事务 */
+        .max_transfer_sz = BOARD_LCD_H_RES * 40 * sizeof(uint16_t),
     };
     ESP_RETURN_ON_ERROR(spi_bus_initialize(LCD_SPI_HOST, &bus_cfg, SPI_DMA_CH_AUTO), TAG, "spi2 bus init");
 
@@ -48,6 +54,9 @@ esp_err_t yjc_display_init(void)
     ESP_RETURN_ON_ERROR(esp_lcd_new_panel_st7789(s_io, &panel_cfg, &s_panel), TAG, "st7789 panel");
     ESP_RETURN_ON_ERROR(esp_lcd_panel_reset(s_panel), TAG, "panel reset");
     ESP_RETURN_ON_ERROR(esp_lcd_panel_init(s_panel), TAG, "panel init");
+    /* VCOM 调校：面板残影主因是直流残留，0x20 默认值偏高 */
+    uint8_t vcoms = LCD_VCOMS_TUNED;
+    ESP_RETURN_ON_ERROR(esp_lcd_panel_io_tx_param(s_io, LCD_CMD_VCOMS, &vcoms, 1), TAG, "panel vcom");
     /* 2.4" IPS 常见需要反色；若首件颜色异常，改这里（§2.4） */
     ESP_RETURN_ON_ERROR(esp_lcd_panel_invert_color(s_panel, true), TAG, "panel invert");
     ESP_RETURN_ON_ERROR(esp_lcd_panel_disp_on_off(s_panel, true), TAG, "panel on");
@@ -72,12 +81,16 @@ esp_err_t display_fill(uint16_t rgb565)
     if (!s_panel) {
         return ESP_ERR_INVALID_STATE;
     }
-    for (int i = 0; i < BOARD_LCD_H_RES; i++) {
-        s_line[i] = rgb565;
+    for (int i = 0; i < BOARD_LCD_H_RES * LCD_FILL_ROWS; i++) {
+        s_fill[i] = rgb565;
     }
-    for (int y = 0; y < BOARD_LCD_V_RES; y++) {
-        ESP_RETURN_ON_ERROR(esp_lcd_panel_draw_bitmap(s_panel, 0, y, BOARD_LCD_H_RES, y + 1, s_line), TAG,
-                            "draw row %d", y);
+    for (int y = 0; y < BOARD_LCD_V_RES; y += LCD_FILL_ROWS) {
+        int y_end = y + LCD_FILL_ROWS;
+        if (y_end > BOARD_LCD_V_RES) {
+            y_end = BOARD_LCD_V_RES;
+        }
+        ESP_RETURN_ON_ERROR(esp_lcd_panel_draw_bitmap(s_panel, 0, y, BOARD_LCD_H_RES, y_end, s_fill), TAG,
+                            "fill rows %d-%d", y, y_end);
     }
     return ESP_OK;
 }

@@ -43,8 +43,11 @@ static esp_err_t ads7828_read(uint8_t ch, uint16_t *raw, int timeout_ms)
     if (!s_adc || ch >= INPUT_ADC_CHANNELS) {
         return ESP_ERR_INVALID_ARG;
     }
-    /* 命令字：SD=1 单端 | C2..C0 通道 | PD1=0 PD0=1（外部基准 ON、ADC ON） */
-    uint8_t cmd = 0x84 | ((ch & 0x07) << 4);
+    /* 命令字：SD=1 单端 | C2..C0 通道 | PD1=0 PD0=1（外部基准 ON、ADC ON）。
+     * 注意 ADS7828 Table II 的通道编码不是二进制序号：C2=ch0、C1=ch2、C0=ch1
+     * （如 001→CH2、010→CH4、100→CH1、110→CH5），直接写 ch<<4 会读错通道。 */
+    uint8_t code = (uint8_t)(((ch & 0x01u) << 2) | (((ch >> 2) & 0x01u) << 1) | ((ch >> 1) & 0x01u));
+    uint8_t cmd = 0x84 | (uint8_t)(code << 4);
     uint8_t buf[2] = {0};
     esp_err_t err = i2c_master_transmit_receive(s_adc, &cmd, 1, buf, sizeof(buf), timeout_ms);
     if (err != ESP_OK) {

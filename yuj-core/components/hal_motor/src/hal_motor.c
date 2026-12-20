@@ -1,5 +1,7 @@
 #include "hal_motor.h"
 
+#include <stdbool.h>
+
 #include "board.h"
 #include "driver/ledc.h"
 #include "esp_check.h"
@@ -14,8 +16,13 @@ static const char *TAG = "hal_motor";
 #define MOTOR_LEDC_FREQ    20000
 #define MOTOR_DUTY_MAX     ((1U << 10) - 1)
 
+static bool s_inited;
+
 esp_err_t yjc_motor_init(void)
 {
+    if (s_inited) {
+        return ESP_OK;
+    }
     ledc_timer_config_t timer_cfg = {
         .speed_mode = MOTOR_LEDC_MODE,
         .duty_resolution = MOTOR_LEDC_RES,
@@ -36,6 +43,7 @@ esp_err_t yjc_motor_init(void)
     };
     ESP_RETURN_ON_ERROR(ledc_channel_config(&ch_cfg), TAG, "ledc channel");
 
+    s_inited = true;
     ESP_LOGI(TAG, "motor PWM ready on GPIO%d (%d Hz)", BOARD_MOTOR_PIN_PWM, MOTOR_LEDC_FREQ);
     return ESP_OK;
 }
