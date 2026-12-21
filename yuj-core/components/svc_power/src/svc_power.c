@@ -5,13 +5,18 @@
 
 #include "board.h"
 #include "esp_event.h"
+#include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "hal_io.h"
 #include "hal_power.h"
+#include "nvs.h"
+#include "svc_storage.h"
 #include "yjc_events.h"
 
 ESP_EVENT_DEFINE_BASE(YJC_EVENT_POWER);
+
+static const char *TAG = "svc_power";
 
 /* ---- 服务常量 ---- */
 #define POWER_TASK_NAME  "svc_power"
@@ -35,12 +40,19 @@ ESP_EVENT_DEFINE_BASE(YJC_EVENT_POWER);
 #define POWER_BATT_DIV       2 /* 每 2 拍采样 = 100ms */
 #define POWER_BATT_MEDIAN_N  5
 #define POWER_BATT_EMA_SHIFT 2 /* α = 1/4 */
-#define POWER_LEVEL_MIN_MV   6000
-#define POWER_LEVEL_SPAN_MV  2400 /* 6.0–8.4V */
+#define POWER_LEVEL_MIN_MV   6000 /* <6.0V → 0% */
+#define POWER_LEVEL_FULL_MV  8200 /* ≥8.2V → 100%，满电平台更直观 */
+#define POWER_LEVEL_SPAN_MV  (POWER_LEVEL_FULL_MV - POWER_LEVEL_MIN_MV)
 #define POWER_LOW_MV         6400
 #define POWER_LOW_CLEAR_MV   6500 /* 0.1V 回差 */
 #define POWER_CRIT_MV        6100
 #define POWER_CRIT_CLEAR_MV  6200 /* 0.1V 回差 */
+
+/* 电池电压单点标定（Q16，1.0 = 65536）。首件可调电源实测 6.0–8.4V 共 8 点，
+ * 未标定读数乘 1.02478 后误差 ≤45mV；NVS cfg/bat_cal 可覆盖。 */
+#define POWER_BAT_CAL_DEFAULT_Q16 67160
+#define POWER_BAT_CAL_MIN_Q16     32768 /* 0.5× */
+#define POWER_BAT_CAL_MAX_Q16     131072 /* 2.0× */
 
 /* ---- 运行态（仅电源任务写） ---- */
 static yjc_charge_state_t s_charge;
@@ -50,6 +62,8 @@ static uint8_t s_cand_n;
 static bool s_led_hist[POWER_LED_WINDOW_N];
 static uint8_t s_led_pos;
 static bool s_led_seen;
+
+static int32_t s_bat_cal_q16 = POWER_BAT_CAL_DEFAULT_Q16;
 
 static int32_t s_med_buf[POWER_BATT_MEDIAN_N];
 static uint8_t s_med_pos;
@@ -203,13 +217,36 @@ static uint8_t level_from_mv(uint16_t mv)
     return (uint8_t)lv;
 }
 
+static int32_t bat_cal_apply(int32_t mv_raw)
+{
+    int32_t out = (int32_t)(((int64_t)mv_raw * s_bat_cal_q16 + (1 << 15)) >> 16);
+    return (out < 0) ? 0 : out;
+}
+
+static void bat_cal_load(void)
+{
+    s_bat_cal_q16 = POWER_BAT_CAL_DEFAULT_Q16;
+    const char *src = "default";
+    nvs_handle_t h;
+    if (nvs_open(YJC_NVS_CFG, NVS_READONLY, &h) == ESP_OK) {
+        int32_t v = 0;
+        if (nvs_get_i32(h, YJC_NVS_KEY_BAT_CAL, &v) == ESP_OK && v >= POWER_BAT_CAL_MIN_Q16 &&
+            v <= POWER_BAT_CAL_MAX_Q16) {
+            s_bat_cal_q16 = v;
+            src = "nvs";
+        }
+        nvs_close(h);
+    }
+    ESP_LOGI(TAG, "battery cal: scale_q16=%ld (%s)", (long)s_bat_cal_q16, src);
+}
+
 static void battery_tick(bool *level_changed, bool *low_edge, bool *critical_edge)
 {
     int mv_raw = 0;
     if (power_read_battery_mv(&mv_raw) != ESP_OK) {
         return; /* 读失败：保持上一电量 */
     }
-    int32_t med = median_push(mv_raw);
+    int32_t med = median_push(bat_cal_apply(mv_raw));
 
     if (!s_ema_seen) {
         s_ema_mv = med;
@@ -328,6 +365,7 @@ esp_err_t yjc_power_service_init(void)
     if (err != ESP_OK) {
         return err;
     }
+    bat_cal_load();
 
     s_charge = YJC_CHARGE_NONE;
     s_raw_status = 0u;

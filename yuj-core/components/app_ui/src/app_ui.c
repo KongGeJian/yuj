@@ -23,6 +23,25 @@ static lv_obj_t *s_splash;
 
 static lv_timer_t *s_tick_timer;
 static int64_t s_splash_t0_us;
+static bool s_te_wait_next = true;
+
+/* LVGL flush：每帧首次刷屏前等待 TE 帧边界；RGB565 字节交换后异步写 GRAM */
+static void display_flush_cb(lv_display_t *drv, const lv_area_t *area, uint8_t *px_map)
+{
+    uint32_t px = lv_area_get_size(area);
+    uint16_t *p = (uint16_t *)px_map;
+    for (uint32_t i = 0; i < px; i++) {
+        p[i] = (uint16_t)((p[i] >> 8) | (p[i] << 8));
+    }
+    if (s_te_wait_next) {
+        display_te_wait();
+        s_te_wait_next = false;
+    }
+    (void)display_draw_bitmap(area->x1, area->y1, area->x2 + 1, area->y2 + 1, px_map);
+    if (lv_display_flush_is_last(drv)) {
+        s_te_wait_next = true;
+    }
+}
 
 static void on_input_event(void *arg, esp_event_base_t base, int32_t event_id, void *data);
 
@@ -126,6 +145,8 @@ esp_err_t yjc_ui_init(void)
         lvgl_port_unlock();
         return ESP_ERR_INVALID_STATE;
     }
+    /* 接管 flush：port 的 flush_ready 回调仍由 panel IO 完成中断触发，这里只做 TE 帧同步与写 GRAM */
+    lv_display_set_flush_cb(s_disp, display_flush_cb);
     lv_obj_t *scr = lv_screen_active();
     lv_obj_set_style_bg_color(scr, lv_color_hex(0x000000), 0);
     lv_obj_set_style_bg_opa(scr, LV_OPA_COVER, 0);

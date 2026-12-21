@@ -194,15 +194,14 @@ static void apply_key(uint8_t id, bool raw_pressed, int64_t now_us)
 }
 
 /*
- * 拨杆解码表：TCA2 P0 每位对一根杆（board.h：4 杆 × 2 输入占 P0_0..P0_7）。
- * 2-3-3-2 布局按 3 档编码：A 侧有效 → -1、B 侧有效 → +1、双无效（中位）→ 0。
- * 双有效视作异常/未接，按 0 处理；2 档杆未接的那一输入恒为无效电平，故只出 0 与单侧。
- * 极性与杆位待实物确认，换杆/改档位只改此表。
+ * 拨杆解码表：TCA2 P0，4杆×2输入(P0_0..P0_7)，2-3-3-2布局，3档编码
+ * 低有效：1/0=上(+1)，1/1=中(0)，0/1=下(-1)，0/0=异常按0
+ * 2档杆未接输入恒无效，只出0与单侧。换杆/改档位只改此表
  */
 typedef struct {
     uint8_t bit_a;
     uint8_t bit_b;
-    uint8_t active_level; /* 选中侧的有效电平，本板待实物确认（当前低有效） */
+    uint8_t active_level; /* 选中侧的有效电平，本板为低有效（原理图/实物已确认） */
 } lever_map_t;
 
 static const lever_map_t s_lever_map[YJC_SWITCH_COUNT] = {

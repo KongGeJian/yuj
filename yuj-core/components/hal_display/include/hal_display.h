@@ -26,6 +26,12 @@ esp_lcd_panel_io_handle_t display_io(void);
 /** 整屏填充 RGB565 颜色。 */
 esp_err_t display_fill(uint16_t rgb565);
 
+/** 异步写 GRAM（由 LVGL flush 调用；完成回调由 panel IO 触发）。 */
+esp_err_t display_draw_bitmap(int x_start, int y_start, int x_end, int y_end, const void *color_data);
+
+/** 等待面板 TE 边沿（帧同步；未启用/超时自动降级为不等待）。 */
+void display_te_wait(void);
+
 /** 自检用：8 色竖条。 */
 esp_err_t display_color_bars(void);
 
