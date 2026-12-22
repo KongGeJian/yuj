@@ -32,6 +32,12 @@ void yjc_feedback_set_mute(bool mute);
 /** 按键提示音开关（只影响 10 键按键音，系统告警音不受影响）。 */
 void yjc_feedback_set_key_beep(bool on);
 
+/** 设备检查：播放单频测试音（不受静音/去重影响）。 */
+esp_err_t yjc_feedback_test_tone(uint32_t freq_hz, uint32_t duration_ms);
+
+/** 设备检查：马达按逻辑强度（%）转动 duration_ms 后停止。 */
+esp_err_t yjc_feedback_test_motor(uint8_t percent, uint32_t duration_ms);
+
 #ifdef __cplusplus
 }
 #endif

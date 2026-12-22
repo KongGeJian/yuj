@@ -22,11 +22,13 @@ static const char *TAG = "svc_led";
 #define LED_TASK_CORE  0
 #define LED_PERIOD_MS  50
 
-#define LED_CFG_EN     (1u << 0)
-#define LED_CFG_BRI_S  1u
-#define LED_CFG_BRI_M  (3u << LED_CFG_BRI_S)
+#define LED_CFG_EN    (1u << 0)
+#define LED_CFG_BRI_S 1u
+#define LED_CFG_BRI_M (3u << LED_CFG_BRI_S)
 
 static atomic_uint s_cfg;
+static atomic_bool s_test_active;
+static atomic_uint s_test_rgb;
 static TaskHandle_t s_task;
 static bool s_inited;
 
@@ -62,6 +64,9 @@ static void led_task(void *arg)
         uint32_t elapsed_ms = (uint32_t)(esp_timer_get_time() / 1000);
 
         uint32_t rgb = yjc_led_effect_rgb(state, bri, elapsed_ms, enabled);
+        if (atomic_load_explicit(&s_test_active, memory_order_relaxed)) {
+            rgb = atomic_load_explicit(&s_test_rgb, memory_order_relaxed) & 0xFFFFFFu;
+        }
         uint8_t r = (uint8_t)((rgb >> 16) & 0xFFu);
         uint8_t g = (uint8_t)((rgb >> 8) & 0xFFu);
         uint8_t b = (uint8_t)(rgb & 0xFFu);
@@ -105,6 +110,8 @@ esp_err_t yjc_led_service_init(void)
         nvs_close(h);
     }
     atomic_store(&s_cfg, cfg_pack(enabled, bri));
+    atomic_store(&s_test_active, false);
+    atomic_store(&s_test_rgb, 0u);
     s_inited = true;
     ESP_LOGI(TAG, "status LED ready (on=%d bri=%u)", enabled ? 1 : 0, (unsigned)bri);
     return ESP_OK;
@@ -145,4 +152,15 @@ void yjc_led_set_brightness(yjc_led_brightness_t bri)
     uint32_t cfg = atomic_load_explicit(&s_cfg, memory_order_relaxed);
     cfg = (cfg & ~LED_CFG_BRI_M) | (((uint32_t)bri & 3u) << LED_CFG_BRI_S);
     atomic_store_explicit(&s_cfg, cfg, memory_order_relaxed);
+}
+
+void yjc_led_set_test_rgb(uint8_t r, uint8_t g, uint8_t b)
+{
+    atomic_store_explicit(&s_test_rgb, ((uint32_t)r << 16) | ((uint32_t)g << 8) | b, memory_order_relaxed);
+    atomic_store_explicit(&s_test_active, true, memory_order_relaxed);
+}
+
+void yjc_led_clear_test(void)
+{
+    atomic_store_explicit(&s_test_active, false, memory_order_relaxed);
 }

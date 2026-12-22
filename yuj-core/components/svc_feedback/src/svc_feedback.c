@@ -53,6 +53,16 @@ static const yjc_fb_pattern_t s_patterns[] = {
     [YJC_FB_BIND_OK] = {p_mid, t_bind},       [YJC_FB_CHARGE_FAULT] = {p_double, t_fault},
 };
 
+typedef struct {
+    uint8_t id; /* yjc_feedback_id_t；0xFE=测试音，0xFF=测试马达 */
+    uint8_t motor_pct;
+    uint16_t tone_hz;
+    uint16_t tone_ms;
+} fb_item_t;
+
+#define FB_CMD_TEST_TONE  0xFEu
+#define FB_CMD_TEST_MOTOR 0xFFu
+
 static QueueHandle_t s_queue;
 static bool s_muted;
 static bool s_key_beep = true;
@@ -100,15 +110,25 @@ static void tones(const int16_t *seq)
 static void feedback_task(void *arg)
 {
     (void)arg;
-    uint8_t id = 0;
+    fb_item_t item = {0};
     for (;;) {
-        if (xQueueReceive(s_queue, &id, portMAX_DELAY) != pdTRUE) {
+        if (xQueueReceive(s_queue, &item, portMAX_DELAY) != pdTRUE) {
             continue;
         }
-        if (id == 0u || id >= sizeof(s_patterns) / sizeof(s_patterns[0])) {
+        if (item.id == FB_CMD_TEST_TONE) {
+            (void)audio_tone(item.tone_hz, item.tone_ms);
             continue;
         }
-        const yjc_fb_pattern_t *p = &s_patterns[id];
+        if (item.id == FB_CMD_TEST_MOTOR) {
+            (void)motor_set_speed(item.motor_pct);
+            vTaskDelay(pdMS_TO_TICKS(item.tone_ms));
+            (void)motor_set_speed(0);
+            continue;
+        }
+        if (item.id == 0u || item.id >= sizeof(s_patterns) / sizeof(s_patterns[0])) {
+            continue;
+        }
+        const yjc_fb_pattern_t *p = &s_patterns[item.id];
         vibrate(p->vib);
         tones(p->tones);
     }
@@ -157,7 +177,7 @@ esp_err_t yjc_feedback_init(void)
     s_last_id = 0;
     s_last_us = 0;
     if (s_queue == NULL) {
-        s_queue = xQueueCreate(FEEDBACK_QUEUE_LEN, sizeof(uint8_t));
+        s_queue = xQueueCreate(FEEDBACK_QUEUE_LEN, sizeof(fb_item_t));
         if (s_queue == NULL) {
             return ESP_ERR_NO_MEM;
         }
@@ -206,11 +226,35 @@ esp_err_t yjc_feedback_play(yjc_feedback_id_t id)
     }
     s_last_id = (uint8_t)id;
     s_last_us = now;
-    uint8_t v = (uint8_t)id;
-    if (xQueueSend(s_queue, &v, 0) != pdTRUE) {
+    fb_item_t item = {.id = (uint8_t)id};
+    if (xQueueSend(s_queue, &item, 0) != pdTRUE) {
         return ESP_ERR_NO_MEM;
     }
     return ESP_OK;
+}
+
+esp_err_t yjc_feedback_test_tone(uint32_t freq_hz, uint32_t duration_ms)
+{
+    if (s_queue == NULL) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    if (freq_hz == 0u || freq_hz > UINT16_MAX || duration_ms == 0u || duration_ms > UINT16_MAX) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    fb_item_t item = {.id = FB_CMD_TEST_TONE, .tone_hz = (uint16_t)freq_hz, .tone_ms = (uint16_t)duration_ms};
+    return (xQueueSend(s_queue, &item, 0) == pdTRUE) ? ESP_OK : ESP_ERR_NO_MEM;
+}
+
+esp_err_t yjc_feedback_test_motor(uint8_t percent, uint32_t duration_ms)
+{
+    if (s_queue == NULL) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    if (percent > 100u || duration_ms == 0u || duration_ms > UINT16_MAX) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    fb_item_t item = {.id = FB_CMD_TEST_MOTOR, .motor_pct = percent, .tone_ms = (uint16_t)duration_ms};
+    return (xQueueSend(s_queue, &item, 0) == pdTRUE) ? ESP_OK : ESP_ERR_NO_MEM;
 }
 
 void yjc_feedback_set_mute(bool mute)

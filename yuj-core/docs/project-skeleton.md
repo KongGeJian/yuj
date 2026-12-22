@@ -29,7 +29,7 @@ yuj-core/
 ├── CMakeLists.txt              # 顶层：EXTRA_COMPONENT_DIRS=components + project()
 ├── sdkconfig.defaults          # 配置基线（§4.1；sdkconfig 是产物，已 gitignore）
 ├── partitions.csv              # OTA×2 3MB / NVS 96K / assets 9M / coredump 64K
-├── main/                       # 入口组件：app_main.c（初始化顺序）+ selftest.c（硬件自检）
+├── main/                       # 入口组件：app_main.c（初始化顺序）+ cli.c（最小串口兜底 CLI）
 ├── components/                 # 自有组件：一模块一 component
 │   ├── board/                  # 引脚表唯一真源（include/board.h）
 │   ├── hal_radio/              # nRF24（SPI3）
@@ -45,8 +45,9 @@ yuj-core/
 │   ├── svc_model/              # 模板/实例模型、绑定表、当前模型快照
 │   ├── svc_power/              # 充电状态机 / 电量 / 低电事件
 │   ├── svc_feedback/           # 震动 + 提示音事件分发
-│   ├── svc_led/                # RGB 状态灯/Logo 背光（状态仲裁 + 灯效）
+│   ├── svc_led/                # LOGO RGB 灯（系统状态指示 + Logo 背光，状态仲裁 + 灯效）
 │   ├── svc_storage/            # NVS + schema 迁移
+│   ├── svc_diag/               # 设备检查/校准探测（I2C/MPU/NVS/nRF24）
 │   ├── yjc_events/             # 事件基/payload 定义（头文件型组件）
 │   ├── app_ui/                 # LVGL 双主界面
 │   └── yuj-common/             # shim → ../../../yuj-common（不复制源码）
@@ -87,7 +88,7 @@ IDF 以 **component** 为发现/编译单元，`components/` 之外没有"源码
 
 ### 2.3 组件边界
 
-**一模块一 component（当前 19 个 = 9 HAL/board + 7 svc + 1 app + yjc_events + shim），依赖靠 `REQUIRES` 编译期强制**——铁律①③从"评审靠人"变成"违者编译失败"。服务层划分见 [system-design.md](system-design.md) §2。
+**一模块一 component（当前 20 个 = 9 HAL/board + 8 svc + 1 app + yjc_events + shim），依赖靠 `REQUIRES` 编译期强制**——铁律①③从"评审靠人"变成"违者编译失败"。服务层划分见 [system-design.md](system-design.md) §2。
 
 | component | REQUIRES（传递） | PRIV_REQUIRES（不外泄） |
 |---|---|---|
@@ -107,7 +108,8 @@ IDF 以 **component** 为发现/编译单元，`components/` 之外没有"源码
 | `svc_feedback` | `hal_motor`, `hal_audio`, `yjc_events` | `esp_event`, `esp_timer` |
 | `svc_led` | `hal_led`, `svc_power`, `svc_link`, `svc_input`, `svc_storage`, `yjc_events` | `nvs_flash`, `esp_timer` |
 | `svc_storage` | `yuj-common` | `nvs_flash` |
-| `app_ui` | `svc_input`, `svc_link`, `svc_model`, `svc_power`, `svc_feedback`, `svc_led`, `svc_storage`, `hal_display`, `hal_io`, `yjc_events` | `lvgl`, `esp_lvgl_port`, `nvs_flash` |
+| `svc_diag` | `board`, `hal_input`, `hal_io`, `hal_radio`, `svc_storage` | `nvs_flash` |
+| `app_ui` | `svc_input`, `svc_link`, `svc_model`, `svc_power`, `svc_feedback`, `svc_led`, `svc_storage`, `svc_diag`, `hal_display`, `hal_io`, `board`, `yjc_events` | `lvgl`, `esp_lvgl_port`, `esp_app_format`, `esp_hw_support`, `nvs_flash` |
 
 约定：每组件 `include/`（公共头，进 `INCLUDE_DIRS`）+ `src/`（私有，不进）→ **跨模块引私有头直接编译失败**。
 
@@ -116,7 +118,7 @@ IDF 以 **component** 为发现/编译单元，`components/` 之外没有"源码
 ![组件依赖图](component-deps.drawio.png)
 
 - 只画 `REQUIRES`（实线，构建期强制）；`PRIV_REQUIRES`（`esp_lcd` / `nvs_flash` / `esp_lvgl_port` 等）见 §2.3 表，图中不画线以免交叉。
-- `main` 按 IDF 规则自动 requires 全部组件，图中只画到 `app_ui`；`app_ui` 对服务层的 7 条 `REQUIRES` 合并为一条标注（明细见 §2.3 表）。
+- `main` 按 IDF 规则自动 requires 全部组件，图中只画到 `app_ui`；`app_ui` 对服务层的 8 条 `REQUIRES` 合并为一条标注（明细见 §2.3 表）。
 - 依赖单向：`app_* → svc_* → hal_* → board`；服务层内部亦单向 `svc_link → svc_input → svc_model → svc_storage`，**无环**；`yuj-common` 只被 `svc_*` 引用。
 - 图片内嵌 draw.io 源（`.drawio.png`），可用 draw.io 或 VS Code Draw.io 插件重新编辑。
 
@@ -128,7 +130,7 @@ IDF 以 **component** 为发现/编译单元，`components/` 之外没有"源码
 | `app_ui` 输入事件 | **统一走 `svc_input`**，UI 不直连 `hal_input` | 去抖/解码/映射只有一份 |
 | `app_ui` 背光 | **直连 `hal_io`（例外）** | 背光是纯 UI 开关（TCA2 P1_0），无域逻辑；`hal_display` 不依赖 `hal_io` |
 
-> 硬件自检位于 `main/selftest.c`，按顺序验证 NVS / RGB / LCD / 音频 / 马达 / 电池 ADC / ADS7828 / TCA / nRF24。
+> 硬件检查/交互测试/校准统一收口到 `svc_diag` + `app_ui` 的「设备检查&校准」页；原独立 `main/selftest.c` 与 `CONFIG_YJC_SELFTEST` 已删除。串口兜底命令见 [cli.md](cli.md)。
 
 ## 3. 构建与 yuj-common 接线
 
@@ -163,7 +165,7 @@ endif()
 **协议版本双端断言**（铁律②）：common 定义 `YJ_PROTOCOL_VERSION`；core 在 `svc_link` 内：
 
 ```c
-#define YJC_EXPECTED_PROTOCOL_VERSION 1
+#define YJC_EXPECTED_PROTOCOL_VERSION 2
 _Static_assert(YJ_PROTOCOL_VERSION == YJC_EXPECTED_PROTOCOL_VERSION,
                "yuj-common 协议版本已变更：双端同改后再 bump 本值");
 ```

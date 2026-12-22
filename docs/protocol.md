@@ -111,12 +111,9 @@ nRF24L01+ **无真 RSSI 寄存器**（仅 1bit "-64dBm 以上"标志），因此
 | 规则 | 说明 |
 |---|---|
 | `PROTOCOL_VERSION` | 定义于 yuj-common，两端构建期断言，不一致编译失败 |
-| 帧格式改动 | 必须双端同改 + bump；同一 PR 内更新本文档 |
+| 帧格式改动 | 必须双端同改 + bump；同一 PR 内更新本文档并在 [version-log.md](../yuj-common/docs/version-log.md) 顶部追加记录 |
 | 只加不改的字段（预留位启用） | 允许小版本 bump |
 | 与模块版本关系 | `PROTOCOL_VERSION` **独立演进，不随模块版本**；各模块版本遵循语义化 x.y.z |
 | CI | 动 `yuj-common/` 必双端构建通过 |
 
-| 版本 | 变更 |
-|---|---|
-| 1 | 控制帧（0x1）+ 心跳帧（0x2） |
-| **2** | **新增帧类型 CFG（0x3）/ BIND（0x4），帧长 19B；1/2 帧格式不变** |
+**版本历史**见 [yuj-common/docs/version-log.md](../yuj-common/docs/version-log.md)；本文档只描述当前版本（v2）契约。

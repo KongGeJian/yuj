@@ -34,6 +34,9 @@ esp_err_t io_read_charge_status_fast(uint8_t *status_bits);
 /** 读直连按键状态：bit0 = View，bit1 = Menu，bit2 = Boot（**按下 = 1**，HAL 内已取反）。 */
 esp_err_t io_read_direct_keys(uint8_t *key_bits);
 
+/** I2C1 地址探测（只做 ACK，不读写寄存器）；总线未初始化返回错误。 */
+esp_err_t io_probe_addr(uint8_t addr, bool *ack);
+
 #ifdef __cplusplus
 }
 #endif

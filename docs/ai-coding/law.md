@@ -92,11 +92,11 @@
 
 | 版本 | 归属 | 规则 |
 |---|---|---|
-| `PROTOCOL_VERSION` | 链路协议（yuj-common 定义） | 独立演进，双端构建期断言一致；纪律见 [protocol.md](../protocol.md) §7 |
+| `PROTOCOL_VERSION` | 链路协议（yuj-common 定义） | 独立演进，双端构建期断言一致；纪律见 [protocol.md](../protocol.md) §7，历史记录见 [version-log.md](../../yuj-common/docs/version-log.md) |
 | 模块版本 | yuj-core / yuj-common / yuj-rx **各自独立** | **语义化 x.y.z**：不兼容改动 x+1，新增功能 y+1，修复 z+1 |
 
 - **协议版本与模块版本互不绑定**：协议不常改，模块迭代频繁，各自独立 bump。
-- 模块版本定义于各自构建工程（IDF / CMake project VERSION），系统信息页展示。
+- 模块版本定义于各自构建工程（IDF / CMake project VERSION），系统设置 → 关于页展示；协议仅展示版本号、无构建编号。
 
 ## 5. 文档规范
 
@@ -180,5 +180,5 @@
 | 状态 / 事件 / 快照 | 通用设计词汇：状态 = 持续量；事件 = 边沿一次性；快照 = 最新值拷贝 | 把持续状态做成事件；把高频数据做成事件 |
 | 符号前缀 | `yj_`（common）/ `yjc_`（core）/ `yjr_`（rx）；宏 `YJ_`；**仓库/文件名保留 `yuj-`** | `core_` |
 | core | 仅指 **CPU 核** 与 **coredump** | 作为模块/符号前缀 |
-| self-test | 遥控端硬件自检模式（`CONFIG_YJC_SELFTEST`，`main/selftest.c`） | “bring-up demo” 等旧称 |
+| 设备检查 | 系统设置 → 设备检查&校准：外设逐项检查（原 self-test 能力）与校准；**不再有独立 self-test 模式** | “self-test”“bring-up demo”等旧称 |
 | acceptance checklist | 烧录后逐项验证清单（各子项目 `docs/acceptance-checklist.md`，联调清单在总 docs） | 与 self-test 混称；缩写“checklist”单独指文档 |

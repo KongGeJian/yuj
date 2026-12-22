@@ -6,12 +6,29 @@
 #include "esp_log.h"
 #include "esp_rom_sys.h"
 #include "esp_timer.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
 
 static const char *TAG = "hal_input";
 
 static i2c_master_bus_handle_t s_bus;
 static i2c_master_dev_handle_t s_adc;
 static i2c_master_dev_handle_t s_mpu;
+static SemaphoreHandle_t s_mux; /* I2C0 串行化（PI 互斥量）：input(20) 与诊断/MPU 读取共用 */
+static bool s_mpu_woken;        /* MPU6050 唤醒一次即可，避免每次读取都 10ms 延时 */
+
+static esp_err_t bus_lock(uint32_t timeout_ms)
+{
+    if (s_mux == NULL) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    return (xSemaphoreTake(s_mux, pdMS_TO_TICKS(timeout_ms)) == pdTRUE) ? ESP_OK : ESP_ERR_TIMEOUT;
+}
+
+static void bus_unlock(void)
+{
+    (void)xSemaphoreGive(s_mux);
+}
 
 esp_err_t yjc_input_init(void)
 {
@@ -24,6 +41,8 @@ esp_err_t yjc_input_init(void)
         .flags.enable_internal_pullup = true,
     };
     ESP_RETURN_ON_ERROR(i2c_new_master_bus(&bus_cfg, &s_bus), TAG, "i2c0 bus init");
+    s_mux = xSemaphoreCreateMutex();
+    ESP_RETURN_ON_FALSE(s_mux != NULL, ESP_ERR_NO_MEM, TAG, "i2c0 mux");
 
     i2c_device_config_t dev_cfg = {
         .dev_addr_length = I2C_ADDR_BIT_LEN_7,
@@ -49,7 +68,11 @@ static esp_err_t ads7828_read(uint8_t ch, uint16_t *raw, int timeout_ms)
     uint8_t code = (uint8_t)(((ch & 0x01u) << 2) | (((ch >> 2) & 0x01u) << 1) | ((ch >> 1) & 0x01u));
     uint8_t cmd = 0x84 | (uint8_t)(code << 4);
     uint8_t buf[2] = {0};
+    if (bus_lock((uint32_t)timeout_ms) != ESP_OK) {
+        return ESP_ERR_TIMEOUT;
+    }
     esp_err_t err = i2c_master_transmit_receive(s_adc, &cmd, 1, buf, sizeof(buf), timeout_ms);
+    bus_unlock();
     if (err != ESP_OK) {
         return err;
     }
@@ -106,6 +129,20 @@ esp_err_t input_read_all_fast(uint16_t raw[INPUT_ADC_CHANNELS])
     return ESP_OK;
 }
 
+esp_err_t input_probe_addr(uint8_t addr, bool *ack)
+{
+    if (s_bus == NULL || ack == NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    *ack = false;
+    if (bus_lock(100) != ESP_OK) {
+        return ESP_ERR_TIMEOUT;
+    }
+    *ack = (i2c_master_probe(s_bus, addr, 100) == ESP_OK);
+    bus_unlock();
+    return ESP_OK;
+}
+
 static esp_err_t mpu_add_device(void)
 {
     if (s_mpu) {
@@ -126,7 +163,12 @@ esp_err_t input_mpu6050_probe(uint8_t *who_am_i)
     }
     ESP_RETURN_ON_ERROR(mpu_add_device(), TAG, "mpu6050 add");
     uint8_t reg = 0x75; /* WHO_AM_I */
-    return i2c_master_transmit_receive(s_mpu, &reg, 1, who_am_i, 1, 100);
+    if (bus_lock(100) != ESP_OK) {
+        return ESP_ERR_TIMEOUT;
+    }
+    esp_err_t err = i2c_master_transmit_receive(s_mpu, &reg, 1, who_am_i, 1, 100);
+    bus_unlock();
+    return err;
 }
 
 esp_err_t input_mpu6050_read_accel(int16_t accel[3])
@@ -136,13 +178,26 @@ esp_err_t input_mpu6050_read_accel(int16_t accel[3])
     }
     ESP_RETURN_ON_ERROR(mpu_add_device(), TAG, "mpu6050 add");
 
-    uint8_t wake[2] = {0x6B, 0x00}; /* PWR_MGMT_1 = 0：退出睡眠 */
-    ESP_RETURN_ON_ERROR(i2c_master_transmit(s_mpu, wake, sizeof(wake), 100), TAG, "mpu wake");
-    esp_rom_delay_us(10000);
+    if (!s_mpu_woken) {
+        uint8_t wake[2] = {0x6B, 0x00}; /* PWR_MGMT_1 = 0：退出睡眠 */
+        if (bus_lock(100) != ESP_OK) {
+            return ESP_ERR_TIMEOUT;
+        }
+        esp_err_t werr = i2c_master_transmit(s_mpu, wake, sizeof(wake), 100);
+        bus_unlock();
+        ESP_RETURN_ON_ERROR(werr, TAG, "mpu wake");
+        esp_rom_delay_us(10000);
+        s_mpu_woken = true;
+    }
 
     uint8_t reg = 0x3B; /* ACCEL_XOUT_H */
     uint8_t buf[6] = {0};
-    ESP_RETURN_ON_ERROR(i2c_master_transmit_receive(s_mpu, &reg, 1, buf, sizeof(buf), 100), TAG, "mpu accel");
+    if (bus_lock(100) != ESP_OK) {
+        return ESP_ERR_TIMEOUT;
+    }
+    esp_err_t err = i2c_master_transmit_receive(s_mpu, &reg, 1, buf, sizeof(buf), 100);
+    bus_unlock();
+    ESP_RETURN_ON_ERROR(err, TAG, "mpu accel");
 
     accel[0] = (int16_t)((buf[0] << 8) | buf[1]);
     accel[1] = (int16_t)((buf[2] << 8) | buf[3]);

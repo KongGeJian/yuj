@@ -173,6 +173,20 @@ esp_err_t io_read_charge_status_fast(uint8_t *status_bits)
     return ESP_OK;
 }
 
+esp_err_t io_probe_addr(uint8_t addr, bool *ack)
+{
+    if (s_bus == NULL || ack == NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    *ack = false;
+    if (tca_xfer_lock(100) != ESP_OK) {
+        return ESP_ERR_TIMEOUT;
+    }
+    *ack = (i2c_master_probe(s_bus, addr, 100) == ESP_OK);
+    tca_xfer_unlock();
+    return ESP_OK;
+}
+
 esp_err_t io_read_direct_keys(uint8_t *key_bits)
 {
     uint8_t bits = 0;

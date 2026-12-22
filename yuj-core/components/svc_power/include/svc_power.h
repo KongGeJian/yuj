@@ -50,6 +50,15 @@ esp_err_t yjc_power_service_start(void);
 /** 拷贝最新快照；服务未启动返回 false。 */
 bool yjc_power_snapshot(yjc_power_snapshot_t *out);
 
+/** 电池电压单点标定系数（Q16，1.0 = 65536）；默认 67160（1.02478）。 */
+#define YJC_POWER_BAT_CAL_DEFAULT_Q16 67160
+int32_t yjc_power_bat_cal_get(void);
+/** 当前系数是否来自 NVS（true=已校准，false=默认系数）。 */
+bool yjc_power_bat_cal_is_saved(void);
+
+/** 设置并持久化单点标定系数（NVS cfg/bat_cal）；越界返回 ESP_ERR_INVALID_ARG。 */
+esp_err_t yjc_power_bat_cal_set(int32_t q16);
+
 #ifdef __cplusplus
 }
 #endif

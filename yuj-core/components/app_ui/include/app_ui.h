@@ -1,5 +1,7 @@
 #pragma once
 
+#include <stdbool.h>
+
 #include "esp_err.h"
 
 #ifdef __cplusplus
@@ -21,6 +23,12 @@ esp_err_t yjc_ui_init(void);
  * 调用上下文：app_main，各服务初始化/启动完成后；仅调用一次。
  */
 esp_err_t yjc_ui_pages_start(void);
+
+/** 当前固件构建编号（构建期生成，格式 YYYYMMDD.HHMMSS，与关于页展示一致）。 */
+const char *yjc_ui_build_stamp(void);
+
+/** splash 是否已移除；UI 未初始化时为 true（供 CLI 延迟提示符，避免打断启动日志）。 */
+bool yjc_ui_splash_done(void);
 
 #ifdef __cplusplus
 }

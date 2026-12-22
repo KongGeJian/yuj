@@ -28,6 +28,10 @@ void yjc_led_set_enabled(bool enabled);
 /** 运行期亮度档位。 */
 void yjc_led_set_brightness(yjc_led_brightness_t bri);
 
+/** 设备检查临时覆盖：固定颜色并暂停状态灯效；测试结束必须 clear。 */
+void yjc_led_set_test_rgb(uint8_t r, uint8_t g, uint8_t b);
+void yjc_led_clear_test(void);
+
 #ifdef __cplusplus
 }
 #endif

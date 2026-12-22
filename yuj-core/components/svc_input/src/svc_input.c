@@ -26,7 +26,7 @@ ESP_EVENT_DEFINE_BASE(YJC_EVENT_INPUT);
 #define INPUT_DEBOUNCE_SAMPLES 2 /* 轮询组：连续 2 拍一致才生效（8ms） */
 #define INPUT_DIRECT_SAMPLES   3 /* 直连键：再叠加 1 次确认（12ms） */
 #define INPUT_LONG_PRESS_MS    600
-#define INPUT_FAULT_SAMPLES    3 /* I2C 连续失败 ≥3 拍 → unhealthy */
+#define INPUT_FAULT_SAMPLES    5 /* I2C 连续失败 ≥5 拍(20ms) → unhealthy，过滤瞬态抖动 */
 
 /* ---- 轴：raw 12bit → ±1000（零点采集 + 行程分段映射） ---- */
 #define AXIS_LIMIT             1000
@@ -75,6 +75,8 @@ static portMUX_TYPE s_cal_mux = portMUX_INITIALIZER_UNLOCKED;
  * 上电自动采集两次 init 不可重复触发，故请求只在首次 init 投递。
  */
 static atomic_bool s_zero_req;
+static atomic_bool s_zero_cancel;
+static atomic_bool s_cal_saved;
 static atomic_uint s_zero_req_ms;
 static atomic_bool s_zero_done;
 static bool s_zero_active; /* 仅采样任务写 */
@@ -84,6 +86,21 @@ static uint32_t s_zero_n;
 static int8_t s_range_axis = -1; /* 行程采集轴；-1 = 未采集 */
 static int16_t s_range_min;
 static int16_t s_range_max;
+/* 端点采样控制：UI 只投递请求/取均值，采样任务独占累计 */
+static atomic_bool s_point_req;
+static atomic_bool s_point_cancel;
+static atomic_bool s_point_done;
+static atomic_uint s_point_req_axis;
+static atomic_uint s_point_req_ms;
+static bool s_point_active; /* 仅采样任务写 */
+static uint8_t s_point_axis;
+static int64_t s_point_start_us;
+static uint32_t s_point_duration_ms;
+static int32_t s_point_acc;
+static uint32_t s_point_n;
+static int16_t s_point_avg;
+static uint8_t s_point_result_axis;
+static bool s_point_valid;
 
 /* ---- 去抖器 ---- */
 typedef struct {
@@ -248,7 +265,13 @@ void yjc_input_calib_start_zero(uint32_t duration_ms)
     /* UI 侧只投递请求；累计/收敛由采样任务独占，避免跨任务裸共享 */
     atomic_store(&s_zero_req_ms, (duration_ms == 0u) ? AXIS_ZERO_CAPTURE_MS : duration_ms);
     atomic_store(&s_zero_done, false);
+    atomic_store(&s_zero_cancel, false);
     atomic_store(&s_zero_req, true);
+}
+
+void yjc_input_calib_cancel_zero(void)
+{
+    atomic_store(&s_zero_cancel, true);
 }
 
 bool yjc_input_calib_zero_done(void)
@@ -289,6 +312,41 @@ void yjc_input_calib_get(uint8_t axis, int16_t *zero, int16_t *min_raw, int16_t 
     }
 }
 
+void yjc_input_calib_get_all(yjc_input_calib_snapshot_t *out)
+{
+    if (out == NULL) {
+        return;
+    }
+    portENTER_CRITICAL(&s_cal_mux);
+    for (uint8_t i = 0; i < YJC_AXIS_COUNT; i++) {
+        out->zero[i] = s_cal[i].zero;
+        out->min_raw[i] = s_cal[i].min_raw;
+        out->max_raw[i] = s_cal[i].max_raw;
+    }
+    portEXIT_CRITICAL(&s_cal_mux);
+}
+
+void yjc_input_calib_set_all(const yjc_input_calib_snapshot_t *in)
+{
+    if (in == NULL) {
+        return;
+    }
+    portENTER_CRITICAL(&s_cal_mux);
+    for (uint8_t i = 0; i < YJC_AXIS_COUNT; i++) {
+        s_cal[i].zero = in->zero[i];
+        if (in->min_raw[i] < in->max_raw[i]) {
+            s_cal[i].min_raw = in->min_raw[i];
+            s_cal[i].max_raw = in->max_raw[i];
+        }
+    }
+    portEXIT_CRITICAL(&s_cal_mux);
+}
+
+bool yjc_input_calib_is_saved(void)
+{
+    return atomic_load(&s_cal_saved);
+}
+
 /* 零点采集：累计静止样本；完成后置零。返回 true 表示可输出轴值。 */
 static bool zero_capture_tick(int64_t now_us, bool adc_ok)
 {
@@ -303,6 +361,12 @@ static bool zero_capture_tick(int64_t now_us, bool adc_ok)
         atomic_store(&s_zero_done, false);
     }
     if (!s_zero_active) {
+        return true;
+    }
+    if (atomic_load(&s_zero_cancel)) {
+        atomic_store(&s_zero_cancel, false);
+        s_zero_active = false;
+        atomic_store(&s_zero_done, true);
         return true;
     }
     if (!adc_ok) {
@@ -327,6 +391,52 @@ static bool zero_capture_tick(int64_t now_us, bool adc_ok)
     s_zero_active = false;
     atomic_store(&s_zero_done, true);
     return true;
+}
+
+static void point_capture_tick(int64_t now_us, bool adc_ok)
+{
+    if (atomic_exchange(&s_point_req, false)) {
+        uint8_t axis = (uint8_t)atomic_load(&s_point_req_axis);
+        s_point_active = false;
+        portENTER_CRITICAL(&s_cal_mux);
+        s_point_valid = false;
+        portEXIT_CRITICAL(&s_cal_mux);
+        if (axis < YJC_AXIS_COUNT) {
+            s_point_active = true;
+            s_point_axis = axis;
+            s_point_start_us = now_us;
+            s_point_duration_ms = atomic_load(&s_point_req_ms);
+            s_point_acc = 0;
+            s_point_n = 0u;
+        }
+        atomic_store(&s_point_done, false);
+    }
+    if (!s_point_active) {
+        return;
+    }
+    if (atomic_load(&s_point_cancel)) {
+        atomic_store(&s_point_cancel, false);
+        s_point_active = false;
+        atomic_store(&s_point_done, true);
+        return;
+    }
+    if (adc_ok) {
+        s_point_acc += (int32_t)s_axis_raw[s_point_axis];
+        s_point_n++;
+    }
+    if ((now_us - s_point_start_us) < (int64_t)s_point_duration_ms * 1000) {
+        return;
+    }
+    if (s_point_n > 0u) {
+        int32_t avg = (s_point_acc + (int32_t)(s_point_n / 2u)) / (int32_t)s_point_n;
+        portENTER_CRITICAL(&s_cal_mux);
+        s_point_avg = (int16_t)avg;
+        s_point_result_axis = s_point_axis;
+        s_point_valid = true;
+        portEXIT_CRITICAL(&s_cal_mux);
+    }
+    s_point_active = false;
+    atomic_store(&s_point_done, true);
 }
 
 static void publish_snapshot(uint32_t now_ms)
@@ -455,6 +565,7 @@ static void input_tick(void)
             s_range_max = r;
         }
     }
+    point_capture_tick(now_us, adc_ok);
 
     /* 轴映射（s_axis_map）：CH→逻辑轴 + 极性；零点采集期间输出 0 */
     if (zero_capture_tick(now_us, adc_ok)) {
@@ -547,6 +658,41 @@ void yjc_input_calib_end_range(uint8_t axis, int16_t *min_raw, int16_t *max_raw)
     }
 }
 
+void yjc_input_calib_start_point(uint8_t axis, uint32_t duration_ms)
+{
+    atomic_store(&s_point_req_axis, axis);
+    atomic_store(&s_point_req_ms, (duration_ms == 0u) ? 200u : duration_ms);
+    atomic_store(&s_point_cancel, false);
+    atomic_store(&s_point_done, false);
+    atomic_store(&s_point_req, true);
+}
+
+void yjc_input_calib_cancel_point(void)
+{
+    atomic_store(&s_point_cancel, true);
+}
+
+bool yjc_input_calib_point_done(void)
+{
+    return atomic_load(&s_point_done);
+}
+
+bool yjc_input_calib_point_get(uint8_t axis, int16_t *raw_avg)
+{
+    bool ok = false;
+    int16_t v = 0;
+    portENTER_CRITICAL(&s_cal_mux);
+    if (s_point_valid && s_point_result_axis == axis) {
+        v = s_point_avg;
+        ok = true;
+    }
+    portEXIT_CRITICAL(&s_cal_mux);
+    if (raw_avg != NULL) {
+        *raw_avg = v;
+    }
+    return ok;
+}
+
 esp_err_t yjc_input_calib_save(void)
 {
     nvs_handle_t h;
@@ -572,6 +718,9 @@ esp_err_t yjc_input_calib_save(void)
         err = nvs_commit(h);
     }
     nvs_close(h);
+    if (err == ESP_OK) {
+        atomic_store(&s_cal_saved, true);
+    }
     return err;
 }
 
@@ -582,6 +731,7 @@ esp_err_t yjc_input_calib_load(void)
     if (err != ESP_OK) {
         return err;
     }
+    bool found = false;
     portENTER_CRITICAL(&s_cal_mux);
     for (uint8_t i = 0; i < YJC_AXIS_COUNT; i++) {
         char key[8];
@@ -592,10 +742,14 @@ esp_err_t yjc_input_calib_load(void)
             s_cal[i].zero = v[0];
             s_cal[i].min_raw = v[1];
             s_cal[i].max_raw = v[2];
+            found = true;
         }
     }
     portEXIT_CRITICAL(&s_cal_mux);
     nvs_close(h);
+    if (found) {
+        atomic_store(&s_cal_saved, true);
+    }
     return ESP_OK;
 }
 
@@ -683,6 +837,16 @@ int8_t yjc_input_switch(uint8_t idx)
     }
     unsigned idx_snap = atomic_load_explicit(&s_snap_idx, memory_order_acquire);
     return s_buf[idx_snap].switches[idx];
+}
+
+void yjc_input_get_raw_axes(uint16_t out[YJC_AXIS_COUNT])
+{
+    if (out == NULL) {
+        return;
+    }
+    for (uint8_t i = 0; i < YJC_AXIS_COUNT; i++) {
+        out[i] = s_axis_raw[i];
+    }
 }
 
 bool yjc_input_key(uint8_t id, yjc_key_state_t *out)

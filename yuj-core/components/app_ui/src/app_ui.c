@@ -4,6 +4,9 @@
 #include "esp_check.h"
 #include "esp_log.h"
 #include "esp_lvgl_port.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/queue.h"
+#include "freertos/task.h"
 #include "esp_timer.h"
 #include "hal_display.h"
 #include "hal_io.h"
@@ -11,8 +14,23 @@
 #include "svc_input.h"
 #include "ui_pages.h"
 #include "yjc_events.h"
+#include "yuj_build_stamp.h"
 
 static const char *TAG = "app_ui";
+
+typedef struct {
+    uint8_t key_id;
+    int event_id;
+} ui_key_msg_t;
+
+static QueueHandle_t s_key_queue;
+static TaskHandle_t s_key_task;
+static void ui_input_task(void *arg);
+
+const char *yjc_ui_build_stamp(void)
+{
+    return YJC_BUILD_STAMP;
+}
 
 #define UI_SPLASH_MIN_MS      2000 /* logo 最短展示时长（从 splash 上屏算起） */
 #define UI_TICK_MS            100  /* 页面快照绑定刷新 10Hz */
@@ -20,6 +38,11 @@ static const char *TAG = "app_ui";
 
 static lv_display_t *s_disp;
 static lv_obj_t *s_splash;
+
+bool yjc_ui_splash_done(void)
+{
+    return s_splash == NULL;
+}
 
 static lv_timer_t *s_tick_timer;
 static int64_t s_splash_t0_us;
@@ -169,6 +192,14 @@ esp_err_t yjc_ui_pages_start(void)
     }
     /* 服务就绪后建页面体系；splash 继续盖在上面保证 logo 展示时长 */
     ui_pages_init();
+    if (s_key_queue == NULL) {
+        s_key_queue = xQueueCreate(16, sizeof(ui_key_msg_t));
+    }
+    if (s_key_queue != NULL && s_key_task == NULL) {
+        if (xTaskCreatePinnedToCore(ui_input_task, "ui_input", 6144, NULL, 6, &s_key_task, 0) != pdPASS) {
+            ESP_LOGE(TAG, "ui input task create failed");
+        }
+    }
     (void)esp_event_handler_register(YJC_EVENT_INPUT, ESP_EVENT_ANY_ID, on_input_event, NULL);
     if (s_splash != NULL) {
         lv_obj_move_foreground(s_splash);
@@ -190,16 +221,30 @@ esp_err_t yjc_ui_pages_start(void)
     return ESP_OK;
 }
 
+/* 事件循环任务栈很小（默认 2304B），只投递按键消息；页面构建在独立 UI 输入任务中执行 */
 static void on_input_event(void *arg, esp_event_base_t base, int32_t event_id, void *data)
 {
     (void)arg;
     (void)base;
     const yjc_key_event_t *ev = (const yjc_key_event_t *)data;
-    if (ev == NULL) {
+    if (ev == NULL || s_key_queue == NULL) {
         return;
     }
-    if (lvgl_port_lock(1000)) {
-        ui_pages_key(ev->key_id, (int)event_id);
-        lvgl_port_unlock();
+    ui_key_msg_t msg = {.key_id = ev->key_id, .event_id = (int)event_id};
+    (void)xQueueSend(s_key_queue, &msg, 0);
+}
+
+static void ui_input_task(void *arg)
+{
+    (void)arg;
+    ui_key_msg_t msg;
+    for (;;) {
+        if (xQueueReceive(s_key_queue, &msg, portMAX_DELAY) != pdTRUE) {
+            continue;
+        }
+        if (lvgl_port_lock(1000)) {
+            ui_pages_key(msg.key_id, msg.event_id);
+            lvgl_port_unlock();
+        }
     }
 }

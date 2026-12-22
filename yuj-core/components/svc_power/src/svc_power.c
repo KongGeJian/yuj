@@ -39,7 +39,7 @@ static const char *TAG = "svc_power";
 /* ---- 电量 ---- */
 #define POWER_BATT_DIV       2 /* 每 2 拍采样 = 100ms */
 #define POWER_BATT_MEDIAN_N  5
-#define POWER_BATT_EMA_SHIFT 2 /* α = 1/4 */
+#define POWER_BATT_EMA_SHIFT 2    /* α = 1/4 */
 #define POWER_LEVEL_MIN_MV   6000 /* <6.0V → 0% */
 #define POWER_LEVEL_FULL_MV  8200 /* ≥8.2V → 100%，满电平台更直观 */
 #define POWER_LEVEL_SPAN_MV  (POWER_LEVEL_FULL_MV - POWER_LEVEL_MIN_MV)
@@ -50,9 +50,8 @@ static const char *TAG = "svc_power";
 
 /* 电池电压单点标定（Q16，1.0 = 65536）。首件可调电源实测 6.0–8.4V 共 8 点，
  * 未标定读数乘 1.02478 后误差 ≤45mV；NVS cfg/bat_cal 可覆盖。 */
-#define POWER_BAT_CAL_DEFAULT_Q16 67160
-#define POWER_BAT_CAL_MIN_Q16     32768 /* 0.5× */
-#define POWER_BAT_CAL_MAX_Q16     131072 /* 2.0× */
+#define POWER_BAT_CAL_MIN_Q16 32768  /* 0.5× */
+#define POWER_BAT_CAL_MAX_Q16 131072 /* 2.0× */
 
 /* ---- 运行态（仅电源任务写） ---- */
 static yjc_charge_state_t s_charge;
@@ -63,7 +62,8 @@ static bool s_led_hist[POWER_LED_WINDOW_N];
 static uint8_t s_led_pos;
 static bool s_led_seen;
 
-static int32_t s_bat_cal_q16 = POWER_BAT_CAL_DEFAULT_Q16;
+static atomic_int s_bat_cal_q16 = YJC_POWER_BAT_CAL_DEFAULT_Q16;
+static atomic_bool s_bat_cal_saved;
 
 static int32_t s_med_buf[POWER_BATT_MEDIAN_N];
 static uint8_t s_med_pos;
@@ -219,25 +219,28 @@ static uint8_t level_from_mv(uint16_t mv)
 
 static int32_t bat_cal_apply(int32_t mv_raw)
 {
-    int32_t out = (int32_t)(((int64_t)mv_raw * s_bat_cal_q16 + (1 << 15)) >> 16);
+    int32_t out =
+        (int32_t)(((int64_t)mv_raw * atomic_load_explicit(&s_bat_cal_q16, memory_order_relaxed) + (1 << 15)) >> 16);
     return (out < 0) ? 0 : out;
 }
 
 static void bat_cal_load(void)
 {
-    s_bat_cal_q16 = POWER_BAT_CAL_DEFAULT_Q16;
+    int32_t cal = YJC_POWER_BAT_CAL_DEFAULT_Q16;
     const char *src = "default";
     nvs_handle_t h;
     if (nvs_open(YJC_NVS_CFG, NVS_READONLY, &h) == ESP_OK) {
         int32_t v = 0;
         if (nvs_get_i32(h, YJC_NVS_KEY_BAT_CAL, &v) == ESP_OK && v >= POWER_BAT_CAL_MIN_Q16 &&
             v <= POWER_BAT_CAL_MAX_Q16) {
-            s_bat_cal_q16 = v;
+            cal = v;
             src = "nvs";
+            atomic_store_explicit(&s_bat_cal_saved, true, memory_order_relaxed);
         }
         nvs_close(h);
     }
-    ESP_LOGI(TAG, "battery cal: scale_q16=%ld (%s)", (long)s_bat_cal_q16, src);
+    atomic_store_explicit(&s_bat_cal_q16, cal, memory_order_relaxed);
+    ESP_LOGI(TAG, "battery cal: scale_q16=%ld (%s)", (long)cal, src);
 }
 
 static void battery_tick(bool *level_changed, bool *low_edge, bool *critical_edge)
@@ -418,4 +421,36 @@ bool yjc_power_snapshot(yjc_power_snapshot_t *out)
     unsigned idx = atomic_load_explicit(&s_snap_idx, memory_order_acquire);
     *out = s_buf[idx];
     return atomic_load_explicit(&s_started, memory_order_relaxed);
+}
+
+int32_t yjc_power_bat_cal_get(void)
+{
+    return atomic_load_explicit(&s_bat_cal_q16, memory_order_relaxed);
+}
+
+bool yjc_power_bat_cal_is_saved(void)
+{
+    return atomic_load_explicit(&s_bat_cal_saved, memory_order_relaxed);
+}
+
+esp_err_t yjc_power_bat_cal_set(int32_t q16)
+{
+    if (q16 < POWER_BAT_CAL_MIN_Q16 || q16 > POWER_BAT_CAL_MAX_Q16) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    nvs_handle_t h;
+    esp_err_t err = nvs_open(YJC_NVS_CFG, NVS_READWRITE, &h);
+    if (err != ESP_OK) {
+        return err;
+    }
+    err = nvs_set_i32(h, YJC_NVS_KEY_BAT_CAL, q16);
+    if (err == ESP_OK) {
+        err = nvs_commit(h);
+    }
+    nvs_close(h);
+    if (err == ESP_OK) {
+        atomic_store_explicit(&s_bat_cal_q16, q16, memory_order_relaxed);
+        atomic_store_explicit(&s_bat_cal_saved, true, memory_order_relaxed);
+    }
+    return err;
 }

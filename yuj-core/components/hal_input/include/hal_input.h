@@ -39,6 +39,9 @@ esp_err_t input_mpu6050_probe(uint8_t *who_am_i);
 /** 唤醒 MPU6050 并读三轴加速度原始值（默认 ±2g 量程）。 */
 esp_err_t input_mpu6050_read_accel(int16_t accel[3]);
 
+/** I2C0 地址探测（只做 ACK，不读写寄存器）；总线未初始化返回错误。 */
+esp_err_t input_probe_addr(uint8_t addr, bool *ack);
+
 #ifdef __cplusplus
 }
 #endif
