@@ -20,8 +20,7 @@ typedef struct {
     lv_obj_t *batt_tip2;
     lv_obj_t *batt_fill;
     lv_obj_t *batt_label;
-    lv_obj_t *batt_bolt;
-    lv_obj_t *batt_fault;
+    lv_obj_t *batt_sym;
 } ui_statusbar_t;
 
 typedef struct {
@@ -30,7 +29,7 @@ typedef struct {
     uint8_t count;
 } ui_indicators_t;
 
-/* 状态栏：左信号格+LQ，中文本，右电池 */
+/* 状态栏：左信号格+LQ，中文本，右电池（百分比/符号在电池左侧） */
 void ui_statusbar_create(ui_statusbar_t *sb, lv_obj_t *parent);
 void ui_statusbar_update(ui_statusbar_t *sb, int lq_down, int lq_up, const char *center_text, uint8_t pct,
                          ui_batt_state_t batt);

@@ -11,6 +11,7 @@
     docs/icons/0.主菜单/N.xxx.png    -> ic_menu_N  96x96
     docs/icons/1.模型管理/N.xxx.png  -> ic_tpl_N   64x64 + 32x32
     docs/icons/logo.png              -> ic_logo    128x128
+    docs/icons/{慢充,快充,故障}.png   -> ic_batt_{slow,fast,fault} 10x10
 输出: 同目录 icons_gen.c / icons_gen.h（编译进固件，RGB565A8）
 
 新增图标: 放入对应目录并保证序号连续，重跑本脚本，再把新符号加入 CMake 即可（CMake 无需改）。
@@ -35,6 +36,13 @@ RULES = [
     ("1.模型管理", "ic_tpl", [(64, "_64"), (32, "_32")]),
 ]
 LOGO = ("logo.png", "ic_logo", [(128, "")])
+
+# 状态栏电池左侧符号（百分比槽位互斥显示，10x10 与电池体左侧对齐）
+BATT_ICONS = [
+    ("慢充.png", "ic_batt_slow", [(10, "")]),
+    ("快充.png", "ic_batt_fast", [(10, "")]),
+    ("故障.png", "ic_batt_fault", [(10, "")]),
+]
 
 
 def load_rgba(path):
@@ -177,6 +185,18 @@ def main():
         h_lines.append("extern const lv_image_dsc_t %s;" % sym)
     h_lines.append("")
 
+    # 电池符号（独立图标，不按索引取图）
+    for fn, prefix, variants in BATT_ICONS:
+        im = load_rgba(os.path.join(ICON_ROOT, fn))
+        for size, suffix in variants:
+            sym = "%s%s" % (prefix, suffix)
+            scaled = resize_premultiplied(im, (size, size))
+            data = rgb565a8_bytes(scaled)
+            c_parts.append(emit_array(sym, data))
+            c_parts.append(emit_dsc(sym, size, size, len(data)))
+            h_lines.append("extern const lv_image_dsc_t %s;" % sym)
+    h_lines.append("")
+
     # 按索引取图（0-based；顺序 = docs/icons 文件序号，故可直接用模板 id/页号）
     menu_syms = [s for (_, _, s) in groups["ic_menu"]]
     tpl64 = [s for (_, sfx, s) in groups["ic_tpl"] if sfx == "_64"]
@@ -211,7 +231,7 @@ def main():
         f.write("\n".join(c_parts) + "\n")
     with open(os.path.join(HERE, "icons_gen.h"), "w", encoding="utf-8") as f:
         f.write("\n".join(h_lines) + "\n")
-    print("icons_gen.c/.h 已生成：menu=%d, tpl=%d, logo=1" % (len(menu_syms), len(tpl64)))
+    print("icons_gen.c/.h 已生成：menu=%d, tpl=%d, logo=1, batt=%d" % (len(menu_syms), len(tpl64), len(BATT_ICONS)))
 
 
 if __name__ == "__main__":

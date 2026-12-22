@@ -3,6 +3,7 @@
 #include <string.h>
 
 #include "ui_theme.h"
+#include "assets/icons_gen.h"
 
 static lv_obj_t *s_hint_box;
 static lv_obj_t *s_hint_label;
@@ -28,9 +29,11 @@ static lv_obj_t *plain_obj(lv_obj_t *parent, uint32_t color, uint32_t radius)
     return o;
 }
 
-/* 电池闪电折线（相对电池体左上角，坐标随状态缩放） */
-static lv_point_precise_t s_bolt_pts[4];
-static lv_point_precise_t s_bolt2_pts[6];
+/* 电池体位置/尺寸（状态栏右上角） */
+#define UI_BATT_X       204
+#define UI_BATT_Y       3
+#define UI_BATT_SYM_W   10
+#define UI_BATT_SYM_GAP 2
 
 void ui_statusbar_create(ui_statusbar_t *sb, lv_obj_t *parent)
 {
@@ -58,11 +61,11 @@ void ui_statusbar_create(ui_statusbar_t *sb, lv_obj_t *parent)
     label_style(sb->center, UI_COLOR_TEXT, UI_FONT_BODY);
     lv_obj_align(sb->center, LV_ALIGN_TOP_MID, 0, 3);
 
-    /* 电池：描边体 + 正极帽 + 填充 + 数字 + 闪电/故障覆盖 */
+    /* 电池：描边体 + 正极帽 + 填充；百分比/充放电符号在电池左侧外部同槽互斥 */
     sb->batt = lv_obj_create(sb->bar);
     lv_obj_remove_style_all(sb->batt);
     lv_obj_set_size(sb->batt, UI_BATT_W, UI_BATT_H);
-    lv_obj_set_pos(sb->batt, 204, 3);
+    lv_obj_set_pos(sb->batt, UI_BATT_X, UI_BATT_Y);
     lv_obj_set_style_border_width(sb->batt, 1, 0);
     lv_obj_set_style_border_color(sb->batt, ui_color(UI_COLOR_TEXT), 0);
     lv_obj_set_style_radius(sb->batt, 3, 0);
@@ -71,30 +74,28 @@ void ui_statusbar_create(ui_statusbar_t *sb, lv_obj_t *parent)
     /* 正极凸嘴 2px 宽（左列高 6、右列高 4），挂在状态栏上避免被电池本体裁剪 */
     sb->batt_tip = plain_obj(sb->bar, UI_COLOR_TEXT, 0);
     lv_obj_set_size(sb->batt_tip, 1, 6);
-    lv_obj_set_pos(sb->batt_tip, 204 + UI_BATT_W, 7);
+    lv_obj_set_pos(sb->batt_tip, UI_BATT_X + UI_BATT_W, UI_BATT_Y + 4);
     sb->batt_tip2 = plain_obj(sb->bar, UI_COLOR_TEXT, 0);
     lv_obj_set_size(sb->batt_tip2, 1, 4);
-    lv_obj_set_pos(sb->batt_tip2, 204 + UI_BATT_W + 1, 8);
+    lv_obj_set_pos(sb->batt_tip2, UI_BATT_X + UI_BATT_W + 1, UI_BATT_Y + 5);
 
     sb->batt_fill = plain_obj(sb->batt, UI_COLOR_TEXT, 2);
     lv_obj_set_size(sb->batt_fill, 12, UI_BATT_H - 4);
     lv_obj_set_pos(sb->batt_fill, 1, 1);
 
-    sb->batt_label = lv_label_create(sb->batt);
+    sb->batt_label = lv_label_create(sb->bar);
     lv_label_set_text(sb->batt_label, "82%");
-    label_style(sb->batt_label, UI_COLOR_BG, &lv_font_montserrat_10);
-    lv_obj_center(sb->batt_label);
+    label_style(sb->batt_label, UI_COLOR_TEXT, &lv_font_montserrat_10);
+    lv_label_set_long_mode(sb->batt_label, LV_LABEL_LONG_CLIP);
+    lv_obj_set_width(sb->batt_label, UI_BATT_W);
+    lv_obj_set_style_text_align(sb->batt_label, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_pos(sb->batt_label, UI_BATT_X - UI_BATT_W, UI_BATT_Y + 1);
 
-    sb->batt_bolt = lv_line_create(sb->batt);
-    lv_obj_set_style_line_color(sb->batt_bolt, ui_color(UI_COLOR_TEXT), 0);
-    lv_obj_set_style_line_width(sb->batt_bolt, 2, 0);
-    lv_obj_set_hidden(sb->batt_bolt, true);
-
-    sb->batt_fault = lv_label_create(sb->batt);
-    lv_label_set_text(sb->batt_fault, "!");
-    label_style(sb->batt_fault, UI_COLOR_RED, &lv_font_montserrat_10);
-    lv_obj_center(sb->batt_fault);
-    lv_obj_set_hidden(sb->batt_fault, true);
+    sb->batt_sym = lv_image_create(sb->bar);
+    lv_image_set_src(sb->batt_sym, &ic_batt_slow);
+    lv_obj_set_pos(sb->batt_sym, UI_BATT_X - UI_BATT_SYM_GAP - UI_BATT_SYM_W,
+                   UI_BATT_Y + (UI_BATT_H - UI_BATT_SYM_W) / 2);
+    lv_obj_set_hidden(sb->batt_sym, true);
 }
 
 void ui_statusbar_update(ui_statusbar_t *sb, int lq_down, int lq_up, const char *center_text, uint8_t pct,
@@ -134,43 +135,23 @@ void ui_statusbar_update(ui_statusbar_t *sb, int lq_down, int lq_up, const char 
     }
     lv_obj_set_width(sb->batt_fill, fw);
 
-    bool charging = (batt == UI_BATT_SLOW || batt == UI_BATT_FAST);
-    if (charging || batt == UI_BATT_FAULT) {
+    const lv_image_dsc_t *sym = NULL;
+    if (batt == UI_BATT_SLOW) {
+        sym = &ic_batt_slow;
+    } else if (batt == UI_BATT_FAST) {
+        sym = &ic_batt_fast;
+    } else if (batt == UI_BATT_FAULT) {
+        sym = &ic_batt_fault;
+    }
+    if (sym != NULL) {
         lv_obj_set_hidden(sb->batt_label, true);
+        lv_image_set_src(sb->batt_sym, sym);
+        lv_obj_set_hidden(sb->batt_sym, false);
     } else {
+        lv_obj_set_hidden(sb->batt_sym, true);
         lv_obj_set_hidden(sb->batt_label, false);
         lv_snprintf(buf, sizeof(buf), "%u%%", pct);
         lv_label_set_text(sb->batt_label, buf);
-        lv_obj_set_style_text_color(sb->batt_label, ui_color(pct >= 50 ? UI_COLOR_BG : UI_COLOR_TEXT), 0);
-    }
-
-    if (!charging) {
-        lv_obj_set_hidden(sb->batt_bolt, true);
-    } else {
-        lv_obj_set_hidden(sb->batt_bolt, false);
-        int cx = UI_BATT_W / 2;
-        int cy = UI_BATT_H / 2;
-        if (batt == UI_BATT_SLOW) {
-            s_bolt_pts[0] = (lv_point_precise_t){cx + 2, cy - 5};
-            s_bolt_pts[1] = (lv_point_precise_t){cx - 3, cy + 1};
-            s_bolt_pts[2] = (lv_point_precise_t){cx + 0, cy + 1};
-            s_bolt_pts[3] = (lv_point_precise_t){cx - 2, cy + 5};
-            lv_line_set_points(sb->batt_bolt, s_bolt_pts, 4);
-        } else {
-            s_bolt2_pts[0] = (lv_point_precise_t){cx + 3, cy - 5};
-            s_bolt2_pts[1] = (lv_point_precise_t){cx - 2, cy - 1};
-            s_bolt2_pts[2] = (lv_point_precise_t){cx + 1, cy - 1};
-            s_bolt2_pts[3] = (lv_point_precise_t){cx - 1, cy + 2};
-            s_bolt2_pts[4] = (lv_point_precise_t){cx + 2, cy + 2};
-            s_bolt2_pts[5] = (lv_point_precise_t){cx - 3, cy + 5};
-            lv_line_set_points(sb->batt_bolt, s_bolt2_pts, 6);
-        }
-    }
-
-    if (batt == UI_BATT_FAULT) {
-        lv_obj_set_hidden(sb->batt_fault, false);
-    } else {
-        lv_obj_set_hidden(sb->batt_fault, true);
     }
 }
 

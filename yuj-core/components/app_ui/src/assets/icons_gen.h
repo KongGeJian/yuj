@@ -32,6 +32,10 @@ extern const lv_image_dsc_t ic_tpl_7_32;
 
 extern const lv_image_dsc_t ic_logo;
 
+extern const lv_image_dsc_t ic_batt_slow;
+extern const lv_image_dsc_t ic_batt_fast;
+extern const lv_image_dsc_t ic_batt_fault;
+
 /* 按索引取图（0-based；顺序 = docs/icons 文件序号） */
 const lv_image_dsc_t *ui_icon_menu(uint8_t page);
 const lv_image_dsc_t *ui_icon_tpl(uint8_t tpl, bool large);

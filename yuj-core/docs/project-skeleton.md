@@ -45,6 +45,7 @@ yuj-core/
 │   ├── svc_model/              # 模板/实例模型、绑定表、当前模型快照
 │   ├── svc_power/              # 充电状态机 / 电量 / 低电事件
 │   ├── svc_feedback/           # 震动 + 提示音事件分发
+│   ├── svc_led/                # RGB 状态灯/Logo 背光（状态仲裁 + 灯效）
 │   ├── svc_storage/            # NVS + schema 迁移
 │   ├── yjc_events/             # 事件基/payload 定义（头文件型组件）
 │   ├── app_ui/                 # LVGL 双主界面
@@ -82,11 +83,11 @@ components/<name>/
 components/ > EXTRA_COMPONENT_DIRS > managed_components/ > IDF_PATH/components
 ```
 
-**不采用 Java 式 `src/main` + `src/test`**：IDF 以 **component** 为发现/编译单元，`components/` 之外没有"源码根"概念；`src/test` 这类统一测试根不会被任何工具识别。测试必须跟组件走（`<component>/test/`）或独立 `test_apps/` 工程。
+IDF 以 **component** 为发现/编译单元，`components/` 之外没有"源码根"概念；`src/test` 这类统一测试根不会被任何工具识别。测试必须跟组件走（`<component>/test/`）或独立 `test_apps/` 工程。
 
 ### 2.3 组件边界
 
-**一模块一 component（当前 18 个 = 9 HAL/board + 6 svc + 1 app + yjc_events + shim），依赖靠 `REQUIRES` 编译期强制**——铁律①③从"评审靠人"变成"违者编译失败"。服务层划分见 [system-design.md](system-design.md) §2。
+**一模块一 component（当前 19 个 = 9 HAL/board + 7 svc + 1 app + yjc_events + shim），依赖靠 `REQUIRES` 编译期强制**——铁律①③从"评审靠人"变成"违者编译失败"。服务层划分见 [system-design.md](system-design.md) §2。
 
 | component | REQUIRES（传递） | PRIV_REQUIRES（不外泄） |
 |---|---|---|
@@ -104,8 +105,9 @@ components/ > EXTRA_COMPONENT_DIRS > managed_components/ > IDF_PATH/components
 | `svc_link` | `svc_input`, `svc_model`, `hal_radio`, `yuj-common`, `yjc_events` | `esp_timer`, `nvs_flash` |
 | `svc_power` | `hal_power`, `hal_io`, `yjc_events` | `esp_event`, `esp_timer` |
 | `svc_feedback` | `hal_motor`, `hal_audio`, `yjc_events` | `esp_event`, `esp_timer` |
+| `svc_led` | `hal_led`, `svc_power`, `svc_link`, `svc_input`, `svc_storage`, `yjc_events` | `nvs_flash`, `esp_timer` |
 | `svc_storage` | `yuj-common` | `nvs_flash` |
-| `app_ui` | `svc_input`, `svc_link`, `svc_model`, `svc_power`, `svc_feedback`, `svc_storage`, `hal_display`, `hal_io`, `yjc_events` | `lvgl`, `esp_lvgl_port`, `nvs_flash` |
+| `app_ui` | `svc_input`, `svc_link`, `svc_model`, `svc_power`, `svc_feedback`, `svc_led`, `svc_storage`, `hal_display`, `hal_io`, `yjc_events` | `lvgl`, `esp_lvgl_port`, `nvs_flash` |
 
 约定：每组件 `include/`（公共头，进 `INCLUDE_DIRS`）+ `src/`（私有，不进）→ **跨模块引私有头直接编译失败**。
 
@@ -114,7 +116,7 @@ components/ > EXTRA_COMPONENT_DIRS > managed_components/ > IDF_PATH/components
 ![组件依赖图](component-deps.drawio.png)
 
 - 只画 `REQUIRES`（实线，构建期强制）；`PRIV_REQUIRES`（`esp_lcd` / `nvs_flash` / `esp_lvgl_port` 等）见 §2.3 表，图中不画线以免交叉。
-- `main` 按 IDF 规则自动 requires 全部组件，图中只画到 `app_ui`；`app_ui` 对服务层的 6 条 `REQUIRES` 合并为一条标注（明细见 §2.3 表）。
+- `main` 按 IDF 规则自动 requires 全部组件，图中只画到 `app_ui`；`app_ui` 对服务层的 7 条 `REQUIRES` 合并为一条标注（明细见 §2.3 表）。
 - 依赖单向：`app_* → svc_* → hal_* → board`；服务层内部亦单向 `svc_link → svc_input → svc_model → svc_storage`，**无环**；`yuj-common` 只被 `svc_*` 引用。
 - 图片内嵌 draw.io 源（`.drawio.png`），可用 draw.io 或 VS Code Draw.io 插件重新编辑。
 

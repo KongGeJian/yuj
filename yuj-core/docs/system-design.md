@@ -11,7 +11,7 @@
 ```text
 NVS/storage → board → input HAL（hal_input + hal_io 初始化 I2C0/1）
 → hal_display → lvgl_port → splash（logo 尽早亮屏）
-→ svc_input/model（载入当前模型）/power/link/feedback → 启动 input/power/feedback 任务 → link_task
+→ svc_input/model（载入当前模型）/power/feedback/led → 启动 input/power/feedback/led 任务 → link_task
 → 页面体系（ui_pages_init）就绪 → splash 至少停留 2s 后移除，进入 A 主界面
 ```
 
@@ -28,12 +28,13 @@ NVS/storage → board → input HAL（hal_input + hal_io 初始化 I2C0/1）
 | 事件循环（**IDF 默认 loop**） | 20 | 0 | 默认 ≈2.8 KB | esp_event | 分发状态类事件，**只投递不干活**（不写 NVS、不调 `lv_*`） | — |
 | `ui_task`（esp_lvgl_port） | 5 | 0 | 6 KB | LVGL | 唯一可调 `lv_*` 的上下文；**模型唯一写入者**（含防抖落盘） | 绘制缓冲内部 DMA RAM |
 | `power_task` | 4 | 0 | 3 KB | 50ms | 充电位 20Hz + 电池 ADC 10Hz → 状态机 → 事件 | 内部 RAM |
-| `feedback_task` | 3（最低） | 0 | 3 KB | 队列 | 震动 PWM 模式 + I2S 音调（阻塞播放不占 UI） | 内部 RAM |
+| `feedback_task` | 3 | 0 | 3 KB | 队列 | 震动 PWM 模式 + I2S 音调（阻塞播放不占 UI） | 内部 RAM |
+| `led_task` | 2（最低） | 0 | 3 KB | 50ms | 读 power/link/input 快照 → 状态仲裁/灯效 → `hal_led` | 内部 RAM |
 | 阶段二三：WiFi/BLE/音频流 | 最低 | **0** | — | — | 固定 core 0，不干扰链路；链路独占 core 1 | — |
 
 - 优先级数值在 `sdkconfig.defaults` 固化；**link 不得高于 esp_timer/WiFi 任务**（否则被系统任务抢占造成节拍抖动）。
 - **事件循环用 IDF 默认 loop**（`esp_event_loop_create_default`：core 0、优先级 20、队列 32）：与 core 1 的 link 跨核；与 core 0 的 input 同优先级时间片轮转（事件循环只投递、极短），**无需自建 loop**；仅当需要更大队列/栈时再改 `esp_event_loop_create`。
-- **link 独占 core 1，input 放 core 0**：ADS7828 实测 ~0.28ms/通道（6ch≈1.7ms），与 link（4ms 内 ≈2.65ms）同核放不进 4ms 预算，且 link(21) 抢占会把 input 的 I2C 事务超时打断（控制器报 busy）。input(20) 在 core 0 高于事件循环/UI(5)/电源(4)/反馈(3)；阶段三 WiFi/BLE 若与 input 冲突再评估。
+- **link 独占 core 1，input 放 core 0**：ADS7828 实测 ~0.28ms/通道（6ch≈1.7ms），与 link（4ms 内 ≈2.65ms）同核放不进 4ms 预算，且 link(21) 抢占会把 input 的 I2C 事务超时打断（控制器报 busy）。input(20) 在 core 0 高于事件循环/UI(5)/电源(4)/反馈(3)/状态灯(2)；阶段三 WiFi/BLE 若与 input 冲突再评估。
 - **I2C1 共享**（input 读 TCA、power 读充电位）：hal_io 内用 PI 互斥量串行化，避免低优先级 power 持总线被 input 抢占造成优先级反转。
 
 ### 1.3 4ms 节拍（各任务自持定时）
@@ -213,6 +214,26 @@ CHARGE_NONE ──插 5V──▶ CHARGE_SLOW ──充满──▶ CHARGE_FULL
 - **10 键按下仅提示音、无震动**；按键音可在系统设置→显示设置中开关（NVS `beep`），只影响按键音、不影响系统告警音；震动留给开火（肩键）/撞击等特殊场景。
 - 音调走 `feedback_task` 阻塞播放（16kHz 正弦），不占 UI；WAV 音效归阶段二。
 
+### 2.6 `svc_led` — 状态灯 / Logo 背光
+
+WS2812B 定位为**系统状态指示灯 + 产品 Logo 背光**；**不重复定义充电状态**（慢充/快充/充满/充电故障由板载 LED2/3/4 指示）。`led_task` 50ms 读快照（power 只用 `low/critical`、link、input 健康），表驱动输出灯效，`hal_led` 仅由该任务调用。
+
+| 优先级 | 状态 | 条件 | 颜色 / 效果 |
+|---|---|---|---|
+| 1 | `FAULT` | `yjc_input_healthy()==false` | 红快闪 4Hz |
+| 2 | `CRITICAL` | `pw.critical` | 红慢闪 1Hz |
+| 3 | `LOW` | `pw.low` | 橙黄呼吸 1.6s |
+| 4 | `BINDING` | `lk.bind == RUNNING` | 蓝快闪 4Hz |
+| 5 | `LINK_UP` | `lk.up` | 常绿（低亮） |
+| 6 | `SEARCH` | 其他 | 蓝呼吸 2s |
+
+| 项 | 口径 |
+|---|---|
+| 设置 | 系统设置→显示设置→界面：`状态灯` 开/关（NVS `cfg/led_on`，默认开）、`状态灯亮度` 低/中/高（NVS `cfg/led_bri`，默认中） |
+| 亮度上限 | 低/中/高 = 16/32/64（0–255），避免 Logo 背光刺眼/额外耗电 |
+| 输出策略 | 只在目标 RGB 变化时调用 `led_set_rgb/led_off`；全灭用 `led_off()` |
+| 线程规则 | `led_task` 不调 `lv_*`、不打印、不写 NVS；UI 仅调用 `yjc_led_set_enabled/set_brightness` 并写配置 |
+
 ## 3. UI 设计（LVGL）
 
 ### 3.1 视觉与组件规范
@@ -226,7 +247,7 @@ CHARGE_NONE ──插 5V──▶ CHARGE_SLOW ──充满──▶ CHARGE_FULL
 | 圆角 | 统一 macOS 圆角：机身/浮层 12，卡片/行 8–12，应用图标块 22%（彩色图形，透明底 PNG；源图 `docs/icons`），指示器胶囊 50% |
 | 字体 | 状态栏/正文/标题三级（线框字号为示意，实现字号与裁剪见 3.2） |
 | 状态栏 | 高 20：**左**信号格（3 根，以最长条居中为基准、其余底部对齐，整体底边距状态栏底边 5px）+ `LQ ↓x ↑y`；**中** A/B、`n/5`、二级页所属一级页名；**右**电池 |
-| 电池 | 横放描边电池（26×13 + 正极帽，正极帽 2px 宽双列：左列高 6、右列高 4，挂状态栏避免被电池本体裁剪），填充与描边四周留 1px 间距；居中叠加百分比（10 号字）；文字颜色随填充自适应（≥70% 黑、≤30% 白、中间描边）；**<20% 红框**；充电时数字换闪电：**1 折=慢充、2 折=快充**；故障红框「!」 |
+| 电池 | 横放描边电池（26×13 + 正极帽，正极帽 2px 宽双列：左列高 6、右列高 4，挂状态栏避免被电池本体裁剪），填充与描边四周留 1px 间距；**电池内不再叠加内容**：百分比（10 号字白色）与慢/快充、故障符号均放在**电池左侧外部同槽互斥**（符号 10×10、距电池 2px）；**<20% 红框**；慢充/快充显示黄色 1/2 闪电图标，故障红框 + 红色「!」图标 |
 | 一级指示器 | 5 个大圆角胶囊（未选 15×10 紫 `#8B5CF6`、当前 20×10 蓝 `#3B82F6`，间距 13，整组水平居中） |
 | 二级指示器 | 小圆点（5×5），当前页蓝色 |
 | 底部提示浮层 | 高 20 半透明黑条，列本页可用键（方向用 `←→↑↓`，不用左右/上下）；显示 5s 自动隐藏；「显示设置→新手友好」开启时常驻 |
@@ -298,7 +319,7 @@ CHARGE_NONE ──插 5V──▶ CHARGE_SLOW ──充满──▶ CHARGE_FULL
 
 **B 页通道条**：按当前模型所属模板的通道数动态展示（两列布局，编号 1..N；未用通道隐藏），显示经映射/反向/行程/EXPO 后的输出（`yjc_model_apply_channels()`，1000–2000µs 映射为条长），不是原始输入镜像；协议帧仍固定 12ch，默认映射随模板变化（如多旋翼 CH1–4 摇杆、CH5–6 旋钮、CH7–8 拨杆 1/2、CH9–12 固定中位；轮式/船艇 CH1/2/5/6 映射、其余固定中位）。
 
-**状态栏常驻**（所有屏共用）：**左**信号格 + 双向 LQ；**中**主界面 A/B、一级页 `n/5`、二级页所属一级页名；**右**电池（百分比叠加；<20% 红、充电 1/2 折闪电、故障「!」）；低电/链路断开转警示色并触发震动。
+**状态栏常驻**（所有屏共用）：**左**信号格 + 双向 LQ；**中**主界面 A/B、一级页 `n/5`、二级页所属一级页名；**右**电池（百分比/充电 1-2 闪电/故障「!」在电池左侧外部同槽显示；<20% 红框）；低电/链路断开转警示色并触发震动。
 
 **底部提示浮层**：按页列出可用键（`←→`/`A`/`View`…），显示 5s 自动隐藏；「显示设置→新手友好」开启时常驻。
 

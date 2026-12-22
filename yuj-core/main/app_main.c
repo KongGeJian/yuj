@@ -17,6 +17,7 @@
 #include "hal_motor.h"
 #include "hal_radio.h"
 #include "svc_link.h"
+#include "svc_led.h"
 #include "selftest.h"
 
 static const char *TAG = "yjc";
@@ -84,6 +85,10 @@ void app_main(void)
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "feedback init failed: %s", esp_err_to_name(err));
     }
+    err = yjc_led_service_init();
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "led init failed: %s", esp_err_to_name(err));
+    }
 
     if (yjc_input_service_start() != ESP_OK) {
         ESP_LOGE(TAG, "input start failed");
@@ -93,6 +98,9 @@ void app_main(void)
     }
     if (yjc_feedback_start() != ESP_OK) {
         ESP_LOGE(TAG, "feedback start failed");
+    }
+    if (yjc_led_service_start() != ESP_OK) {
+        ESP_LOGE(TAG, "led start failed");
     }
 
     /* 链路占位（C3）：按当前协议(v2)启动主站；射频失败降级（joint 阶段再完善） */

@@ -13,6 +13,7 @@
 #include "ui_theme.h"
 #include "yjc_events.h"
 #include "svc_feedback.h"
+#include "svc_led.h"
 #include "svc_link.h"
 #include "esp_log.h"
 #include "esp_system.h"
@@ -64,6 +65,8 @@ static bool s_muted;
 static bool s_beep;
 static bool s_backlight = true;
 static bool s_debug_page; /* DEBUG 主页面开关（默认关） */
+static bool s_led_on = true;
+static uint8_t s_led_bri = YJC_LED_BRI_MID;
 static uint32_t s_refresh_s;
 static uint16_t s_bl_timeout_s; /* 0=关 */
 static int64_t s_last_activity_us;
@@ -954,10 +957,10 @@ static bool model_page_key(uint8_t key_id)
     return true;
 }
 
-static lv_obj_t *page_row_at(lv_obj_t *parent, int y, const char *label, const char *value, bool sel)
+static lv_obj_t *page_row_sized(lv_obj_t *parent, int y, const char *label, const char *value, bool sel, int h)
 {
     lv_obj_t *row = plain(parent, sel ? UI_COLOR_SEL : UI_COLOR_CARD, UI_RADIUS_ROW);
-    lv_obj_set_size(row, 216, 30);
+    lv_obj_set_size(row, 216, h);
     lv_obj_set_pos(row, 12, y);
     lv_obj_set_style_border_width(row, 1, 0);
     lv_obj_set_style_border_color(row, ui_color(UI_COLOR_BORDER), 0);
@@ -968,6 +971,11 @@ static lv_obj_t *page_row_at(lv_obj_t *parent, int y, const char *label, const c
         lv_obj_align(vl, LV_ALIGN_RIGHT_MID, -8, 0);
     }
     return row;
+}
+
+static lv_obj_t *page_row_at(lv_obj_t *parent, int y, const char *label, const char *value, bool sel)
+{
+    return page_row_sized(parent, y, label, value, sel, 30);
 }
 
 static lv_obj_t *page_row(lv_obj_t *parent, uint8_t idx, const char *label, const char *value, bool sel, int top)
@@ -1062,7 +1070,7 @@ static void settings_page_build(void)
         lv_snprintf(values[n++], 24, "%s", lk.bind_stored ? "是" : "否");
         lv_snprintf(labels[n++], 40, "A 发起绑定");
     } else if (s_set_view == 3) {
-        /* 分组：显示（背光/背光超时）、反馈（震动静音/按键音）、界面（新手友好/DEBUG页面） */
+        /* 分组：显示（背光/背光超时）、反馈（震动静音/按键音）、界面（新手友好/DEBUG/状态灯/亮度） */
         lv_snprintf(labels[n], 40, "背光");
         lv_snprintf(values[n++], 24, "%s", s_backlight ? "开" : "关");
         lv_snprintf(labels[n], 40, "背光超时");
@@ -1079,6 +1087,11 @@ static void settings_page_build(void)
         lv_snprintf(values[n++], 24, "%s", s_newbie ? "开" : "关");
         lv_snprintf(labels[n], 40, "DEBUG页面");
         lv_snprintf(values[n++], 24, "%s", s_debug_page ? "开" : "关");
+        lv_snprintf(labels[n], 40, "状态灯");
+        lv_snprintf(values[n++], 24, "%s", s_led_on ? "开" : "关");
+        static const char *bri_names[YJC_LED_BRI_COUNT] = {"低", "中", "高"};
+        lv_snprintf(labels[n], 40, "状态灯亮度");
+        lv_snprintf(values[n++], 24, "%s", bri_names[s_led_bri < YJC_LED_BRI_COUNT ? s_led_bri : YJC_LED_BRI_MID]);
     } else if (s_set_view == 4) {
         yjc_link_status_t lk;
         yjc_power_snapshot_t pw;
@@ -1118,14 +1131,17 @@ static void settings_page_build(void)
     }
     if (s_set_view == 3u) {
         static const char *groups[3] = {"显示", "反馈", "界面"};
-        static const int grp_y[3] = {24, 110, 196};
-        static const int row_y[3] = {40, 126, 212};
+        static const int grp_y[3] = {24, 98, 172};
+        static const int row_y[3] = {42, 116, 190};
+        static const uint8_t row_cnt[3] = {2, 2, 4};
+        uint8_t idx = 0;
         for (uint8_t g = 0; g < 3u; g++) {
             lv_obj_t *gl = text(s_level2, groups[g], UI_COLOR_TEXT2);
             lv_obj_set_pos(gl, 12, grp_y[g]);
-            for (uint8_t j = 0; j < 2u; j++) {
-                const uint8_t i = (uint8_t)(g * 2u + j);
-                s_set_rows[i] = page_row_at(s_level2, row_y[g] + j * 32, labels[i], values[i], i == s_set_sel);
+            for (uint8_t j = 0; j < row_cnt[g]; j++) {
+                s_set_rows[idx] =
+                    page_row_sized(s_level2, row_y[g] + j * 26, labels[idx], values[idx], idx == s_set_sel, 24);
+                idx++;
             }
         }
     } else {
@@ -1263,6 +1279,14 @@ static bool settings_page_key(uint8_t key_id)
                 if (!s_debug_page && s_main_mode == MODE_DEBUG) {
                     s_main_mode = MODE_MAIN_A;
                 }
+            } else if (s_set_sel == 6) {
+                s_led_on = !s_led_on;
+                yjc_led_set_enabled(s_led_on);
+                cfg_set_u8(YJC_NVS_KEY_LED_ON, s_led_on ? 1u : 0u);
+            } else if (s_set_sel == 7) {
+                s_led_bri = (uint8_t)((s_led_bri + 1u) % YJC_LED_BRI_COUNT);
+                yjc_led_set_brightness((yjc_led_brightness_t)s_led_bri);
+                cfg_set_u8(YJC_NVS_KEY_LED_BRI, s_led_bri);
             }
             log_add("操作: 显示设置");
             settings_page_build();
@@ -1355,6 +1379,13 @@ void ui_pages_init(void)
     s_beep = cfg_get_u8("beep", 1u) != 0u;
     s_bl_timeout_s = cfg_get_u8("blto", 0u);
     s_debug_page = cfg_get_u8("dbgpage", 0u) != 0u;
+    s_led_on = cfg_get_u8(YJC_NVS_KEY_LED_ON, 1u) != 0u;
+    s_led_bri = cfg_get_u8(YJC_NVS_KEY_LED_BRI, YJC_LED_BRI_MID);
+    if (s_led_bri >= YJC_LED_BRI_COUNT) {
+        s_led_bri = YJC_LED_BRI_MID;
+    }
+    yjc_led_set_enabled(s_led_on);
+    yjc_led_set_brightness((yjc_led_brightness_t)s_led_bri);
     s_last_activity_us = esp_timer_get_time();
     if (s_orig_log_vprintf == NULL) {
         s_orig_log_vprintf = esp_log_set_vprintf(debug_log_vprintf);

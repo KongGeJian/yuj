@@ -16,6 +16,8 @@ extern "C" {
 #define YJC_NVS_META "meta"   /* schema 版本 */
 #define YJC_NVS_KEY_SCHEMA "schema"
 #define YJC_NVS_KEY_BAT_CAL "bat_cal" /* 电池电压单点标定系数（Q16，1.0 = 65536） */
+#define YJC_NVS_KEY_LED_ON  "led_on"  /* 状态灯/Logo 背光开关 0/1 */
+#define YJC_NVS_KEY_LED_BRI "led_bri" /* 状态灯亮度档位 0低/1中/2高 */
 #define YJC_NVS_SCHEMA_VERSION 1u
 
 esp_err_t yjc_storage_init(void);
