@@ -191,7 +191,7 @@ Type-C ─┬─ D± ──USBLC6-2SC6──▶ S3 GPIO19/20（原生 USB-Serial
 | 源阻抗 | 68K∥15K≈12.3K，满足 S3 采样 |
 | 采样点 | 电源开关后（关机零耗电）；固件做单点校准 |
 
-> 首件电气验证（CHRG/IP LED/PG 节点电压、ADS7828 命令字、电池 ADC 校准等）统一见 [todo.md](todo.md) §1.4。
+> 首件电气验证（CHRG/IP LED/PG 节点电压、ADS7828 命令字、电池 ADC 校准等）统一见 [todo.md](todo.md) §1.3。
 
 **其余设计点**：
 
