@@ -28,7 +28,7 @@ static const char *TAG = "svc_power";
 /* ---- 充电状态机 ---- */
 #define POWER_DEBOUNCE_N      3  /* 连续 3 拍一致才切换 */
 #define POWER_LED_WINDOW_N    30 /* 30 × 50ms = 1.5s */
-#define POWER_LED_FAULT_EDGES 3  /* 窗口内翻转 ≥3 次 → 故障 */
+#define POWER_LED_BLINK_EDGES 2  /* 窗口内真实翻转 ≥2 次 → LED 正在闪烁 */
 #define POWER_FULL_MV         8300
 
 /* board.h：当前板 P1_4 未接 STDBY（实为 EXT_IO#2）；改板接入后置 1 启用低有效判满。 */
@@ -111,39 +111,46 @@ static void led_history_push(bool led_low)
     s_led_hist[s_led_pos] = led_low;
 }
 
-/* 最近 1.5s 内相邻样本翻转次数 ≥3 → 闪烁故障。 */
-static bool led_blink_fault(void)
+/* 最近 1.5s 内按时间顺序统计相邻样本翻转次数（s_led_pos 是最新样本，pos+1 最旧）。 */
+static uint8_t led_edge_count(void)
 {
     uint8_t edges = 0;
-    for (uint8_t i = 1; i < POWER_LED_WINDOW_N; i++) {
-        uint8_t prev = (uint8_t)((s_led_pos + i - 1u) % POWER_LED_WINDOW_N);
-        uint8_t cur = (uint8_t)((s_led_pos + i) % POWER_LED_WINDOW_N);
+    for (uint8_t i = 0; i + 1u < POWER_LED_WINDOW_N; i++) {
+        uint8_t prev = (uint8_t)((s_led_pos + 1u + i) % POWER_LED_WINDOW_N);
+        uint8_t cur = (uint8_t)((s_led_pos + 2u + i) % POWER_LED_WINDOW_N);
         if (s_led_hist[prev] != s_led_hist[cur]) {
             edges++;
         }
     }
-    return edges >= POWER_LED_FAULT_EDGES;
+    return edges;
 }
 
-/* 优先级 FAST > FAULT > SLOW > FULL > NONE。
- * 注意：PD 9V 下 IP2326 处于输入 OVP 停机，其 LED 会按异常闪烁，不能因此把
- * TP5100 快充误判为故障；CHRG 低（TP5100 正在充电）时以 FAST 为准。 */
-static yjc_charge_state_t decode_charge(uint8_t p1, bool chrg_low, bool led_low, bool blink_fault)
+/* 优先级 FAST > FULL > FAULT > SLOW > NONE。
+ * 注意：
+ * 1. PD 9V 下 IP2326 输入 OVP 停机、LED 闪烁，不能因此把 TP5100 快充误判为故障；
+ * 2. TP5100 失电时 CHRG 引脚被内部 ESD 钳位，TCA 上拉经 D3 将 P1_1 拉低（无充电
+ *    时 P1=0xFD），不能单凭 CHRG 低判 FAST；以 IP2326 LED 闪烁（9V/12V 必进 OVP）
+ *    作为快充档 VBUS 存在的佐证；
+ * 3. 电池达到满电电压时优先判 FULL，避免快充停充后 IP2326 OVP 闪烁被判成 FAULT。 */
+static yjc_charge_state_t decode_charge(uint8_t p1, bool chrg_low, bool led_low, uint8_t led_edges)
 {
+    /* 一个亮灭周期产生 2 个边沿；慢充拔电时 LED 从亮变灭只有 1 个边沿，不能算闪烁。 */
+    bool led_blinking = led_edges >= POWER_LED_BLINK_EDGES;
+    bool full = stdby_full(p1) || s_mv >= POWER_FULL_MV;
     if (chrg_low) {
-        return YJC_CHARGE_FAST;
+        if (led_blinking) {
+            return YJC_CHARGE_FAST;
+        }
+        return full ? YJC_CHARGE_FULL : YJC_CHARGE_NONE;
     }
-    if (blink_fault) {
+    if (full) {
+        return YJC_CHARGE_FULL;
+    }
+    if (led_blinking) {
         return YJC_CHARGE_FAULT;
     }
     if (led_low) {
         return YJC_CHARGE_SLOW;
-    }
-    if (stdby_full(p1)) {
-        return YJC_CHARGE_FULL;
-    }
-    if (s_mv >= POWER_FULL_MV) {
-        return YJC_CHARGE_FULL;
     }
     return YJC_CHARGE_NONE;
 }
@@ -160,7 +167,7 @@ static bool charge_tick(void)
     bool led_low = ((p1 >> BOARD_TCA2_P1_IP2326_LED) & 1u) == 0u;
     led_history_push(led_low);
 
-    yjc_charge_state_t raw = decode_charge(p1, chrg_low, led_low, led_blink_fault());
+    yjc_charge_state_t raw = decode_charge(p1, chrg_low, led_low, led_edge_count());
     if (raw == s_charge) {
         s_cand = raw;
         s_cand_n = 0;

@@ -176,6 +176,9 @@ Type-C ─┬─ D± ──USBLC6-2SC6──▶ S3 GPIO19/20（原生 USB-Serial
 | `TP5100_STDBY` | 可选，同 CHRG 二极管 | P1_4 | 低 = 快充充满 |
 
 - **CHRG/STDBY/PG**：串联二极管，**阳极 TCA、阴极 IC**；TCA 内部 100K 上拉，不外加 10K。CHRG 空闲时 LED 把 IC 侧拉到 9V，二极管反偏，TCA 保持 3.3V。
+- **LED 限流电阻**：CHRG/STDBY 各 **4.7K**（TP5100 两脚灌电流能力仅 5mA，9V 下 1K 会超限抬高低电平；2026-12-23 实测修复）。
+- **D3 失电假低**：TP5100 失电时 CHRG 引脚 ESD 钳位会被 TCA 内部上拉经 D3 拉低，无 USB 时 P1_1 读低（实测 P1=0xFD）；当前固件用 IP2326 LED 闪烁联合判快充，下版建议增加 VBUS 检测或改电平转换。
+- **TP5100 续流肖特基**：LX→GND（阴极 LX、阳极 GND，SS34/SS54 ≥3A/40V）；首件飞线验证，下版原理图补入。
 - **IP2326 LED**：LED pin6 是 LED 驱动脚，不是逻辑输出；用 N-MOS（AO3400/BSS138）**栅极直连 pin6 + 100K 下拉**，漏极接 TCA P1_2、100K 上拉 3.3V。LED 亮→TCA 低；灭/高阻→TCA 高；闪烁→翻转判故障。
 - `IP2326_BAT_STAT` 已取消，不再接 TCA。
 - H4 的 8P TCA 备用口保持完整；H1 = UART0 4P 排针，H2 = 5P S3 备用 IO。

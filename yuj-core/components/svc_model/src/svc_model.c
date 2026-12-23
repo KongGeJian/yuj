@@ -49,6 +49,13 @@ typedef struct {
 
 static model_blob_t s_db = {.magic = MODEL_BLOB_MAGIC, .ver = MODEL_BLOB_VER};
 
+/* NVS blob 读取/迁移缓冲：单份模型表约 1.4KB，放 main 任务栈会溢出（栈 3584B）。
+ * v3 与 v2 迁移互斥使用，共用一块静态缓冲。 */
+static union {
+    model_blob_t v3;
+    model_blob_v2_t v2;
+} s_blob_read;
+
 static const char *k_tpl_names[YJC_TPL_COUNT] = {
     "固定翼", "多旋翼", "轮式车", "履带差速", "船艇", "潜艇", "工程车",
 };
@@ -189,30 +196,30 @@ static esp_err_t db_load(void)
     if (err != ESP_OK) {
         return err;
     }
-    model_blob_t tmp;
-    size_t len = sizeof(tmp);
-    err = nvs_get_blob(h, MODEL_NVS_KEY, &tmp, &len);
-    if (err == ESP_OK && len == sizeof(tmp) &&
-        blob_header_valid(tmp.magic, tmp.ver, tmp.count, tmp.cur, MODEL_BLOB_VER)) {
+    size_t len = sizeof(s_blob_read.v3);
+    err = nvs_get_blob(h, MODEL_NVS_KEY, &s_blob_read.v3, &len);
+    if (err == ESP_OK && len == sizeof(s_blob_read.v3) &&
+        blob_header_valid(s_blob_read.v3.magic, s_blob_read.v3.ver, s_blob_read.v3.count, s_blob_read.v3.cur,
+                          MODEL_BLOB_VER)) {
         nvs_close(h);
-        s_db = tmp;
+        s_db = s_blob_read.v3;
         return ESP_OK;
     }
 
     /* v2 -> v3 迁移：保留模型实例，绑定信息初始为未绑定 */
-    model_blob_v2_t old;
-    size_t old_len = sizeof(old);
-    err = nvs_get_blob(h, MODEL_NVS_KEY, &old, &old_len);
+    model_blob_v2_t *old = &s_blob_read.v2;
+    size_t old_len = sizeof(*old);
+    err = nvs_get_blob(h, MODEL_NVS_KEY, old, &old_len);
     nvs_close(h);
-    if (err == ESP_OK && old_len == sizeof(old) && blob_header_valid(old.magic, old.ver, old.count, old.cur, 2u)) {
+    if (err == ESP_OK && old_len == sizeof(*old) && blob_header_valid(old->magic, old->ver, old->count, old->cur, 2u)) {
         memset(&s_db, 0, sizeof(s_db));
         s_db.magic = MODEL_BLOB_MAGIC;
         s_db.ver = MODEL_BLOB_VER;
-        s_db.count = old.count;
-        s_db.cur = old.cur;
-        for (uint8_t i = 0; i < old.count; i++) {
+        s_db.count = old->count;
+        s_db.cur = old->cur;
+        for (uint8_t i = 0; i < old->count; i++) {
             yjc_model_t *dst = &s_db.list[i];
-            const yjc_model_v2_t *src = &old.list[i];
+            const yjc_model_v2_t *src = &old->list[i];
             dst->tpl = src->tpl;
             memcpy(dst->name, src->name, sizeof(dst->name));
             memcpy(dst->source, src->source, sizeof(dst->source));

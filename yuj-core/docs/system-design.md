@@ -142,7 +142,7 @@ UNBOUND/UP ──模型设置发起绑定──▶ BINDING（10s 超时，固定
 
 | 信号 | 接口 | 有效电平 | 软件语义 |
 |---|---|---|---|
-| `TP5100_CHRG` | TCA2 P1_1 | 低 | 快充路径正在充电 |
+| `TP5100_CHRG` | TCA2 P1_1 | 低 | 快充路径正在充电；TP5100 失电时会被 D3/TCA 上拉钳低，需结合 IP LED 判 |
 | `IP2326_LED_SENSE` | TCA2 P1_2 | 低 | 慢充中；高 = 灭/充满；翻转 = 故障 |
 | `CH224_PG` | TCA2 P1_3 | 低 | PD 协商成功（辅助，不单独判快充） |
 | `TP5100_STDBY` | TCA2 P1_4（可选） | 低 | 快充充满；与 CHRG 都高 = 故障/无电池 |
@@ -160,15 +160,16 @@ CHARGE_NONE ──插 5V──▶ CHARGE_SLOW ──充满──▶ CHARGE_FULL
 
 | 状态 | 判据 | 电池图标 |
 |---|---|---|
-| `CHARGE_NONE` | CHRG 高，IP LED 灭 | 无闪电 |
+| `CHARGE_NONE` | CHRG 高且 IP LED 灭；或 CHRG 低但 IP LED 稳定灭（TP5100 失电假低） | 无闪电 |
 | `CHARGE_SLOW` | CHRG 高，IP LED 亮 | **1 个闪电** |
-| `CHARGE_FAST` | CHRG 低 | **2 个闪电** |
-| `CHARGE_FULL` | IP LED 灭 + 电池≈8.3–8.4V；或 STDBY 低 | 充满图标，无闪电 |
-| `CHARGE_FAULT` | IP LED 翻转；或 PG 低 + CHRG/STDBY 都高 | 故障图标/告警，无闪电 |
+| `CHARGE_FAST` | CHRG 低 + IP LED 闪烁（IP2326 输入 OVP 佐证快充档 VBUS 存在） | **2 个闪电** |
+| `CHARGE_FULL` | 电池≈8.3–8.4V（优先于 IP LED 闪烁）；或 IP LED 灭 + 电池≈8.3–8.4V / STDBY 低 | 充满图标，无闪电 |
+| `CHARGE_FAULT` | 非满电且 IP LED 翻转；或 PG 低 + CHRG/STDBY 都高 | 故障图标/告警，无闪电 |
 
-- 优先级：`FAST > FAULT > SLOW > FULL > NONE`（TP5100 CHRG 低时即使 IP2326 LED 闪烁也判 FAST）。
-- **FAST 只看 CHRG**：快充旁路跳线短接时 PD 5V 也会拉低 PG，但 CHRG 仍高 → 1 个闪电。
-- 9V/12V 时 IP2326 输入过压停充，其 LED 会按“异常”闪烁（实测 LED4 闪），属预期现象；TP5100 CHRG 低 → 2 个闪电。原始电平在「设备检查&校准 → 充电状态」查看 `原始 P1` 与 CHRG/IP LED/PG 位（bit1=CHRG、bit2=IP LED、bit3=PG，低有效）。
+- 优先级：`FAST > FULL > FAULT > SLOW > NONE`。
+- **FAST 需 CHRG 低 + IP LED 闪烁**：快充旁路跳线短接时 PD 5V 也会拉低 PG，但 CHRG 仍高 → 1 个闪电；9V/12V 时 IP2326 输入过压停充、LED 按“异常”闪烁（实测 LED4 闪）属预期，作为快充档 VBUS 存在的佐证。 LED 闪烁按 1.5s 窗口内 **≥2 次真实翻转**（一个亮灭周期）判定，慢充拔电时 LED 从亮变灭只有 1 次翻转，不算闪烁；快充与故障共用该判据。
+- **CHRG 失电假低**：TP5100 失电时 CHRG 引脚内部 ESD 钳位，TCA 上拉经 D3 将 P1_1 拉低（无 USB 实测 P1=0xFD），固件不单凭 CHRG 低判 FAST；快充停充后若电池已满优先判 FULL，不误报 FAULT。下版硬件建议增加 VBUS 检测或改电平转换。
+- 原始电平在「设备检查&校准 → 充电状态」查看 `原始 P1` 与 CHRG/IP LED/PG 位（bit1=CHRG、bit2=IP LED、bit3=PG，低有效）。
 
 | 项 | 口径 |
 |---|---|
