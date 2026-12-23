@@ -34,7 +34,7 @@ yuj/
 | 机制 | 做法 |
 |---|---|
 | 共享方式 | 源码级相对路径引用 `../yuj-common`（零延迟感知，无包管理） |
-| 版本纪律 | `PROTOCOL_VERSION` 宏，两端构建期断言一致 |
+| 版本纪律 | `YJ_PROTOCOL_VERSION` 宏，两端构建期断言一致（详见 `yuj-common`） |
 | CI 规则 | 动 `yuj-common/` 的 PR 必须双端构建通过 |
 | 依赖方向 | 单向 `common ← core/rx`，common 不得反向 include |
 
@@ -44,14 +44,14 @@ yuj/
 应用层    UI(LVGL) │ 游戏app(注册制) │ USB模式(HID/CDC) │ 模型管理
 服务层    输入采集 │ 链路调度 │ 遥测聚合 │ 存储(NVS/迁移) │ 事件反馈(震动+音频)
 HAL层     radio │ display(esp_lcd抽象) │ adc(ADS7828) │ io(TCA9555) │ audio(I2S) │ imu
-公共库    yuj-common：帧定义/跳频算法/通道字段/CRC/PROTOCOL_VERSION
+公共库    yuj-common：帧定义/跳频算法/LQ/链路常量/YJ_PROTOCOL_VERSION
 ```
 
 | 扩展点 | 机制 |
 |---|---|
 | 换射频模块 | Radio HAL 只改驱动参数表（功率档/电流特性） |
 | 新游戏 | 一个游戏一个 .c 注册到大厅列表，不侵入核心逻辑 |
-| 反馈事件 | `feedback_event(id)` 一路分发到马达 PWM 与 I2S 音频 |
+| 反馈事件 | `yjc_feedback_play(id)` 一路分发反馈 ID，通过表驱动展开成 马达震动动作PWM 和 音频I2S |
 
 ### 3.1 存储与内存规划（模组 N16R8 定稿）
 

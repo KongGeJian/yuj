@@ -27,7 +27,7 @@
 
 | 文档 | 内容 | 场景 |
 |---|---|---|
-| [yuj-common/docs/](../yuj-common/docs/) | 协议实现纪律增补、[协议版本记录](../yuj-common/docs/version-log.md) | 协议库开发、协议版本追溯 |
+| [yuj-common/docs/](../yuj-common/docs/) | 协议实现与版本纪律增补、[协议版本记录](../yuj-common/docs/version-log.md) | 协议库开发、协议版本追溯 |
 | [yuj-core/docs/](../yuj-core/docs/) | 遥控端增补规范 | 遥控端开发 |
 | [yuj-core/docs/case-log.md](../yuj-core/docs/case-log.md) | 遥控端问题与排查记录（精简） | 遥控端排查问题、复盘 |
 | [yuj-core/docs/cli.md](../yuj-core/docs/cli.md) | 遥控端最小串口调试 CLI（兜底观测/点屏） | 启动异常、LCD 不亮时排查 |
@@ -37,6 +37,8 @@
 ## 3. 文档关系（层级与因果）
 
 > 依赖方向：上层只定结论、不引用下层；下层声明继承来源。文档地图见上表。
+>
+> **层级职责**：总设计是全局蓝图——以需求目标为触发原点，只写大纲式/概括式/全局性结论与约束，不关注各子项目/系统的具体实现；子项目/系统负责自己的详设与落地。发现冲突先抛出问题，由负责人决定修改需求、总设计或子项目方案。
 
 ```mermaid
 flowchart TB

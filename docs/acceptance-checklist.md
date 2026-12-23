@@ -1,6 +1,6 @@
 # 联调验收清单 - acceptance-checklist.md（joint）
 
-> 现状（2026-12-11）：core 服务层/UI/硬件自检（self-test）已完成、链路为占位实现；rx P2–P5 已完成。待双板 joint 按本清单逐项验证。
+> 现状（2026-12-11）：core 服务层/UI/硬件检查（已并入「设备检查&校准」）已完成、链路为占位实现；rx P2–P5 已完成。待双板 joint 按本清单逐项验证。
 
 > 作用域：**双板联调**（yuj-core ↔ yuj-rx）与跨模块验收；单端项见 [yuj-core](../yuj-core/docs/acceptance-checklist.md) / [yuj-rx](../yuj-rx/docs/acceptance-checklist.md) 清单。
 > 生命周期与 [todo.md](todo.md) 一致：通过后回写 PRD/protocol/system-design，完成项按 todo 生命周期删除。

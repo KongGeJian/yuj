@@ -1,7 +1,7 @@
 # 协议版本记录 - version-log.md
 
 > 协议版本 `YJ_PROTOCOL_VERSION` 独立于模块版本；每次 bump 在本文档顶部追加一条记录。
-> 版本纪律见 [law.md](ai-coding/law.md) §1 与 [protocol.md](../../docs/protocol.md) §7。
+> 版本纪律见 [law.md](ai-coding/law.md)
 
 ## v2 2026-12-10 新增 CFG 与 BIND 帧
 

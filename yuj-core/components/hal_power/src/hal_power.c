@@ -62,7 +62,7 @@ esp_err_t power_read_battery_mv(int *battery_mv)
     } else {
         adc_mv = raw * 3100 / 4095;
     }
-    /* 未做单点校准：8.4V→1.518V、6.0V→1.084V（pcb.md §2.3.2），首件实测后修正 */
+    /* 8.4V→1.518V、6.0V→1.084V */
     *battery_mv = adc_mv * (BOARD_BAT_DIV_TOP_OHM + BOARD_BAT_DIV_BOT_OHM) / BOARD_BAT_DIV_BOT_OHM;
     return ESP_OK;
 }
