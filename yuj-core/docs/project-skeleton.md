@@ -42,7 +42,7 @@ yuj-core/
 │   ├── hal_power/              # 电池电压 ADC（GPIO1）
 │   ├── svc_link/               # TDMA 4ms / failsafe / 绑定
 │   ├── svc_input/              # 采样→去抖→校准→映射→通道快照
-│   ├── svc_model/              # 模板/实例模型、绑定表、当前模型快照
+│   ├── svc_model/              # 模板/实例模型、逐模型绑定、当前模型快照
 │   ├── svc_power/              # 充电状态机 / 电量 / 低电事件
 │   ├── svc_feedback/           # 震动 + 提示音事件分发
 │   ├── svc_led/                # LOGO RGB 灯（系统状态指示 + Logo 背光，状态仲裁 + 灯效）
@@ -102,8 +102,8 @@ IDF 以 **component** 为发现/编译单元，`components/` 之外没有"源码
 | `hal_motor` | `board` | `esp_driver_ledc` |
 | `hal_power` | `board` | `esp_adc` |
 | `svc_input` | `svc_storage`, `hal_input`, `hal_io`, `yjc_events` | `esp_event`, `esp_timer`, `nvs_flash` |
-| `svc_model` | `svc_input`, `svc_storage`, `yjc_events` | `nvs_flash` |
-| `svc_link` | `svc_input`, `svc_model`, `hal_radio`, `yuj-common`, `yjc_events` | `esp_timer`, `nvs_flash` |
+| `svc_model` | `svc_input`, `svc_storage`, `yjc_events`, `yuj-common` | `nvs_flash` |
+| `svc_link` | `svc_input`, `svc_model`, `hal_radio`, `yuj-common`, `yjc_events` | `esp_timer` |
 | `svc_power` | `hal_power`, `hal_io`, `yjc_events` | `esp_event`, `esp_timer` |
 | `svc_feedback` | `hal_motor`, `hal_audio`, `yjc_events` | `esp_event`, `esp_timer` |
 | `svc_led` | `hal_led`, `svc_power`, `svc_link`, `svc_input`, `svc_storage`, `yjc_events` | `nvs_flash`, `esp_timer` |

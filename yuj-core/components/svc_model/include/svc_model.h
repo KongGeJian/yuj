@@ -4,19 +4,27 @@
 #include <stdint.h>
 
 #include "esp_err.h"
+#include "yj_link.h"
 
 #ifdef __cplusplus
 extern "C" {
 #endif
 
 /**
- * 模型服务：模板 → 实例两级；当前模型只读快照；实例持久化到 NVS。
- * 唯一写者是 UI（C2）；svc_input/svc_link 只读。
+ * 模型服务：模板 → 实例两级；当前模型只读快照；实例（含绑定信息）持久化到 NVS。
+ * 模型配置由 UI 写；绑定信息由 svc_link 绑定成功或 UI 解除绑定时写。
  */
 
 #define YJC_MODEL_CHANNELS 12
 #define YJC_MODEL_NAME_MAX 24
 #define YJC_MODEL_MAX      8
+
+/** 模型 ↔ 接收机绑定信息（随模型实例持久化）。 */
+typedef struct {
+    bool bound;
+    uint8_t addr[YJ_LINK_ADDR_LEN];
+    uint32_t seed;
+} yjc_model_binding_t;
 
 /* 模板 ID 顺序与 docs/icons/1.模型管理 下 PNG 文件序号一一对应（图标直接按 id 取，不维护映射表）。
  * 扩展模板：追加到末尾并同步新增图标，保持 id == 图标序号。 */
@@ -42,6 +50,10 @@ typedef struct {
     uint16_t max_us[YJC_MODEL_CHANNELS];
     uint16_t expo[YJC_MODEL_CHANNELS];
     uint16_t failsafe_us[YJC_MODEL_CHANNELS];
+    /* 绑定信息：随模型保存，删除模型一并删除 */
+    uint8_t bound;
+    uint8_t bind_addr[YJ_LINK_ADDR_LEN];
+    uint32_t bind_seed;
 } yjc_model_t;
 
 /** 初始化：从 NVS 载入实例表；无记录时按默认模板创建 1 个实例。 */
@@ -74,6 +86,15 @@ bool yjc_model_apply_channels(uint16_t us_out[YJC_MODEL_CHANNELS]);
 
 /** 持久化实例表（UI 在 500ms 防抖后调用）。 */
 esp_err_t yjc_model_save(void);
+
+/** 取指定模型的绑定信息；返回是否已绑定（out 可为 NULL）。 */
+bool yjc_model_binding_get(uint8_t idx, yjc_model_binding_t *out);
+
+/** 写入指定模型的绑定信息并落盘；绑定成功由 svc_link 调用。 */
+esp_err_t yjc_model_binding_set(uint8_t idx, const uint8_t addr[YJ_LINK_ADDR_LEN], uint32_t seed);
+
+/** 清除指定模型的绑定信息并落盘。 */
+esp_err_t yjc_model_binding_clear(uint8_t idx);
 
 #ifdef __cplusplus
 }

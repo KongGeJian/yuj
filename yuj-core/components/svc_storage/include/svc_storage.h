@@ -11,8 +11,8 @@ extern "C" {
  * 模型/绑定/设置均带 schema 版本号 + 迁移函数（yuj-core/law §5）。
  */
 /* NVS 命名空间与键（唯一真源，禁止在组件内散落魔法字符串） */
-#define YJC_NVS_CFG            "cfg"   /* 全局设置/校准/绑定表 */
-#define YJC_NVS_MODEL          "model" /* 模型实例 */
+#define YJC_NVS_CFG            "cfg"   /* 全局设置/校准 */
+#define YJC_NVS_MODEL          "model" /* 模型实例（含绑定信息） */
 #define YJC_NVS_META           "meta"  /* schema 版本 */
 #define YJC_NVS_KEY_SCHEMA     "schema"
 #define YJC_NVS_KEY_BAT_CAL    "bat_cal" /* 电池电压单点标定系数（Q16，1.0 = 65536） */

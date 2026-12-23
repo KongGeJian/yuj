@@ -45,7 +45,7 @@ static uint8_t s_level2_page;
 static uint8_t s_model_view; /* 0 主 / 1 列表 / 2 模板 / 3 设置 */
 static uint8_t s_model_sel;
 static uint8_t s_model_back_sel; /* 返回模型管理主视图时恢复的焦点行 */
-static uint8_t s_ms_tab;         /* 模型设置页签：0 通道 / 1 失控 / 2 输出 */
+static uint8_t s_ms_tab;         /* 模型设置页签：0 通道 / 1 失控 / 2 输出 / 3 绑定 */
 static uint8_t s_ms_ch;          /* 模型设置当前通道 0..11 */
 static bool s_ms_edit;           /* 模型设置编辑态 */
 static lv_obj_t *s_l2_rows[8];
@@ -55,10 +55,11 @@ static void settings_page_build(void);
 static bool settings_page_key(uint8_t key_id);
 static void settings_page_tick(void);
 static void model_page_build(void);
+static void model_page_tick(void);
 static void log_add(const char *what);
 
 /* 系统设置页 */
-static uint8_t s_set_view; /* 0 主 / 1 设备检查&校准 / 2 绑定 / 3 显示 / 4 关于 / 6 复位确认 / 7 故障日志 */
+static uint8_t s_set_view; /* 0 主 / 1 设备检查&校准 / 3 显示 / 4 关于 / 6 复位确认 / 7 故障日志 */
 static uint8_t s_set_sel;
 static uint8_t s_set_back_sel; /* 返回系统设置主视图时恢复的焦点行 */
 static lv_obj_t *s_set_rows[8];
@@ -680,22 +681,25 @@ static uint8_t model_settings_row_count(void)
     if (s_ms_tab == 0u) {
         return 7u;
     }
+    if (s_ms_tab == 3u) {
+        return 6u;
+    }
     return 2u;
 }
 
 static void model_settings_build(lv_obj_t *parent)
 {
     const yjc_model_t *m = yjc_model_current();
-    static const char *tabs[3] = {"通道", "失控", "输出"};
-    for (uint8_t i = 0; i < 3u; i++) {
+    static const char *tabs[4] = {"通道", "失控", "输出", "绑定"};
+    for (uint8_t i = 0; i < 4u; i++) {
         lv_obj_t *t = text(parent, tabs[i], i == s_ms_tab ? UI_COLOR_ACCENT : UI_COLOR_TEXT2);
-        lv_obj_set_width(t, 60);
+        lv_obj_set_width(t, 54);
         lv_obj_set_style_text_align(t, LV_TEXT_ALIGN_CENTER, 0);
-        lv_obj_set_pos(t, 10 + i * 64, 27);
+        lv_obj_set_pos(t, 6 + i * 58, 27);
     }
     lv_obj_t *ul = plain(parent, UI_COLOR_ACCENT, 1);
     lv_obj_set_size(ul, 28, 2);
-    lv_obj_set_pos(ul, 26 + s_ms_tab * 64, 44);
+    lv_obj_set_pos(ul, 19 + s_ms_tab * 58, 44);
 
     char labels[8][40];
     char values[8][24];
@@ -723,11 +727,38 @@ static void model_settings_build(lv_obj_t *parent)
         lv_snprintf(values[n++], 24, "CH%u/12", (unsigned)(ch + 1u));
         lv_snprintf(labels[n], 40, "失控值");
         lv_snprintf(values[n++], 24, "%uus", (unsigned)m->failsafe_us[ch]);
-    } else {
+    } else if (s_ms_tab == 2u) {
         lv_snprintf(labels[n], 40, "输出通道");
         lv_snprintf(values[n++], 24, "12");
         lv_snprintf(labels[n], 40, "输出模式");
         lv_snprintf(values[n++], 24, "待实现");
+    } else {
+        yjc_model_binding_t b;
+        yjc_link_status_t lk;
+        bool bound = yjc_model_binding_get(yjc_model_current_index(), &b);
+        (void)yjc_link_status(&lk);
+        static const char *bn[5] = {"空闲", "进行中", "成功", "超时", "错误"};
+        lv_snprintf(labels[n], 40, "绑定状态");
+        lv_snprintf(values[n++], 24, "%s", bound ? "已绑定" : "未绑定");
+        lv_snprintf(labels[n], 40, "设备地址");
+        if (bound) {
+            lv_snprintf(values[n++], 24, "%02X %02X %02X %02X %02X", (unsigned)b.addr[0], (unsigned)b.addr[1],
+                        (unsigned)b.addr[2], (unsigned)b.addr[3], (unsigned)b.addr[4]);
+        } else {
+            lv_snprintf(values[n++], 24, "--");
+        }
+        lv_snprintf(labels[n], 40, "跳频种子");
+        if (bound) {
+            lv_snprintf(values[n++], 24, "%08X", (unsigned)b.seed);
+        } else {
+            lv_snprintf(values[n++], 24, "--");
+        }
+        lv_snprintf(labels[n], 40, "绑定进程");
+        lv_snprintf(values[n++], 24, "%s", bn[lk.bind < 5u ? lk.bind : 0u]);
+        lv_snprintf(labels[n], 40, "发起绑定");
+        lv_snprintf(values[n++], 24, "A 执行");
+        lv_snprintf(labels[n], 40, "解除绑定");
+        lv_snprintf(values[n++], 24, "%s", bound ? "A 执行" : "--");
     }
     s_l2_row_count = n;
     if (s_model_sel >= n) {
@@ -793,6 +824,7 @@ static void model_page_build(void)
     if (s_model_sel >= n) {
         s_model_sel = 0;
     }
+    bool cur_bound = (s_model_view == 0) && yjc_model_binding_get(yjc_model_current_index(), NULL);
     for (uint8_t i = 0; i < n; i++) {
         lv_obj_t *row = plain(s_level2, i == s_model_sel ? UI_COLOR_SEL : UI_COLOR_CARD, UI_RADIUS_ROW);
         if (s_model_view == 1 || s_model_view == 2) {
@@ -823,8 +855,13 @@ static void model_page_build(void)
         }
         lv_obj_t *rl = text(row, labels[i], UI_COLOR_TEXT);
         lv_obj_align(rl, LV_ALIGN_LEFT_MID, tx, 0);
-        lv_obj_t *arrow = text(row, ">", UI_COLOR_TEXT2);
-        lv_obj_align(arrow, LV_ALIGN_RIGHT_MID, -8, 0);
+        if (s_model_view == 0 && i == 0) {
+            lv_obj_t *v = text(row, cur_bound ? "已绑定" : "未绑定", UI_COLOR_TEXT2);
+            lv_obj_align(v, LV_ALIGN_RIGHT_MID, -8, 0);
+        } else {
+            lv_obj_t *arrow = text(row, ">", UI_COLOR_TEXT2);
+            lv_obj_align(arrow, LV_ALIGN_RIGHT_MID, -8, 0);
+        }
         s_l2_rows[i] = row;
     }
 }
@@ -866,7 +903,7 @@ static void level2_build(uint8_t page)
         {"贪吃蛇", "打砖块", "2048", "俄罗斯方块"},
         {"USB 手柄", "蓝牙手柄", "按键映射", "PC 联机"},
         {"WiFi", "天气", "NTP 时间", ""},
-        {"校准", "绑定管理", "显示设置", "关于"},
+        {"", "", "", ""},
     };
     for (int i = 0; i < 4; i++) {
         const char *label = rows[page][i];
@@ -979,7 +1016,7 @@ static bool model_settings_key(uint8_t key_id)
         return true;
     }
     if (key_id == YJC_KEY_LEFT_ID || key_id == YJC_KEY_RIGHT_ID) {
-        s_ms_tab = (uint8_t)((s_ms_tab + (key_id == YJC_KEY_RIGHT_ID ? 1u : 2u)) % 3u);
+        s_ms_tab = (uint8_t)((s_ms_tab + (key_id == YJC_KEY_RIGHT_ID ? 1u : 3u)) % 4u);
         s_model_sel = 0;
         model_page_build();
         return true;
@@ -996,7 +1033,18 @@ static bool model_settings_key(uint8_t key_id)
         return true;
     }
     if (key_id == YJC_KEY_A_ID) {
-        if (s_ms_tab != 2u && rows > 0u) {
+        if (s_ms_tab == 3u) {
+            if (s_model_sel == 4u) {
+                if (yjc_link_bind_start() == ESP_OK) {
+                    log_add("操作: 发起绑定");
+                }
+            } else if (s_model_sel == 5u) {
+                if (yjc_model_binding_clear(yjc_model_current_index()) == ESP_OK) {
+                    log_add("操作: 解除绑定");
+                }
+            }
+            model_page_build();
+        } else if ((s_ms_tab == 0u || s_ms_tab == 1u) && rows > 0u) {
             s_ms_edit = true;
             model_page_build();
         }
@@ -2381,9 +2429,6 @@ static const char *settings_hint(void)
             return "A / B 返回";
         }
     }
-    if (s_set_view == 2u) {
-        return "A 发起绑定  B 返回";
-    }
     if (s_set_view == 3u) {
         return "↑↓ 选择  A 调整  B 返回";
     }
@@ -2437,8 +2482,6 @@ static void settings_page_build(void)
         } else {
             path = "/ 设备检查&校准";
         }
-    } else if (s_set_view == 2u) {
-        path = "/ 绑定管理";
     } else if (s_set_view == 3u) {
         path = "/ 显示设置";
     } else if (s_set_view == 4u) {
@@ -2482,8 +2525,6 @@ static void settings_page_build(void)
     if (s_set_view == 0) {
         lv_snprintf(labels[n], 40, "设备检查&校准");
         lv_snprintf(values[n++], 24, ">");
-        lv_snprintf(labels[n], 40, "绑定管理");
-        lv_snprintf(values[n++], 24, ">");
         lv_snprintf(labels[n], 40, "显示设置");
         lv_snprintf(values[n++], 24, ">");
         lv_snprintf(labels[n], 40, "故障日志");
@@ -2492,15 +2533,6 @@ static void settings_page_build(void)
         lv_snprintf(values[n++], 24, ">");
         lv_snprintf(labels[n], 40, "关于");
         lv_snprintf(values[n++], 24, ">");
-    } else if (s_set_view == 2) {
-        yjc_link_status_t lk;
-        (void)yjc_link_status(&lk);
-        static const char *bn[5] = {"空闲", "进行中", "成功", "超时", "错误"};
-        lv_snprintf(labels[n], 40, "状态");
-        lv_snprintf(values[n++], 24, "%s", bn[lk.bind < 5 ? lk.bind : 0]);
-        lv_snprintf(labels[n], 40, "已保存");
-        lv_snprintf(values[n++], 24, "%s", lk.bind_stored ? "是" : "否");
-        lv_snprintf(labels[n++], 40, "A 发起绑定");
     } else if (s_set_view == 3) {
         /* 分组：显示（屏背光/超时、LOGO RGB 灯/亮度）、反馈（震动静音/按键音）、其他（新手友好/DEBUG） */
         lv_snprintf(labels[n], 40, "屏背光");
@@ -2621,7 +2653,7 @@ static bool settings_page_key(uint8_t key_id)
     }
     if (key_id == YJC_KEY_A_ID) {
         if (s_set_view == 0) {
-            if (s_set_sel <= 5u) {
+            if (s_set_sel <= 4u) {
                 s_set_back_sel = s_set_sel;
             }
             if (s_set_sel == 0) {
@@ -2634,22 +2666,15 @@ static bool settings_page_key(uint8_t key_id)
                 s_diag_nvs_err = ESP_FAIL;
                 diag_probe_all();
             } else if (s_set_sel == 1) {
-                s_set_view = 2;
-            } else if (s_set_sel == 2) {
                 s_set_view = 3;
-            } else if (s_set_sel == 3) {
+            } else if (s_set_sel == 2) {
                 s_set_view = 7;
-            } else if (s_set_sel == 4) {
+            } else if (s_set_sel == 3) {
                 s_set_view = 6;
-            } else if (s_set_sel == 5) {
+            } else if (s_set_sel == 4) {
                 s_set_view = 4;
             }
             s_set_sel = 0;
-            settings_page_build();
-        } else if (s_set_view == 2) {
-            if (yjc_link_bind_start() == ESP_OK) {
-                log_add("操作: 发起绑定");
-            }
             settings_page_build();
         } else if (s_set_view == 3) {
             if (s_set_sel == 0) {
@@ -2783,17 +2808,23 @@ static void diag_tick(void)
 
 static void settings_page_tick(void)
 {
-    extern uint32_t xTaskGetTickCount(void);
-    uint32_t now_s = xTaskGetTickCount() / 1000u;
-    if (s_set_view == 2 && now_s != s_refresh_s) {
-        s_refresh_s = now_s;
-        settings_page_build();
-    }
     if (s_set_view == 1) {
         diag_tick();
     }
     if (s_set_view == 4) {
         about_tick();
+    }
+}
+
+static void model_page_tick(void)
+{
+    extern uint32_t xTaskGetTickCount(void);
+    if (s_model_view == 3u && s_ms_tab == 3u) {
+        uint32_t now_s = xTaskGetTickCount() / 1000u;
+        if (now_s != s_refresh_s) {
+            s_refresh_s = now_s;
+            model_page_build();
+        }
     }
 }
 
@@ -2924,6 +2955,9 @@ void ui_pages_tick(void)
     }
     if (s_mode == MODE_LEVEL2 && s_level2_page == 4) {
         settings_page_tick();
+    }
+    if (s_mode == MODE_LEVEL2 && s_level2_page == 0) {
+        model_page_tick();
     }
     yjc_power_snapshot_t pw;
     yjc_input_snapshot_t in;
@@ -3179,7 +3213,13 @@ void ui_pages_key(uint8_t key_id, int event_id)
         }
         if (s_level2_page == 0 && model_page_key(key_id)) {
             if (s_model_view == 3u) {
-                ui_hint_show(s_ms_edit ? "←→ 调整  A 确认" : "←→ 页签  ↑↓ 选择  A 编辑  B 返回");
+                if (s_ms_tab == 3u) {
+                    ui_hint_show("←→ 页签  ↑↓ 选择  A 执行  B 返回");
+                } else if (s_ms_tab == 2u) {
+                    ui_hint_show("←→ 页签  B 返回");
+                } else {
+                    ui_hint_show(s_ms_edit ? "←→ 调整  A 确认" : "←→ 页签  ↑↓ 选择  A 编辑  B 返回");
+                }
             } else {
                 ui_hint_show(s_model_view == 0 ? "↑↓ 选择  A 进入  B 返回" : "↑↓ 选择  A 确认  B 返回");
             }

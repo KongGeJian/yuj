@@ -16,7 +16,7 @@ static const char *TAG = "svc_model";
 
 #define MODEL_NVS_KEY    "list"
 #define MODEL_BLOB_MAGIC 0x594D4F44u /* "YMOD" */
-#define MODEL_BLOB_VER   2u          /* 2: 模板重排为 7 类（与图标序号一致），旧 NVS 记录作废重建 */
+#define MODEL_BLOB_VER   3u          /* 3: 模型增加绑定信息；v2 记录迁移保留实例 */
 
 typedef struct {
     uint32_t magic;
@@ -25,6 +25,27 @@ typedef struct {
     uint8_t cur;
     yjc_model_t list[YJC_MODEL_MAX];
 } model_blob_t;
+
+/* v2 旧布局：无绑定字段，仅用于升级迁移 */
+typedef struct {
+    uint8_t tpl;
+    char name[YJC_MODEL_NAME_MAX];
+    uint8_t source[YJC_MODEL_CHANNELS];
+    int8_t invert[YJC_MODEL_CHANNELS];
+    int16_t trim[YJC_MODEL_CHANNELS];
+    uint16_t min_us[YJC_MODEL_CHANNELS];
+    uint16_t max_us[YJC_MODEL_CHANNELS];
+    uint16_t expo[YJC_MODEL_CHANNELS];
+    uint16_t failsafe_us[YJC_MODEL_CHANNELS];
+} yjc_model_v2_t;
+
+typedef struct {
+    uint32_t magic;
+    uint16_t ver;
+    uint8_t count;
+    uint8_t cur;
+    yjc_model_v2_t list[YJC_MODEL_MAX];
+} model_blob_v2_t;
 
 static model_blob_t s_db = {.magic = MODEL_BLOB_MAGIC, .ver = MODEL_BLOB_VER};
 
@@ -156,6 +177,11 @@ static esp_err_t db_store(void)
     return err;
 }
 
+static bool blob_header_valid(uint32_t magic, uint16_t ver, uint8_t count, uint8_t cur, uint16_t expected_ver)
+{
+    return magic == MODEL_BLOB_MAGIC && ver == expected_ver && count >= 1u && count <= YJC_MODEL_MAX && cur < count;
+}
+
 static esp_err_t db_load(void)
 {
     nvs_handle_t h;
@@ -166,10 +192,39 @@ static esp_err_t db_load(void)
     model_blob_t tmp;
     size_t len = sizeof(tmp);
     err = nvs_get_blob(h, MODEL_NVS_KEY, &tmp, &len);
-    nvs_close(h);
-    if (err == ESP_OK && len == sizeof(tmp) && tmp.magic == MODEL_BLOB_MAGIC && tmp.ver == MODEL_BLOB_VER &&
-        tmp.count >= 1u && tmp.count <= YJC_MODEL_MAX && tmp.cur < tmp.count) {
+    if (err == ESP_OK && len == sizeof(tmp) &&
+        blob_header_valid(tmp.magic, tmp.ver, tmp.count, tmp.cur, MODEL_BLOB_VER)) {
+        nvs_close(h);
         s_db = tmp;
+        return ESP_OK;
+    }
+
+    /* v2 -> v3 迁移：保留模型实例，绑定信息初始为未绑定 */
+    model_blob_v2_t old;
+    size_t old_len = sizeof(old);
+    err = nvs_get_blob(h, MODEL_NVS_KEY, &old, &old_len);
+    nvs_close(h);
+    if (err == ESP_OK && old_len == sizeof(old) && blob_header_valid(old.magic, old.ver, old.count, old.cur, 2u)) {
+        memset(&s_db, 0, sizeof(s_db));
+        s_db.magic = MODEL_BLOB_MAGIC;
+        s_db.ver = MODEL_BLOB_VER;
+        s_db.count = old.count;
+        s_db.cur = old.cur;
+        for (uint8_t i = 0; i < old.count; i++) {
+            yjc_model_t *dst = &s_db.list[i];
+            const yjc_model_v2_t *src = &old.list[i];
+            dst->tpl = src->tpl;
+            memcpy(dst->name, src->name, sizeof(dst->name));
+            memcpy(dst->source, src->source, sizeof(dst->source));
+            memcpy(dst->invert, src->invert, sizeof(dst->invert));
+            memcpy(dst->trim, src->trim, sizeof(dst->trim));
+            memcpy(dst->min_us, src->min_us, sizeof(dst->min_us));
+            memcpy(dst->max_us, src->max_us, sizeof(dst->max_us));
+            memcpy(dst->expo, src->expo, sizeof(dst->expo));
+            memcpy(dst->failsafe_us, src->failsafe_us, sizeof(dst->failsafe_us));
+        }
+        (void)db_store();
+        ESP_LOGI(TAG, "model blob migrated v2 -> v3");
         return ESP_OK;
     }
     return ESP_ERR_NOT_FOUND;
@@ -337,4 +392,53 @@ bool yjc_model_apply_channels(uint16_t us_out[YJC_MODEL_CHANNELS])
 esp_err_t yjc_model_save(void)
 {
     return db_store();
+}
+
+bool yjc_model_binding_get(uint8_t idx, yjc_model_binding_t *out)
+{
+    if (out != NULL) {
+        memset(out, 0, sizeof(*out));
+    }
+    if (idx >= s_db.count) {
+        return false;
+    }
+    const yjc_model_t *m = &s_db.list[idx];
+    if (out != NULL && m->bound) {
+        out->bound = true;
+        memcpy(out->addr, m->bind_addr, sizeof(out->addr));
+        out->seed = m->bind_seed;
+    }
+    return m->bound != 0;
+}
+
+esp_err_t yjc_model_binding_set(uint8_t idx, const uint8_t addr[YJ_LINK_ADDR_LEN], uint32_t seed)
+{
+    if (idx >= s_db.count || addr == NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    yjc_model_t backup = s_db.list[idx];
+    s_db.list[idx].bound = 1u;
+    memcpy(s_db.list[idx].bind_addr, addr, sizeof(s_db.list[idx].bind_addr));
+    s_db.list[idx].bind_seed = seed;
+    esp_err_t err = db_store();
+    if (err != ESP_OK) {
+        s_db.list[idx] = backup;
+    }
+    return err;
+}
+
+esp_err_t yjc_model_binding_clear(uint8_t idx)
+{
+    if (idx >= s_db.count) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    yjc_model_t backup = s_db.list[idx];
+    s_db.list[idx].bound = 0u;
+    memset(s_db.list[idx].bind_addr, 0, sizeof(s_db.list[idx].bind_addr));
+    s_db.list[idx].bind_seed = 0u;
+    esp_err_t err = db_store();
+    if (err != ESP_OK) {
+        s_db.list[idx] = backup;
+    }
+    return err;
 }
