@@ -70,7 +70,7 @@ const yjc_model_t *yjc_model_current(void);
 /** 选择当前模型（越界返回错误）。 */
 esp_err_t yjc_model_select(uint8_t idx);
 
-/** 按模板创建实例；name 为 NULL 时自动命名（模板名 + 序号）。 */
+/** 按模板创建实例；name 为 NULL 时自动命名（模板名 + 两位序号，按模板取表内未用最小编号）。 */
 esp_err_t yjc_model_create(uint8_t tpl, const char *name, uint8_t *out_idx);
 
 /** 删除实例（至少保留 1 个；当前模型被删则自动切到 0）。 */

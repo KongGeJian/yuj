@@ -42,12 +42,17 @@ static ui_mode_t s_mode = MODE_MAIN_A;
 static ui_mode_t s_main_mode = MODE_MAIN_A; /* 最近一次停留的 A/B 主界面，供菜单 View 直达 */
 static uint8_t s_menu_page;
 static uint8_t s_level2_page;
-static uint8_t s_model_view; /* 0 主 / 1 列表 / 2 模板 / 3 设置 */
+static uint8_t s_model_view; /* 0 主 / 1 列表 / 2 模板 / 3 设置 / 4 重命名 */
 static uint8_t s_model_sel;
 static uint8_t s_model_back_sel; /* 返回模型管理主视图时恢复的焦点行 */
-static uint8_t s_ms_tab;         /* 模型设置页签：0 通道 / 1 失控 / 2 输出 / 3 绑定 */
-static uint8_t s_ms_ch;          /* 模型设置当前通道 0..11 */
-static bool s_ms_edit;           /* 模型设置编辑态 */
+#define MODEL_RENAME_ROWS 5u
+#define MODEL_RENAME_COLS 8u
+static char s_model_rename_buf[YJC_MODEL_NAME_MAX];
+static uint8_t s_model_rename_row;
+static uint8_t s_model_rename_col;
+static uint8_t s_ms_tab; /* 模型设置页签：0 通道 / 1 失控 / 2 输出 / 3 绑定 */
+static uint8_t s_ms_ch;  /* 模型设置当前通道 0..11 */
+static bool s_ms_edit;   /* 模型设置编辑态 */
 static lv_obj_t *s_l2_rows[8];
 static uint8_t s_l2_row_count;
 
@@ -208,6 +213,7 @@ static uint8_t s_led_bri = YJC_LED_BRI_MID;
 static uint32_t s_refresh_s;
 static uint16_t s_bl_timeout_s; /* 0=关 */
 static int64_t s_last_activity_us;
+static bool s_bl_sleeping; /* 背光超时息屏；任意键先唤醒不触发动作 */
 #define FAULT_LOG_CAP 16
 static char s_log[FAULT_LOG_CAP][48];
 static uint8_t s_log_n;
@@ -778,6 +784,83 @@ static void model_settings_build(lv_obj_t *parent)
     }
 }
 
+static const char *const k_rename_keys[MODEL_RENAME_ROWS] = {
+    "ABCDEFGH", "IJKLMNOP", "QRSTUVWX", "YZ012345", "6789 _-.",
+};
+
+static void model_rename_build(lv_obj_t *parent)
+{
+    char shown[YJC_MODEL_NAME_MAX + 4];
+    lv_snprintf(shown, sizeof(shown), "%s", s_model_rename_buf[0] != '\0' ? s_model_rename_buf : "_");
+    lv_obj_t *nl = text(parent, shown, UI_COLOR_ACCENT);
+    lv_obj_set_pos(nl, 12, 30);
+    lv_obj_t *l1 = text(parent, "↑↓←→ 选字  A 输入", UI_COLOR_TEXT2);
+    lv_obj_set_pos(l1, 12, 52);
+    lv_obj_t *l2 = text(parent, "Y 删除  X 保存  B 取消", UI_COLOR_TEXT2);
+    lv_obj_set_pos(l2, 12, 70);
+    for (uint8_t r = 0; r < MODEL_RENAME_ROWS; r++) {
+        for (uint8_t c = 0; c < MODEL_RENAME_COLS; c++) {
+            const bool sel = (r == s_model_rename_row && c == s_model_rename_col);
+            lv_obj_t *key = plain(parent, sel ? UI_COLOR_SEL : UI_COLOR_CARD, 4);
+            lv_obj_set_size(key, 26, 24);
+            lv_obj_set_pos(key, 9 + c * 28, 94 + r * 28);
+            lv_obj_set_style_border_width(key, 1, 0);
+            lv_obj_set_style_border_color(key, ui_color(UI_COLOR_BORDER), 0);
+            char ch = k_rename_keys[r][c];
+            lv_obj_t *kl = text(key, ch == ' ' ? "空" : (char[]){ch, '\0'}, UI_COLOR_TEXT);
+            lv_obj_center(kl);
+        }
+    }
+}
+
+static bool model_rename_key(uint8_t key_id)
+{
+    if (key_id == YJC_KEY_DOWN_ID) {
+        s_model_rename_row = (uint8_t)((s_model_rename_row + 1u) % MODEL_RENAME_ROWS);
+    } else if (key_id == YJC_KEY_UP_ID) {
+        s_model_rename_row = (uint8_t)((s_model_rename_row + MODEL_RENAME_ROWS - 1u) % MODEL_RENAME_ROWS);
+    } else if (key_id == YJC_KEY_RIGHT_ID) {
+        s_model_rename_col = (uint8_t)((s_model_rename_col + 1u) % MODEL_RENAME_COLS);
+    } else if (key_id == YJC_KEY_LEFT_ID) {
+        s_model_rename_col = (uint8_t)((s_model_rename_col + MODEL_RENAME_COLS - 1u) % MODEL_RENAME_COLS);
+    } else if (key_id == YJC_KEY_A_ID) {
+        size_t len = strlen(s_model_rename_buf);
+        if (len + 1u < sizeof(s_model_rename_buf)) {
+            s_model_rename_buf[len] = k_rename_keys[s_model_rename_row][s_model_rename_col];
+            s_model_rename_buf[len + 1u] = '\0';
+        }
+    } else if (key_id == YJC_KEY_Y_ID) {
+        size_t len = strlen(s_model_rename_buf);
+        while (len > 0u && ((unsigned char)s_model_rename_buf[len - 1u] & 0xC0u) == 0x80u) {
+            len--;
+        }
+        if (len > 0u) {
+            s_model_rename_buf[len - 1u] = '\0';
+        }
+    } else if (key_id == YJC_KEY_X_ID) {
+        if (s_model_rename_buf[0] != '\0') {
+            yjc_model_t *m = yjc_model_edit(s_model_sel);
+            if (m != NULL) {
+                lv_snprintf(m->name, sizeof(m->name), "%s", s_model_rename_buf);
+                if (yjc_model_save() == ESP_OK) {
+                    log_add("操作: 模型重命名");
+                }
+            }
+            s_model_view = 1;
+            model_page_build();
+        }
+        return true;
+    } else if (key_id == YJC_KEY_B_ID) {
+        s_model_view = 1;
+        model_page_build();
+        return true;
+    } else {
+        return true;
+    }
+    model_page_build();
+    return true;
+}
+
 static void model_page_build(void)
 {
     if (s_level2 != NULL) {
@@ -797,6 +880,10 @@ static void model_page_build(void)
         navbar(s_level2, "/ 模型列表");
     } else if (s_model_view == 2) {
         navbar(s_level2, "/ 新建模型");
+    } else if (s_model_view == 4) {
+        navbar(s_level2, "/ 模型列表 / 重命名");
+        model_rename_build(s_level2);
+        return;
     } else {
         navbar(s_level2, "/ 模型设置");
         model_settings_build(s_level2);
@@ -1064,6 +1151,9 @@ static bool model_settings_key(uint8_t key_id)
 /* 模型管理页按键；返回 true 表示已处理 */
 static bool model_page_key(uint8_t key_id)
 {
+    if (s_model_view == 4u) {
+        return model_rename_key(key_id);
+    }
     if (s_model_view == 3u) {
         return model_settings_key(key_id);
     }
@@ -1124,11 +1214,12 @@ static bool model_page_key(uint8_t key_id)
                 log_add("操作: 删除模型");
             }
         } else {
-            yjc_model_t *m = yjc_model_edit(s_model_sel);
+            const yjc_model_t *m = yjc_model_at(s_model_sel);
             if (m != NULL) {
-                lv_snprintf(m->name, sizeof(m->name), "%s %02u", yjc_model_template_name(m->tpl),
-                            (unsigned)((s_model_sel + 2u) % 99u));
-                (void)yjc_model_save();
+                lv_snprintf(s_model_rename_buf, sizeof(s_model_rename_buf), "%s", m->name);
+                s_model_rename_row = 0;
+                s_model_rename_col = 0;
+                s_model_view = 4;
             }
         }
         if (s_model_sel >= yjc_model_count()) {
@@ -1173,6 +1264,11 @@ static lv_obj_t *page_row_at(lv_obj_t *parent, int y, const char *label, const c
 static lv_obj_t *page_row(lv_obj_t *parent, uint8_t idx, const char *label, const char *value, bool sel, int top)
 {
     return page_row_at(parent, top + idx * 34, label, value, sel);
+}
+
+static void log_clear(void)
+{
+    s_log_n = 0u;
 }
 
 static void log_add(const char *what)
@@ -2449,6 +2545,9 @@ static const char *settings_hint(void)
     if (s_set_view == 6u) {
         return "A 确认  B 取消";
     }
+    if (s_set_view == 7u) {
+        return "X 清空  B 返回";
+    }
     return "B 返回";
 }
 
@@ -2679,6 +2778,11 @@ static bool settings_page_key(uint8_t key_id)
     if (s_set_view == 4u) {
         return about_key(key_id);
     }
+    if (s_set_view == 7u && key_id == YJC_KEY_X_ID) {
+        log_clear();
+        settings_page_build();
+        return true;
+    }
     if (key_id == YJC_KEY_DOWN_ID || key_id == YJC_KEY_UP_ID) {
         if (s_set_count > 0u) {
             if (key_id == YJC_KEY_DOWN_ID) {
@@ -2721,6 +2825,8 @@ static bool settings_page_key(uint8_t key_id)
             if (s_set_sel == 0) {
                 s_backlight = !s_backlight;
                 (void)io_backlight_set(s_backlight);
+                s_last_activity_us = esp_timer_get_time();
+                s_bl_sleeping = false;
             } else if (s_set_sel == 1) {
                 s_bl_timeout_s = (s_bl_timeout_s == 0u) ? 30u : ((s_bl_timeout_s == 30u) ? 60u : 0u);
                 cfg_set_u8("blto", s_bl_timeout_s == 0u ? 0u : (s_bl_timeout_s == 30u ? 30u : 60u));
@@ -2895,20 +3001,9 @@ static void on_log_event(void *arg, esp_event_base_t base, int32_t event_id, voi
 {
     (void)arg;
     (void)data;
-    if (base == YJC_EVENT_LINK) {
-        if (event_id == YJC_LINK_DOWN) {
-            log_add("故障: 链路断开");
-        } else if (event_id == YJC_BIND_OK) {
-            log_add("操作: 绑定成功");
-        } else {
-            log_add("故障: 绑定超时");
-        }
-    } else if (base == YJC_EVENT_POWER) {
-        if (event_id == YJC_BATT_LOW) {
-            log_add("故障: 电池低");
-        } else if (event_id == YJC_BATT_CRITICAL) {
-            log_add("故障: 电池严重低");
-        }
+    /* 只记录不可自恢复的故障与关键操作；链路断开/重连、绑定超时、低电告警不记。 */
+    if (base == YJC_EVENT_LINK && event_id == YJC_BIND_OK) {
+        log_add("操作: 绑定成功");
     } else if (base == YJC_EVENT_INPUT && event_id == YJC_INPUT_FAULT) {
         log_add("故障: 输入故障");
     }
@@ -2936,7 +3031,6 @@ void ui_pages_init(void)
     yjc_feedback_set_mute(s_muted);
     yjc_feedback_set_key_beep(s_beep);
     (void)esp_event_handler_register(YJC_EVENT_LINK, ESP_EVENT_ANY_ID, on_log_event, NULL);
-    (void)esp_event_handler_register(YJC_EVENT_POWER, ESP_EVENT_ANY_ID, on_log_event, NULL);
     (void)esp_event_handler_register(YJC_EVENT_INPUT, ESP_EVENT_ANY_ID, on_log_event, NULL);
     lv_obj_t *scr = lv_scr_act();
     lv_obj_set_style_bg_color(scr, ui_color(UI_COLOR_BG), 0);
@@ -2988,10 +3082,11 @@ static void backlight_activity(void)
 
 void ui_pages_tick(void)
 {
-    if (s_bl_timeout_s > 0u) {
+    if (s_bl_timeout_s > 0u && !s_bl_sleeping) {
         int64_t idle_us = esp_timer_get_time() - s_last_activity_us;
         if (idle_us > (int64_t)s_bl_timeout_s * 1000000) {
             (void)io_backlight_set(false);
+            s_bl_sleeping = true;
         }
     }
     if (s_mode == MODE_LEVEL2 && s_level2_page == 4) {
@@ -3150,6 +3245,15 @@ static void go_menu_root(void)
 
 void ui_pages_key(uint8_t key_id, int event_id)
 {
+    /* 息屏后首键只唤醒背光，不触发页面动作；长按/抬键事件一并忽略。 */
+    if (s_bl_sleeping) {
+        if (event_id != YJC_KEY_DOWN) {
+            return;
+        }
+        s_bl_sleeping = false;
+        backlight_activity();
+        return;
+    }
     /* 按键矩阵测试为模态页：吞掉全部按键事件，长按 Menu 退出 */
     if (s_mode == MODE_LEVEL2 && s_level2_page == 4 && s_set_view == 1 && s_diag_state == DIAG_STATE_KEYS) {
         if (event_id == YJC_KEY_DOWN) {
@@ -3253,7 +3357,9 @@ void ui_pages_key(uint8_t key_id, int event_id)
             break;
         }
         if (s_level2_page == 0 && model_page_key(key_id)) {
-            if (s_model_view == 3u) {
+            if (s_model_view == 4u) {
+                ui_hint_show("A 输入  Y 删除  X 保存  B 取消");
+            } else if (s_model_view == 3u) {
                 if (s_ms_tab == 3u) {
                     ui_hint_show("←→ 页签  ↑↓ 选择  A 执行  B 返回");
                 } else if (s_ms_tab == 2u) {
@@ -3261,8 +3367,10 @@ void ui_pages_key(uint8_t key_id, int event_id)
                 } else {
                     ui_hint_show(s_ms_edit ? "←→ 调整  A 确认" : "←→ 页签  ↑↓ 选择  A 编辑  B 返回");
                 }
+            } else if (s_model_view == 1u) {
+                ui_hint_show("↑↓ A 切换  X 删除  Y 重命名  B 返回");
             } else {
-                ui_hint_show(s_model_view == 0 ? "↑↓ 选择  A 进入  B 返回" : "↑↓ 选择  A 确认  B 返回");
+                ui_hint_show("↑↓ 选择  A 确认  B 返回");
             }
             break;
         }

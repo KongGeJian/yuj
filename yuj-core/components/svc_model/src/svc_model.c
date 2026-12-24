@@ -163,10 +163,27 @@ static void template_defaults(uint8_t tpl, yjc_model_t *m)
     }
 }
 
-static void default_name(uint8_t tpl, uint8_t idx, char *out, size_t len)
+static bool name_in_use(const char *name)
+{
+    for (uint8_t i = 0; i < s_db.count; i++) {
+        if (strcmp(s_db.list[i].name, name) == 0) {
+            return true;
+        }
+    }
+    return false;
+}
+
+/* 按模板各自编号（01 起），取当前表内未使用的最小编号，避免删改后撞号。 */
+static void default_name(uint8_t tpl, char *out, size_t len)
 {
     const char *t = yjc_model_template_name(tpl);
-    snprintf(out, len, "%s %02u", t, (unsigned)idx + 1u);
+    for (unsigned n = 1u; n <= 99u; n++) {
+        snprintf(out, len, "%s %02u", t, n);
+        if (!name_in_use(out)) {
+            return;
+        }
+    }
+    snprintf(out, len, "%s %02u", t, (unsigned)((s_db.count % 99u) + 1u));
 }
 
 static esp_err_t db_store(void)
@@ -246,10 +263,11 @@ esp_err_t yjc_model_init(void)
     memset(&s_db, 0, sizeof(s_db));
     s_db.magic = MODEL_BLOB_MAGIC;
     s_db.ver = MODEL_BLOB_VER;
-    s_db.count = 1;
+    s_db.count = 0;
     s_db.cur = 0;
     template_defaults(YJC_TPL_MULTIROTOR, &s_db.list[0]);
-    default_name(YJC_TPL_MULTIROTOR, 0, s_db.list[0].name, sizeof(s_db.list[0].name));
+    default_name(YJC_TPL_MULTIROTOR, s_db.list[0].name, sizeof(s_db.list[0].name));
+    s_db.count = 1;
     (void)db_store();
     ESP_LOGI(TAG, "default model created");
     return ESP_OK;
@@ -303,7 +321,7 @@ esp_err_t yjc_model_create(uint8_t tpl, const char *name, uint8_t *out_idx)
     if (name != NULL && name[0] != '\0') {
         strncpy(s_db.list[idx].name, name, YJC_MODEL_NAME_MAX - 1u);
     } else {
-        default_name(tpl, idx, s_db.list[idx].name, sizeof(s_db.list[idx].name));
+        default_name(tpl, s_db.list[idx].name, sizeof(s_db.list[idx].name));
     }
     s_db.count++;
     esp_err_t err = db_store();
