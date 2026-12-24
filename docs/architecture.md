@@ -60,7 +60,7 @@ HAL层     radio │ display(esp_lcd抽象) │ adc(ADS7828) │ io(TCA9555) │
 | bootloader + otadata | ~60KB | |
 | ota_0 / ota_1 | 各 3MB | 双分区 OTA（WiFi 无线升级预留） |
 | NVS | 96KB | 设置、模型实例（含逐模型绑定）（schema 版本迁移，升级保留数据） |
-| assets (LittleFS) | ~9MB | 字体、WAV 音效、游戏素材、天气图标 |
+| assets (SPIFFS) | ~9MB | 运行期资源预留（WAV 音效、游戏素材、天气图标；UI 字体/图标当前编入 app） |
 | coredump | 64KB | 崩溃转储（开发期） |
 
 PSRAM 8MB：LVGL 双帧缓冲（~300KB）+ 游戏画面/大图缓存。
@@ -107,6 +107,7 @@ PSRAM 8MB：LVGL 双帧缓冲（~300KB）+ 游戏画面/大图缓存。
  5 系统设置 ─┬ 设备检查&校准（设备列表 → 设备详情 → 检查/测试 或 校准向导；原 self-test 能力并入）
              ├ WiFi、蓝牙设置
              ├ 显示设置（分组：显示[屏背光/屏背光超时/LOGO RGB 灯/LOGO RGB 亮度]、反馈[震动静音/按键音]、其他[新手友好/DEBUG页面]）
+             ├ 存储空间（当前/备用 OTA 固件、NVS、资源区、Coredump、内部 RAM/PSRAM 用量）
              ├ 故障日志（故障与操作记录）
              ├ 恢复出厂
              └ 关于（非运行态信息：产品/设备标识/固件与构建编号/协议版本/UI 组件/屏幕/服务支持）

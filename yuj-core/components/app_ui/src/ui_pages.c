@@ -59,7 +59,7 @@ static void model_page_tick(void);
 static void log_add(const char *what);
 
 /* 系统设置页 */
-static uint8_t s_set_view; /* 0 主 / 1 设备检查&校准 / 3 显示 / 4 关于 / 6 复位确认 / 7 故障日志 */
+static uint8_t s_set_view; /* 0 主 / 1 设备检查&校准 / 3 显示 / 4 关于 / 5 存储空间 / 6 复位确认 / 7 故障日志 */
 static uint8_t s_set_sel;
 static uint8_t s_set_back_sel; /* 返回系统设置主视图时恢复的焦点行 */
 static lv_obj_t *s_set_rows[8];
@@ -2359,6 +2359,14 @@ static bool about_key(uint8_t key_id)
     return true;
 }
 
+static void fmt_mb_pair(char *out, size_t len, uint32_t used, uint32_t total)
+{
+    uint64_t u100 = (uint64_t)used * 100u / (1024u * 1024u);
+    uint64_t t100 = (uint64_t)total * 100u / (1024u * 1024u);
+    lv_snprintf(out, len, "%u.%02u/%u.%02uMB", (unsigned)(u100 / 100u), (unsigned)(u100 % 100u),
+                (unsigned)(t100 / 100u), (unsigned)(t100 % 100u));
+}
+
 static const char *settings_hint(void)
 {
     if (s_set_view == 0u) {
@@ -2435,6 +2443,9 @@ static const char *settings_hint(void)
     if (s_set_view == 4u) {
         return "↑↓ 滚动  B 返回";
     }
+    if (s_set_view == 5u) {
+        return "B 返回";
+    }
     if (s_set_view == 6u) {
         return "A 确认  B 取消";
     }
@@ -2486,6 +2497,8 @@ static void settings_page_build(void)
         path = "/ 显示设置";
     } else if (s_set_view == 4u) {
         path = "/ 关于";
+    } else if (s_set_view == 5u) {
+        path = "/ 存储空间";
     } else if (s_set_view == 6u) {
         path = "/ 恢复出厂";
     } else if (s_set_view == 7u) {
@@ -2527,6 +2540,8 @@ static void settings_page_build(void)
         lv_snprintf(values[n++], 24, ">");
         lv_snprintf(labels[n], 40, "显示设置");
         lv_snprintf(values[n++], 24, ">");
+        lv_snprintf(labels[n], 40, "存储空间");
+        lv_snprintf(values[n++], 24, ">");
         lv_snprintf(labels[n], 40, "故障日志");
         lv_snprintf(values[n++], 24, ">");
         lv_snprintf(labels[n], 40, "恢复出厂");
@@ -2556,6 +2571,29 @@ static void settings_page_build(void)
         lv_snprintf(values[n++], 24, "%s", s_newbie ? "开" : "关");
         lv_snprintf(labels[n], 40, "DEBUG页面");
         lv_snprintf(values[n++], 24, "%s", s_debug_page ? "开" : "关");
+    } else if (s_set_view == 5) {
+        yjc_storage_usage_t u;
+        if (yjc_storage_get_usage(&u) == ESP_OK) {
+            lv_snprintf(labels[n], 40, "当前 %s", u.active_slot);
+            fmt_mb_pair(values[n++], 24, u.app_used, u.app_total);
+            lv_snprintf(labels[n], 40, "备用 %s", u.other_slot);
+            fmt_mb_pair(values[n++], 24, u.other_used, u.other_total);
+            lv_snprintf(labels[n], 40, "NVS");
+            lv_snprintf(values[n++], 24, "%u%% %u/%u", (unsigned)u.nvs_pct, (unsigned)u.nvs_used_entries,
+                        (unsigned)u.nvs_total_entries);
+            uint64_t a100 = (uint64_t)u.assets_total * 100u / (1024u * 1024u);
+            lv_snprintf(labels[n], 40, "资源区");
+            lv_snprintf(values[n++], 24, "预留%u.%02uMB", (unsigned)(a100 / 100u), (unsigned)(a100 % 100u));
+            lv_snprintf(labels[n], 40, "Coredump");
+            lv_snprintf(values[n++], 24, "%s", u.coredump_enabled ? "启用" : "未启用");
+            lv_snprintf(labels[n], 40, "内部RAM");
+            lv_snprintf(values[n++], 24, "%u/%uKB", (unsigned)((u.ram_used + 512u) / 1024u),
+                        (unsigned)((u.ram_total + 512u) / 1024u));
+            lv_snprintf(labels[n], 40, "PSRAM");
+            fmt_mb_pair(values[n++], 24, u.psram_used, u.psram_total);
+        } else {
+            lv_snprintf(labels[n++], 40, "读取失败");
+        }
     } else if (s_set_view == 6) {
         lv_snprintf(labels[n++], 40, "清模型/绑定/校准?");
         lv_snprintf(labels[n++], 40, "A 确认  B 取消");
@@ -2568,7 +2606,8 @@ static void settings_page_build(void)
             lv_snprintf(labels[n++], 40, "暂无记录");
         }
     }
-    s_set_count = n;
+    const bool selectable = (s_set_view != 5u);
+    s_set_count = selectable ? n : 0u;
     if (s_set_sel >= n) {
         s_set_sel = 0;
     }
@@ -2589,7 +2628,7 @@ static void settings_page_build(void)
         }
     } else {
         for (uint8_t i = 0; i < n; i++) {
-            s_set_rows[i] = page_row(s_level2, i, labels[i], values[i], i == s_set_sel, row_top);
+            s_set_rows[i] = page_row(s_level2, i, labels[i], values[i], selectable && i == s_set_sel, row_top);
         }
     }
 }
@@ -2653,7 +2692,7 @@ static bool settings_page_key(uint8_t key_id)
     }
     if (key_id == YJC_KEY_A_ID) {
         if (s_set_view == 0) {
-            if (s_set_sel <= 4u) {
+            if (s_set_sel <= 5u) {
                 s_set_back_sel = s_set_sel;
             }
             if (s_set_sel == 0) {
@@ -2668,10 +2707,12 @@ static bool settings_page_key(uint8_t key_id)
             } else if (s_set_sel == 1) {
                 s_set_view = 3;
             } else if (s_set_sel == 2) {
-                s_set_view = 7;
+                s_set_view = 5;
             } else if (s_set_sel == 3) {
-                s_set_view = 6;
+                s_set_view = 7;
             } else if (s_set_sel == 4) {
+                s_set_view = 6;
+            } else if (s_set_sel == 5) {
                 s_set_view = 4;
             }
             s_set_sel = 0;
