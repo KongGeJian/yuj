@@ -50,43 +50,80 @@ esp_err_t yjc_audio_init(void)
     return ESP_OK;
 }
 
-esp_err_t audio_tone(uint32_t freq_hz, uint32_t duration_ms)
+static esp_err_t audio_write_chunk(uint32_t frames)
 {
-    if (!s_tx) {
+    size_t written = 0;
+    return i2s_channel_write(s_tx, s_frames, frames * 2u * sizeof(int16_t), &written, 1000);
+}
+
+static esp_err_t audio_tone_stream(uint32_t freq_hz, uint32_t on_ms, uint32_t gap_ms, uint32_t count)
+{
+    if (s_tx == NULL) {
         return ESP_ERR_INVALID_STATE;
     }
-    const uint32_t total_frames = (AUDIO_SAMPLE_RATE * duration_ms) / 1000;
-    uint32_t sent = 0;
+    if (freq_hz == 0u || freq_hz >= AUDIO_SAMPLE_RATE / 2u || count == 0u) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    const uint32_t on_frames = (AUDIO_SAMPLE_RATE * on_ms) / 1000u;
+    const uint32_t gap_frames = (AUDIO_SAMPLE_RATE * gap_ms) / 1000u;
+    if (on_frames == 0u) {
+        return ESP_ERR_INVALID_ARG;
+    }
     const float two_pi = 2.0f * (float)M_PI;
     const float phase_step = two_pi * (float)freq_hz / (float)AUDIO_SAMPLE_RATE;
     float phase = 0.0f;
-
-    while (sent < total_frames) {
-        uint32_t chunk = total_frames - sent;
-        if (chunk > AUDIO_FRAMES_PER_CHUNK) {
-            chunk = AUDIO_FRAMES_PER_CHUNK;
-        }
-        for (uint32_t i = 0; i < chunk; i++) {
+    uint32_t chunk = 0u;
+    for (uint32_t rep = 0u; rep < count; rep++) {
+        for (uint32_t i = 0u; i < on_frames; i++) {
             int16_t sample = (int16_t)(AUDIO_AMPLITUDE * sinf(phase));
             phase += phase_step;
             if (phase >= two_pi) {
                 phase -= two_pi;
             }
-            s_frames[i * 2] = sample;
-            s_frames[i * 2 + 1] = sample;
+            s_frames[chunk * 2] = sample;
+            s_frames[chunk * 2 + 1] = sample;
+            if (++chunk == AUDIO_FRAMES_PER_CHUNK) {
+                ESP_RETURN_ON_ERROR(audio_write_chunk(chunk), TAG, "i2s write");
+                chunk = 0u;
+            }
         }
-        size_t written = 0;
-        ESP_RETURN_ON_ERROR(i2s_channel_write(s_tx, s_frames, chunk * 2 * sizeof(int16_t), &written, 1000), TAG,
-                            "i2s write");
-        sent += chunk;
+        if (rep + 1u < count) {
+            for (uint32_t i = 0u; i < gap_frames; i++) {
+                s_frames[chunk * 2] = 0;
+                s_frames[chunk * 2 + 1] = 0;
+                if (++chunk == AUDIO_FRAMES_PER_CHUNK) {
+                    ESP_RETURN_ON_ERROR(audio_write_chunk(chunk), TAG, "i2s write");
+                    chunk = 0u;
+                }
+            }
+        }
+    }
+    if (chunk > 0u) {
+        ESP_RETURN_ON_ERROR(audio_write_chunk(chunk), TAG, "i2s write");
     }
     return ESP_OK;
 }
 
-esp_err_t audio_melody(void)
+esp_err_t audio_tone(uint32_t freq_hz, uint32_t duration_ms)
 {
-    ESP_RETURN_ON_ERROR(audio_tone(523, 150), TAG, "do");
-    ESP_RETURN_ON_ERROR(audio_tone(659, 150), TAG, "re");
-    ESP_RETURN_ON_ERROR(audio_tone(784, 300), TAG, "mi");
+    return audio_tone_stream(freq_hz, duration_ms, 0u, 1u);
+}
+
+esp_err_t audio_play_tones(const uint16_t *seq)
+{
+    if (seq == NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    for (const uint16_t *t = seq; t[0] != 0u; t += 2u) {
+        if (t[1] == 0u) {
+            break;
+        }
+        ESP_RETURN_ON_ERROR(audio_tone((uint32_t)t[0], (uint32_t)t[1]), TAG, "tone");
+    }
     return ESP_OK;
+}
+
+esp_err_t audio_tone_repeat(uint32_t freq_hz, uint32_t on_ms, uint32_t gap_ms, uint32_t count)
+{
+    return audio_tone_stream(freq_hz, on_ms, gap_ms, count);
 }

@@ -8,21 +8,9 @@
 
 - [ ] **链路原型验证**：yuj-core 不搭面包板，按 datasheet 直投 PCB（打样前做好校验/核算/审查）；yuj-rx 用 F103 最小系统板 + E01 面包板联动验证；core 侧验收口径 = **250Hz 稳定 + failsafe 可靠**（PRD-stage-1 §4）。**rx P2–P5 已实现（rx-software @4092248）、core 链路占位已接入（2026-12-11）；待 joint 双板实测 250Hz/心跳/failsafe/绑定**
 
-### 1.2. 硬件
+### 1.2. 首件验证
 
-- [ ] **实物到货/原型实测挂账**：统一见 §1.3「首件/固件验证」。
-
-### 1.3. 首件/固件验证（首版硬件到货后）
-
-> review 已关闭但必须在首件上验证的项；逐项打勾，结果回写 parts.md/pcb.md/system-design.md，完成一项按 todo 生命周期删除。
->
-> **验收清单（统一入口，按作用域拆分）**：遥控端 [yuj-core/docs/acceptance-checklist.md](../yuj-core/docs/acceptance-checklist.md)；接收机 [yuj-rx/docs/acceptance-checklist.md](../yuj-rx/docs/acceptance-checklist.md)；双板联调 [acceptance-checklist.md](acceptance-checklist.md)。清单项与本台账同生命周期。
-
-- [ ] **IP2326 LED 感知**：pin6 亮时高电平、Q7 AO3400 栅压/导通；TCA P1_2 低（慢充）/高（灭）；闪烁可被 1.5s 窗口识别
-- [ ] **TCA 状态节点电压**：IP LED(P1_2)/PG(P1_3) 各态 ≤3.3V；CHRG 空闲时 LED2 不微亮（2026-12-23：快充 CHRG P1_1≈700mV、空闲 P1_1≈3.1V、PG≈3.25V 已测）
-- [ ] **ADS7828**：固件 `PD1=0/PD0=1`；REFIN=VDD=3.3V；CH0–5 全行程无削顶、比率测量（3.3V 变化读数不变）
-- [ ] **D4 马达续流**：Q5 漏极关断尖峰 <30V；1N5819 K→+5V/A→drain；马达无异响/复位
-- [ ] **MAX98357**：GAIN 档位选择（R35/R36 选焊）+ 喇叭 1W 音量限幅
+> 首件/固件验证项已完成（2026-12-24），结果见 [pcb.md](pcb.md) §2.3.2 / §2.4；后续新项按验收清单管理。
 
 ## 2. 延后优化项
 

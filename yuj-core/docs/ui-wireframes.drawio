@@ -1257,7 +1257,7 @@
         <mxCell id="c463" parent="1" style="rounded=1;arcSize=8;fillColor=#1E293B;strokeColor=#334155;;html=1;" value="" vertex="1">
           <mxGeometry height="31" width="224" x="46" y="2699" as="geometry" />
         </mxCell>
-        <mxCell id="c464" parent="1" style="text;fontSize=9;fontColor=#F8FAFC;align=left;verticalAlign=middle;spacing=0;;html=1;" value="显示设置" vertex="1">
+        <mxCell id="c464" parent="1" style="text;fontSize=9;fontColor=#F8FAFC;align=left;verticalAlign=middle;spacing=0;;html=1;" value="功能设置" vertex="1">
           <mxGeometry height="31" width="140" x="54" y="2699" as="geometry" />
         </mxCell>
         <mxCell id="c465" parent="1" style="text;fontSize=11;fontColor=#94A3B8;align=center;verticalAlign=middle;spacing=0;;html=1;" value="›" vertex="1">

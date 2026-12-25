@@ -50,6 +50,8 @@ static uint8_t s_model_back_sel; /* 返回模型管理主视图时恢复的焦�
 static char s_model_rename_buf[YJC_MODEL_NAME_MAX];
 static uint8_t s_model_rename_row;
 static uint8_t s_model_rename_col;
+static lv_obj_t *s_rename_cells[MODEL_RENAME_ROWS][MODEL_RENAME_COLS];
+static lv_obj_t *s_rename_name_lbl;
 static uint8_t s_ms_tab; /* 模型设置页签：0 通道 / 1 失控 / 2 输出 / 3 绑定 */
 static uint8_t s_ms_ch;  /* 模型设置当前通道 0..11 */
 static bool s_ms_edit;   /* 模型设置编辑态 */
@@ -62,15 +64,20 @@ static void settings_page_tick(void);
 static void model_page_build(void);
 static void model_page_tick(void);
 static void log_add(const char *what);
+static void row_set_selected(lv_obj_t *row, bool sel);
+static void row_set_value(lv_obj_t *row, const char *value);
+static void row_set_value_color(lv_obj_t *row, uint32_t color);
+static void model_rows_set_sel(uint8_t old_sel, uint8_t new_sel);
+static void diag_rebuild(void);
 
 /* 系统设置页 */
-static uint8_t s_set_view; /* 0 主 / 1 设备检查&校准 / 3 显示 / 4 关于 / 5 存储空间 / 6 复位确认 / 7 故障日志 */
+static uint8_t s_set_view; /* 0 主 / 1 设备检测&校准 / 3 功能 / 4 关于 / 5 存储空间 / 6 复位确认 / 7 故障日志 */
 static uint8_t s_set_sel;
 static uint8_t s_set_back_sel; /* 返回系统设置主视图时恢复的焦点行 */
 static lv_obj_t *s_set_rows[8];
 static uint8_t s_set_count;
 
-/* 设备检查&校准页：设备列表 → 设备详情 → 检查/测试 或 校准向导 */
+/* 设备检测&校准页：设备列表 → 设备详情 → 检测 或 校准向导 */
 typedef enum {
     DIAG_GROUP_INPUT = 0,
     DIAG_GROUP_DISPLAY,
@@ -135,7 +142,7 @@ static const char *const k_diag_disp_names[6] = {"红", "绿", "蓝", "白", "�
 static uint8_t s_diag_state;
 static uint8_t s_diag_sel;        /* 设备列表焦点 */
 static uint8_t s_diag_item;       /* 当前设备 */
-static uint8_t s_diag_detail_sel; /* 0 检查/测试 1 校准 */
+static uint8_t s_diag_detail_sel; /* 0 检测 1 校准 */
 static lv_obj_t *s_diag_scroll;
 static lv_obj_t *s_diag_rows[DIAG_DEV_COUNT];
 static int16_t s_diag_row_y[DIAG_DEV_COUNT];
@@ -158,9 +165,28 @@ static uint8_t s_diag_rf_config;
 static bool s_diag_rf_valid;
 static uint8_t s_diag_rgb_idx;
 static bool s_diag_rgb_active;
-static bool s_diag_speaker_tested;
-static uint8_t s_diag_motor_idx;
-static uint8_t s_diag_last_motor_pct;
+#define DIAG_TEST_PARAM_ROWS 3u
+#define DIAG_ARRAY_LEN(a)    (sizeof(a) / sizeof((a)[0]))
+static const uint8_t k_motor_speed_pct[] = {30u, 60u, 100u};
+static const uint16_t k_motor_pulse_ms[] = {100u, 200u, 400u, 800u};
+static const uint8_t k_test_count[] = {1u, 2u, 3u, 5u};
+static const uint16_t k_speaker_freq_hz[] = {500u, 1000u, 2000u, 4000u};
+static const uint16_t k_speaker_pulse_ms[] = {100u, 300u, 500u, 1000u};
+static uint8_t s_motor_speed_idx;
+static uint8_t s_motor_pulse_idx = 1u;
+static uint8_t s_motor_count_idx;
+static uint8_t s_motor_row_sel;
+static bool s_motor_tested;
+static char s_motor_last[24];
+static uint8_t s_spk_freq_idx = 1u;
+static uint8_t s_spk_pulse_idx = 1u;
+static uint8_t s_spk_count_idx;
+static uint8_t s_spk_row_sel;
+static bool s_spk_tested;
+static char s_spk_last[24];
+static lv_obj_t *s_test_rows[DIAG_TEST_PARAM_ROWS];
+static lv_obj_t *s_test_last_lbl;
+static lv_obj_t *s_test_state_lbl;
 static uint8_t s_diag_mpu_who;
 static int16_t s_diag_mpu_accel[3];
 static int16_t s_diag_mpu_off[3];
@@ -213,7 +239,8 @@ static uint8_t s_led_bri = YJC_LED_BRI_MID;
 static uint32_t s_refresh_s;
 static uint16_t s_bl_timeout_s; /* 0=关 */
 static int64_t s_last_activity_us;
-static bool s_bl_sleeping; /* 背光超时息屏；任意键先唤醒不触发动作 */
+static bool s_bl_sleeping;   /* 背光超时息屏；任意键先唤醒不触发动作 */
+static bool s_bl_lit = true; /* 缓存当前背光 GPIO 状态，避免每键重复 I2C 写 */
 #define FAULT_LOG_CAP 16
 static char s_log[FAULT_LOG_CAP][48];
 static uint8_t s_log_n;
@@ -770,6 +797,7 @@ static void model_settings_build(lv_obj_t *parent)
     if (s_model_sel >= n) {
         s_model_sel = 0;
     }
+    memset(s_l2_rows, 0, sizeof(s_l2_rows));
     for (uint8_t i = 0; i < n; i++) {
         const bool sel = (i == s_model_sel);
         lv_obj_t *row = plain(parent, sel ? UI_COLOR_SEL : UI_COLOR_CARD, 6);
@@ -781,6 +809,7 @@ static void model_settings_build(lv_obj_t *parent)
         lv_obj_align(rl, LV_ALIGN_LEFT_MID, 8, 0);
         lv_obj_t *vl = text(row, values[i], (s_ms_edit && sel) ? UI_COLOR_ACCENT : UI_COLOR_TEXT2);
         lv_obj_align(vl, LV_ALIGN_RIGHT_MID, -8, 0);
+        s_l2_rows[i] = row;
     }
 }
 
@@ -788,12 +817,19 @@ static const char *const k_rename_keys[MODEL_RENAME_ROWS] = {
     "ABCDEFGH", "IJKLMNOP", "QRSTUVWX", "YZ012345", "6789 _-.",
 };
 
+static void model_rename_refresh_name(void)
+{
+    if (s_rename_name_lbl != NULL) {
+        lv_label_set_text(s_rename_name_lbl, s_model_rename_buf[0] != '\0' ? s_model_rename_buf : "_");
+    }
+}
+
 static void model_rename_build(lv_obj_t *parent)
 {
-    char shown[YJC_MODEL_NAME_MAX + 4];
-    lv_snprintf(shown, sizeof(shown), "%s", s_model_rename_buf[0] != '\0' ? s_model_rename_buf : "_");
-    lv_obj_t *nl = text(parent, shown, UI_COLOR_ACCENT);
+    memset(s_rename_cells, 0, sizeof(s_rename_cells));
+    lv_obj_t *nl = text(parent, s_model_rename_buf[0] != '\0' ? s_model_rename_buf : "_", UI_COLOR_ACCENT);
     lv_obj_set_pos(nl, 12, 30);
+    s_rename_name_lbl = nl;
     lv_obj_t *l1 = text(parent, "↑↓←→ 选字  A 输入", UI_COLOR_TEXT2);
     lv_obj_set_pos(l1, 12, 52);
     lv_obj_t *l2 = text(parent, "Y 删除  X 保存  B 取消", UI_COLOR_TEXT2);
@@ -809,35 +845,51 @@ static void model_rename_build(lv_obj_t *parent)
             char ch = k_rename_keys[r][c];
             lv_obj_t *kl = text(key, ch == ' ' ? "空" : (char[]){ch, '\0'}, UI_COLOR_TEXT);
             lv_obj_center(kl);
+            s_rename_cells[r][c] = key;
         }
     }
 }
 
 static bool model_rename_key(uint8_t key_id)
 {
-    if (key_id == YJC_KEY_DOWN_ID) {
-        s_model_rename_row = (uint8_t)((s_model_rename_row + 1u) % MODEL_RENAME_ROWS);
-    } else if (key_id == YJC_KEY_UP_ID) {
-        s_model_rename_row = (uint8_t)((s_model_rename_row + MODEL_RENAME_ROWS - 1u) % MODEL_RENAME_ROWS);
-    } else if (key_id == YJC_KEY_RIGHT_ID) {
-        s_model_rename_col = (uint8_t)((s_model_rename_col + 1u) % MODEL_RENAME_COLS);
-    } else if (key_id == YJC_KEY_LEFT_ID) {
-        s_model_rename_col = (uint8_t)((s_model_rename_col + MODEL_RENAME_COLS - 1u) % MODEL_RENAME_COLS);
-    } else if (key_id == YJC_KEY_A_ID) {
+    if (key_id == YJC_KEY_DOWN_ID || key_id == YJC_KEY_UP_ID || key_id == YJC_KEY_RIGHT_ID ||
+        key_id == YJC_KEY_LEFT_ID) {
+        uint8_t old_row = s_model_rename_row;
+        uint8_t old_col = s_model_rename_col;
+        if (key_id == YJC_KEY_DOWN_ID) {
+            s_model_rename_row = (uint8_t)((s_model_rename_row + 1u) % MODEL_RENAME_ROWS);
+        } else if (key_id == YJC_KEY_UP_ID) {
+            s_model_rename_row = (uint8_t)((s_model_rename_row + MODEL_RENAME_ROWS - 1u) % MODEL_RENAME_ROWS);
+        } else if (key_id == YJC_KEY_RIGHT_ID) {
+            s_model_rename_col = (uint8_t)((s_model_rename_col + 1u) % MODEL_RENAME_COLS);
+        } else {
+            s_model_rename_col = (uint8_t)((s_model_rename_col + MODEL_RENAME_COLS - 1u) % MODEL_RENAME_COLS);
+        }
+        row_set_selected(s_rename_cells[old_row][old_col], false);
+        row_set_selected(s_rename_cells[s_model_rename_row][s_model_rename_col], true);
+        return true;
+    }
+    if (key_id == YJC_KEY_A_ID) {
         size_t len = strlen(s_model_rename_buf);
         if (len + 1u < sizeof(s_model_rename_buf)) {
             s_model_rename_buf[len] = k_rename_keys[s_model_rename_row][s_model_rename_col];
             s_model_rename_buf[len + 1u] = '\0';
+            model_rename_refresh_name();
         }
-    } else if (key_id == YJC_KEY_Y_ID) {
+        return true;
+    }
+    if (key_id == YJC_KEY_Y_ID) {
         size_t len = strlen(s_model_rename_buf);
         while (len > 0u && ((unsigned char)s_model_rename_buf[len - 1u] & 0xC0u) == 0x80u) {
             len--;
         }
         if (len > 0u) {
             s_model_rename_buf[len - 1u] = '\0';
+            model_rename_refresh_name();
         }
-    } else if (key_id == YJC_KEY_X_ID) {
+        return true;
+    }
+    if (key_id == YJC_KEY_X_ID) {
         if (s_model_rename_buf[0] != '\0') {
             yjc_model_t *m = yjc_model_edit(s_model_sel);
             if (m != NULL) {
@@ -850,19 +902,18 @@ static bool model_rename_key(uint8_t key_id)
             model_page_build();
         }
         return true;
-    } else if (key_id == YJC_KEY_B_ID) {
+    }
+    if (key_id == YJC_KEY_B_ID) {
         s_model_view = 1;
         model_page_build();
         return true;
-    } else {
-        return true;
     }
-    model_page_build();
     return true;
 }
 
 static void model_page_build(void)
 {
+    memset(s_l2_rows, 0, sizeof(s_l2_rows));
     if (s_level2 != NULL) {
         lv_obj_del(s_level2);
         s_level2 = NULL;
@@ -1110,12 +1161,13 @@ static bool model_settings_key(uint8_t key_id)
     }
     if (key_id == YJC_KEY_UP_ID || key_id == YJC_KEY_DOWN_ID) {
         if (rows > 0u) {
+            uint8_t old_sel = s_model_sel;
             if (key_id == YJC_KEY_DOWN_ID) {
                 s_model_sel = (uint8_t)((s_model_sel + 1u) % rows);
             } else {
                 s_model_sel = (uint8_t)((s_model_sel + rows - 1u) % rows);
             }
-            model_page_build();
+            model_rows_set_sel(old_sel, s_model_sel);
         }
         return true;
     }
@@ -1148,6 +1200,22 @@ static bool model_settings_key(uint8_t key_id)
     return true;
 }
 
+static void model_rows_set_sel(uint8_t old_sel, uint8_t new_sel)
+{
+    if (old_sel < 8u) {
+        row_set_selected(s_l2_rows[old_sel], false);
+        if (s_model_view == 3u) {
+            row_set_value_color(s_l2_rows[old_sel], UI_COLOR_TEXT2);
+        }
+    }
+    if (new_sel < 8u) {
+        row_set_selected(s_l2_rows[new_sel], true);
+        if (s_model_view == 3u) {
+            row_set_value_color(s_l2_rows[new_sel], s_ms_edit ? UI_COLOR_ACCENT : UI_COLOR_TEXT2);
+        }
+    }
+}
+
 /* 模型管理页按键；返回 true 表示已处理 */
 static bool model_page_key(uint8_t key_id)
 {
@@ -1157,17 +1225,15 @@ static bool model_page_key(uint8_t key_id)
     if (s_model_view == 3u) {
         return model_settings_key(key_id);
     }
-    if (key_id == YJC_KEY_DOWN_ID) {
+    if (key_id == YJC_KEY_DOWN_ID || key_id == YJC_KEY_UP_ID) {
         if (s_l2_row_count > 0u) {
-            s_model_sel = (uint8_t)((s_model_sel + 1u) % s_l2_row_count);
-            model_page_build();
-        }
-        return true;
-    }
-    if (key_id == YJC_KEY_UP_ID) {
-        if (s_l2_row_count > 0u) {
-            s_model_sel = (uint8_t)((s_model_sel + s_l2_row_count - 1u) % s_l2_row_count);
-            model_page_build();
+            uint8_t old_sel = s_model_sel;
+            if (key_id == YJC_KEY_DOWN_ID) {
+                s_model_sel = (uint8_t)((s_model_sel + 1u) % s_l2_row_count);
+            } else {
+                s_model_sel = (uint8_t)((s_model_sel + s_l2_row_count - 1u) % s_l2_row_count);
+            }
+            model_rows_set_sel(old_sel, s_model_sel);
         }
         return true;
     }
@@ -1238,6 +1304,27 @@ static bool model_page_key(uint8_t key_id)
         return false; /* 主视图：交给外层返回一级菜单 */
     }
     return true;
+}
+
+static void row_set_selected(lv_obj_t *row, bool sel)
+{
+    if (row != NULL) {
+        lv_obj_set_style_bg_color(row, ui_color(sel ? UI_COLOR_SEL : UI_COLOR_CARD), 0);
+    }
+}
+
+static void row_set_value(lv_obj_t *row, const char *value)
+{
+    if (row != NULL && lv_obj_get_child_count(row) > 1u) {
+        lv_label_set_text(lv_obj_get_child(row, 1), value);
+    }
+}
+
+static void row_set_value_color(lv_obj_t *row, uint32_t color)
+{
+    if (row != NULL && lv_obj_get_child_count(row) > 1u) {
+        lv_obj_set_style_text_color(lv_obj_get_child(row, 1), ui_color(color), 0);
+    }
 }
 
 static lv_obj_t *page_row_sized(lv_obj_t *parent, int y, const char *label, const char *value, bool sel, int h)
@@ -1599,18 +1686,8 @@ static uint8_t diag_collect_check(uint8_t dev, diag_kv_t *kv, uint8_t max)
         break;
     }
     case DIAG_DEV_SPEAKER:
-        diag_kv_set(kv, &n, max, "测试音", "1kHz 300ms");
-        diag_kv_set(kv, &n, max, "状态", s_diag_speaker_tested ? "已播放" : "未检测");
-        break;
     case DIAG_DEV_MOTOR:
-        diag_kv_set(kv, &n, max, "测试档位", "30/60/100%");
-        if (s_diag_last_motor_pct > 0u) {
-            lv_snprintf(b, sizeof(b), "%u%%", (unsigned)s_diag_last_motor_pct);
-        } else {
-            lv_snprintf(b, sizeof(b), "无");
-        }
-        diag_kv_set(kv, &n, max, "最近测试", b);
-        diag_kv_set(kv, &n, max, "状态", s_diag_last_motor_pct > 0u ? "已测试" : "未检测");
+        /* 参数化测试页由 diag_test_build 单独绘制 */
         break;
     case DIAG_DEV_MPU: {
         lv_snprintf(b, sizeof(b), "0x%02X", s_diag_mpu_who);
@@ -1736,9 +1813,7 @@ static void diag_list_ensure_visible(uint8_t dev)
 
 static void diag_row_set_sel(lv_obj_t *row, bool sel)
 {
-    if (row != NULL) {
-        lv_obj_set_style_bg_color(row, ui_color(sel ? UI_COLOR_SEL : UI_COLOR_CARD), 0);
-    }
+    row_set_selected(row, sel);
 }
 
 static void diag_list_set_sel(uint8_t old_dev, uint8_t new_dev)
@@ -1814,15 +1889,171 @@ static void diag_detail_build(void)
 
     lv_obj_t *h2 = text(s_level2, "操作", UI_COLOR_TEXT2);
     lv_obj_set_pos(h2, 12, 110);
-    s_diag_detail_rows[0] = page_row_sized(s_level2, 128, "检查 / 测试", ">", s_diag_detail_sel == 0u, 28);
+    s_diag_detail_rows[0] = page_row_sized(s_level2, 128, "检测", ">", s_diag_detail_sel == 0u, 28);
     s_diag_detail_rows[1] = NULL;
     if (k_diag_devs[s_diag_item].calibratable) {
         s_diag_detail_rows[1] = page_row_sized(s_level2, 160, "校准", ">", s_diag_detail_sel == 1u, 28);
     }
 }
 
+static uint8_t diag_cycle(uint8_t idx, uint8_t count, int dir)
+{
+    return (uint8_t)((idx + (uint8_t)count + (uint8_t)dir) % count);
+}
+
+static void diag_test_rows_clear(void)
+{
+    memset(s_test_rows, 0, sizeof(s_test_rows));
+    s_test_last_lbl = NULL;
+    s_test_state_lbl = NULL;
+}
+
+static void diag_test_params_build(const char *l0, const char *v0, const char *l1, const char *v1, const char *l2,
+                                   const char *v2, uint8_t sel, const char *last, bool tested)
+{
+    diag_test_rows_clear();
+    s_test_rows[0] = page_row_at(s_level2, 30, l0, v0, sel == 0u);
+    s_test_rows[1] = page_row_at(s_level2, 64, l1, v1, sel == 1u);
+    s_test_rows[2] = page_row_at(s_level2, 98, l2, v2, sel == 2u);
+    s_test_last_lbl = diag_value_label(s_level2, 142, "最近");
+    lv_label_set_text(s_test_last_lbl, last[0] != '\0' ? last : "无");
+    s_test_state_lbl = diag_value_label(s_level2, 172, "状态");
+    lv_label_set_text(s_test_state_lbl, tested ? "已检测" : "未检测");
+    lv_obj_set_style_text_color(s_test_state_lbl, ui_color(tested ? UI_COLOR_GREEN : UI_COLOR_TEXT2), 0);
+}
+
+static void diag_motor_test_build(void)
+{
+    char speed[8];
+    char pulse[12];
+    char count[8];
+    lv_snprintf(speed, sizeof(speed), "%u%%", (unsigned)k_motor_speed_pct[s_motor_speed_idx]);
+    lv_snprintf(pulse, sizeof(pulse), "%ums", (unsigned)k_motor_pulse_ms[s_motor_pulse_idx]);
+    lv_snprintf(count, sizeof(count), "%u", (unsigned)k_test_count[s_motor_count_idx]);
+    diag_test_params_build("速度", speed, "脉冲", pulse, "次数", count, s_motor_row_sel, s_motor_last, s_motor_tested);
+}
+
+static void diag_speaker_test_build(void)
+{
+    char freq[12];
+    char pulse[12];
+    char count[8];
+    lv_snprintf(freq, sizeof(freq), "%uHz", (unsigned)k_speaker_freq_hz[s_spk_freq_idx]);
+    lv_snprintf(pulse, sizeof(pulse), "%ums", (unsigned)k_speaker_pulse_ms[s_spk_pulse_idx]);
+    lv_snprintf(count, sizeof(count), "%u", (unsigned)k_test_count[s_spk_count_idx]);
+    diag_test_params_build("频率", freq, "脉冲", pulse, "次数", count, s_spk_row_sel, s_spk_last, s_spk_tested);
+}
+
+static void diag_test_refresh(bool motor)
+{
+    if (s_test_rows[0] == NULL) {
+        return;
+    }
+    char v0[12];
+    char v1[12];
+    char v2[8];
+    if (motor) {
+        lv_snprintf(v0, sizeof(v0), "%u%%", (unsigned)k_motor_speed_pct[s_motor_speed_idx]);
+        lv_snprintf(v1, sizeof(v1), "%ums", (unsigned)k_motor_pulse_ms[s_motor_pulse_idx]);
+        lv_snprintf(v2, sizeof(v2), "%u", (unsigned)k_test_count[s_motor_count_idx]);
+    } else {
+        lv_snprintf(v0, sizeof(v0), "%uHz", (unsigned)k_speaker_freq_hz[s_spk_freq_idx]);
+        lv_snprintf(v1, sizeof(v1), "%ums", (unsigned)k_speaker_pulse_ms[s_spk_pulse_idx]);
+        lv_snprintf(v2, sizeof(v2), "%u", (unsigned)k_test_count[s_spk_count_idx]);
+    }
+    row_set_value(s_test_rows[0], v0);
+    row_set_value(s_test_rows[1], v1);
+    row_set_value(s_test_rows[2], v2);
+}
+
+static bool diag_test_key(uint8_t key_id)
+{
+    const bool motor = (s_diag_item == DIAG_DEV_MOTOR);
+    uint8_t *sel = motor ? &s_motor_row_sel : &s_spk_row_sel;
+    if (key_id == YJC_KEY_UP_ID || key_id == YJC_KEY_DOWN_ID) {
+        uint8_t old_sel = *sel;
+        *sel = diag_cycle(old_sel, DIAG_TEST_PARAM_ROWS, key_id == YJC_KEY_DOWN_ID ? 1 : -1);
+        row_set_selected(s_test_rows[old_sel], false);
+        row_set_selected(s_test_rows[*sel], true);
+        return true;
+    }
+    if (key_id == YJC_KEY_LEFT_ID || key_id == YJC_KEY_RIGHT_ID) {
+        int dir = (key_id == YJC_KEY_RIGHT_ID) ? 1 : -1;
+        if (motor) {
+            if (*sel == 0u) {
+                s_motor_speed_idx = diag_cycle(s_motor_speed_idx, DIAG_ARRAY_LEN(k_motor_speed_pct), dir);
+            } else if (*sel == 1u) {
+                s_motor_pulse_idx = diag_cycle(s_motor_pulse_idx, DIAG_ARRAY_LEN(k_motor_pulse_ms), dir);
+            } else {
+                s_motor_count_idx = diag_cycle(s_motor_count_idx, DIAG_ARRAY_LEN(k_test_count), dir);
+            }
+        } else {
+            if (*sel == 0u) {
+                s_spk_freq_idx = diag_cycle(s_spk_freq_idx, DIAG_ARRAY_LEN(k_speaker_freq_hz), dir);
+            } else if (*sel == 1u) {
+                s_spk_pulse_idx = diag_cycle(s_spk_pulse_idx, DIAG_ARRAY_LEN(k_speaker_pulse_ms), dir);
+            } else {
+                s_spk_count_idx = diag_cycle(s_spk_count_idx, DIAG_ARRAY_LEN(k_test_count), dir);
+            }
+        }
+        diag_test_refresh(motor);
+        return true;
+    }
+    if (key_id == YJC_KEY_A_ID) {
+        esp_err_t err;
+        if (motor) {
+            uint8_t pct = k_motor_speed_pct[s_motor_speed_idx];
+            uint16_t pulse = k_motor_pulse_ms[s_motor_pulse_idx];
+            uint8_t count = k_test_count[s_motor_count_idx];
+            err = yjc_feedback_test_motor(pct, pulse, count);
+            if (err == ESP_OK) {
+                s_motor_tested = true;
+                lv_snprintf(s_motor_last, sizeof(s_motor_last), "%u%% %ums x%u", (unsigned)pct, (unsigned)pulse,
+                            (unsigned)count);
+            }
+        } else {
+            uint16_t freq = k_speaker_freq_hz[s_spk_freq_idx];
+            uint16_t pulse = k_speaker_pulse_ms[s_spk_pulse_idx];
+            uint8_t count = k_test_count[s_spk_count_idx];
+            err = yjc_feedback_test_tone(freq, pulse, count);
+            if (err == ESP_OK) {
+                s_spk_tested = true;
+                lv_snprintf(s_spk_last, sizeof(s_spk_last), "%uHz %ums x%u", (unsigned)freq, (unsigned)pulse,
+                            (unsigned)count);
+            }
+        }
+        const char *last = motor ? s_motor_last : s_spk_last;
+        const bool tested = motor ? s_motor_tested : s_spk_tested;
+        if (s_test_last_lbl != NULL) {
+            lv_label_set_text(s_test_last_lbl, last[0] != '\0' ? last : "无");
+        }
+        if (s_test_state_lbl != NULL) {
+            lv_label_set_text(s_test_state_lbl, tested ? "已检测" : "未检测");
+            lv_obj_set_style_text_color(s_test_state_lbl, ui_color(tested ? UI_COLOR_GREEN : UI_COLOR_TEXT2), 0);
+        }
+        (void)err;
+        return true;
+    }
+    if (key_id == YJC_KEY_B_ID) {
+        s_diag_state = DIAG_STATE_DETAIL;
+        s_diag_detail_sel = 0;
+        diag_rebuild();
+        return true;
+    }
+    return true;
+}
+
 static void diag_check_build(void)
 {
+    if (s_diag_item == DIAG_DEV_MOTOR) {
+        diag_motor_test_build();
+        return;
+    }
+    if (s_diag_item == DIAG_DEV_SPEAKER) {
+        diag_speaker_test_build();
+        return;
+    }
+    diag_test_rows_clear();
     diag_kv_t kv[8];
     s_diag_kv_n = diag_collect_check(s_diag_item, kv, 8);
     for (uint8_t i = 0; i < s_diag_kv_n; i++) {
@@ -1833,7 +2064,7 @@ static void diag_check_build(void)
 
 static void diag_check_refresh(void)
 {
-    if (s_diag_state != DIAG_STATE_CHECK) {
+    if (s_diag_state != DIAG_STATE_CHECK || s_diag_item == DIAG_DEV_MOTOR || s_diag_item == DIAG_DEV_SPEAKER) {
         return;
     }
     diag_kv_t kv[8];
@@ -2145,6 +2376,10 @@ static void diag_enter_check(void)
         s_diag_nvs_err = ESP_FAIL;
         s_diag_nvs_read_err = yjc_diag_nvs_read_check();
         s_diag_nvs_read_valid = true;
+    } else if (s_diag_item == DIAG_DEV_MOTOR) {
+        s_motor_row_sel = 0;
+    } else if (s_diag_item == DIAG_DEV_SPEAKER) {
+        s_spk_row_sel = 0;
     } else {
         diag_slow_refresh(s_diag_item);
     }
@@ -2233,6 +2468,9 @@ static bool diag_key(uint8_t key_id)
         return true;
     }
     if (s_diag_state == DIAG_STATE_CHECK) {
+        if (s_diag_item == DIAG_DEV_MOTOR || s_diag_item == DIAG_DEV_SPEAKER) {
+            return diag_test_key(key_id);
+        }
         if (key_id == YJC_KEY_B_ID) {
             if (s_diag_item == DIAG_DEV_RGB) {
                 yjc_led_clear_test();
@@ -2247,19 +2485,6 @@ static bool diag_key(uint8_t key_id)
             if (s_diag_item == DIAG_DEV_RGB) {
                 s_diag_rgb_idx = (uint8_t)((s_diag_rgb_idx + 1u) % 5u);
                 diag_rgb_apply();
-                diag_rebuild();
-            } else if (s_diag_item == DIAG_DEV_SPEAKER) {
-                if (yjc_feedback_test_tone(1000u, 300u) == ESP_OK) {
-                    s_diag_speaker_tested = true;
-                }
-                diag_rebuild();
-            } else if (s_diag_item == DIAG_DEV_MOTOR) {
-                static const uint8_t lvls[3] = {30, 60, 100};
-                uint8_t pct = lvls[s_diag_motor_idx];
-                s_diag_motor_idx = (uint8_t)((s_diag_motor_idx + 1u) % 3u);
-                if (yjc_feedback_test_motor(pct, 400u) == ESP_OK) {
-                    s_diag_last_motor_pct = pct;
-                }
                 diag_rebuild();
             } else if (s_diag_item == DIAG_DEV_NVS) {
                 s_diag_nvs_err = yjc_diag_nvs_test(); /* 仅写 selftest 命名空间 */
@@ -2479,11 +2704,8 @@ static const char *settings_hint(void)
             if (s_diag_item == DIAG_DEV_RGB) {
                 return "A 切换颜色  B 返回";
             }
-            if (s_diag_item == DIAG_DEV_SPEAKER) {
-                return "A 播放 1kHz  B 返回";
-            }
-            if (s_diag_item == DIAG_DEV_MOTOR) {
-                return "A 震动测试  B 返回";
+            if (s_diag_item == DIAG_DEV_SPEAKER || s_diag_item == DIAG_DEV_MOTOR) {
+                return "↑↓ 选择 ←→ 调整 A 测试 B 返回";
             }
             if (s_diag_item == DIAG_DEV_NVS) {
                 return "A 读写测试  B 返回";
@@ -2576,24 +2798,24 @@ static void settings_page_build(void)
     const char *path = "/";
     if (s_set_view == 1u) {
         if (s_diag_state == DIAG_STATE_LIST) {
-            path = "/ 设备检查&校准";
+            path = "/ 设备检测&校准";
         } else if (s_diag_state == DIAG_STATE_DETAIL) {
-            lv_snprintf(path_buf, sizeof(path_buf), "/ 设备检查&校准 / %s", k_diag_devs[s_diag_item].label);
+            lv_snprintf(path_buf, sizeof(path_buf), "/ 设备检测&校准 / %s", k_diag_devs[s_diag_item].label);
             path = path_buf;
         } else if (s_diag_state == DIAG_STATE_CHECK || s_diag_state == DIAG_STATE_KEYS) {
-            lv_snprintf(path_buf, sizeof(path_buf), "/ 设备检查&校准 / %s / 检查", k_diag_devs[s_diag_item].label);
+            lv_snprintf(path_buf, sizeof(path_buf), "/ 设备检测&校准 / %s / 检测", k_diag_devs[s_diag_item].label);
             path = path_buf;
         } else if (s_diag_state == DIAG_STATE_DISPLAY) {
-            path = "/ 设备检查&校准 / 显示屏 / 检查";
+            path = "/ 设备检测&校准 / 显示屏 / 检测";
         } else if (s_diag_state == DIAG_STATE_AXIS_CAL || s_diag_state == DIAG_STATE_BAT_CAL ||
                    s_diag_state == DIAG_STATE_MPU_CAL) {
-            lv_snprintf(path_buf, sizeof(path_buf), "/ 设备检查&校准 / %s / 校准", k_diag_devs[s_diag_item].label);
+            lv_snprintf(path_buf, sizeof(path_buf), "/ 设备检测&校准 / %s / 校准", k_diag_devs[s_diag_item].label);
             path = path_buf;
         } else {
-            path = "/ 设备检查&校准";
+            path = "/ 设备检测&校准";
         }
     } else if (s_set_view == 3u) {
-        path = "/ 显示设置";
+        path = "/ 功能设置";
     } else if (s_set_view == 4u) {
         path = "/ 关于";
     } else if (s_set_view == 5u) {
@@ -2635,9 +2857,9 @@ static void settings_page_build(void)
     uint8_t n = 0;
     memset(values, 0, sizeof(values));
     if (s_set_view == 0) {
-        lv_snprintf(labels[n], 40, "设备检查&校准");
+        lv_snprintf(labels[n], 40, "设备检测&校准");
         lv_snprintf(values[n++], 24, ">");
-        lv_snprintf(labels[n], 40, "显示设置");
+        lv_snprintf(labels[n], 40, "功能设置");
         lv_snprintf(values[n++], 24, ">");
         lv_snprintf(labels[n], 40, "存储空间");
         lv_snprintf(values[n++], 24, ">");
@@ -2785,12 +3007,14 @@ static bool settings_page_key(uint8_t key_id)
     }
     if (key_id == YJC_KEY_DOWN_ID || key_id == YJC_KEY_UP_ID) {
         if (s_set_count > 0u) {
+            uint8_t old_sel = s_set_sel;
             if (key_id == YJC_KEY_DOWN_ID) {
                 s_set_sel = (uint8_t)((s_set_sel + 1u) % s_set_count);
             } else {
                 s_set_sel = (uint8_t)((s_set_sel + s_set_count - 1u) % s_set_count);
             }
-            settings_page_build();
+            row_set_selected(s_set_rows[old_sel], false);
+            row_set_selected(s_set_rows[s_set_sel], true);
         }
         return true;
     }
@@ -2825,6 +3049,7 @@ static bool settings_page_key(uint8_t key_id)
             if (s_set_sel == 0) {
                 s_backlight = !s_backlight;
                 (void)io_backlight_set(s_backlight);
+                s_bl_lit = s_backlight;
                 s_last_activity_us = esp_timer_get_time();
                 s_bl_sleeping = false;
             } else if (s_set_sel == 1) {
@@ -2857,8 +3082,34 @@ static bool settings_page_key(uint8_t key_id)
                     s_main_mode = MODE_MAIN_A;
                 }
             }
-            log_add("操作: 显示设置");
-            settings_page_build();
+            log_add("操作: 功能设置");
+            static const char *bri_names[YJC_LED_BRI_COUNT] = {"低", "中", "高"};
+            switch (s_set_sel) {
+            case 0:
+                row_set_value(s_set_rows[0], s_backlight ? "开" : "关");
+                break;
+            case 1:
+                row_set_value(s_set_rows[1], s_bl_timeout_s == 0u ? "关" : (s_bl_timeout_s == 30u ? "30s" : "60s"));
+                break;
+            case 2:
+                row_set_value(s_set_rows[2], s_led_on ? "开" : "关");
+                break;
+            case 3:
+                row_set_value(s_set_rows[3], bri_names[s_led_bri < YJC_LED_BRI_COUNT ? s_led_bri : YJC_LED_BRI_MID]);
+                break;
+            case 4:
+                row_set_value(s_set_rows[4], s_muted ? "开" : "关");
+                break;
+            case 5:
+                row_set_value(s_set_rows[5], s_beep ? "开" : "关");
+                break;
+            case 6:
+                row_set_value(s_set_rows[6], s_newbie ? "开" : "关");
+                break;
+            default:
+                row_set_value(s_set_rows[7], s_debug_page ? "开" : "关");
+                break;
+            }
         } else if (s_set_view == 6) {
             log_add("操作: 恢复出厂");
             factory_reset();
@@ -3051,7 +3302,6 @@ void ui_pages_init(void)
     show_mode(MODE_MAIN_A);
     menu_show_page(0);
     ui_hint_show("Menu 菜单    View 主页切换");
-    log_add("操作: 开机");
 }
 
 static ui_batt_state_t batt_state(const yjc_power_snapshot_t *pw)
@@ -3077,7 +3327,10 @@ static ui_batt_state_t batt_state(const yjc_power_snapshot_t *pw)
 static void backlight_activity(void)
 {
     s_last_activity_us = esp_timer_get_time();
-    (void)io_backlight_set(true);
+    if (s_backlight && !s_bl_lit) {
+        (void)io_backlight_set(true);
+        s_bl_lit = true;
+    }
 }
 
 void ui_pages_tick(void)
@@ -3086,6 +3339,7 @@ void ui_pages_tick(void)
         int64_t idle_us = esp_timer_get_time() - s_last_activity_us;
         if (idle_us > (int64_t)s_bl_timeout_s * 1000000) {
             (void)io_backlight_set(false);
+            s_bl_lit = false;
             s_bl_sleeping = true;
         }
     }

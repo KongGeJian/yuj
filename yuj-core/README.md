@@ -70,9 +70,9 @@ idf.py -p <PORT> erase-otadata  # 只擦除 OTA 数据
 > - **改配置改 `sdkconfig.defaults`，不要只改 menuconfig**（`sdkconfig` 已 gitignore）。
 > - 更多 `idf.py` 命令，参见：https://docs.espressif.com/projects/esp-idf/zh_CN/v6.1.1/esp32s3/api-guides/tools/idf-py.html
 
-### 设备检查与串口 CLI
+### 设备检测与串口 CLI
 
-- **LCD 正常**：`Menu → 系统设置 → 设备检查&校准`（设备列表 → 详情 → 检查/测试 或 校准向导），逐项查看外设状态、运行交互测试与校准（摇杆/旋钮、电池采样、MPU6050）。
+- **LCD 正常**：`Menu → 系统设置 → 设备检测&校准`（设备列表 → 详情 → 检测 或 校准向导），逐项查看外设状态、运行交互测试与校准（摇杆/旋钮、电池采样、MPU6050）。
 - **启动异常 / LCD 不亮**：使用最小串口调试 CLI，命令与边界见 [串口调试 CLI](docs/cli.md)（`help` / `status` / `i2c` / `disp` / `input` / `reboot`）。
 - **日志策略**：启动只保留启动链、错误与状态变化日志，不再周期性输出 1Hz 原始遥测；实时值在 UI 或 CLI 按需查看。
 

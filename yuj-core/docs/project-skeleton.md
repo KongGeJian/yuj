@@ -47,7 +47,7 @@ yuj-core/
 │   ├── svc_feedback/           # 震动 + 提示音事件分发
 │   ├── svc_led/                # LOGO RGB 灯（系统状态指示 + Logo 背光，状态仲裁 + 灯效）
 │   ├── svc_storage/            # NVS + schema 迁移
-│   ├── svc_diag/               # 设备检查/校准探测（I2C/MPU/NVS/nRF24）
+│   ├── svc_diag/               # 设备检测/校准探测（I2C/MPU/NVS/nRF24）
 │   ├── yjc_events/             # 事件基/payload 定义（头文件型组件）
 │   ├── app_ui/                 # LVGL 双主界面
 │   └── yuj-common/             # shim → ../../../yuj-common（不复制源码）
@@ -130,7 +130,7 @@ IDF 以 **component** 为发现/编译单元，`components/` 之外没有"源码
 | `app_ui` 输入事件 | **统一走 `svc_input`**，UI 不直连 `hal_input` | 去抖/解码/映射只有一份 |
 | `app_ui` 背光 | **直连 `hal_io`（例外）** | 背光是纯 UI 开关（TCA2 P1_0），无域逻辑；`hal_display` 不依赖 `hal_io` |
 
-> 硬件检查/交互测试/校准统一收口到 `svc_diag` + `app_ui` 的「设备检查&校准」页；原独立 `main/selftest.c` 与 `CONFIG_YJC_SELFTEST` 已删除。串口兜底命令见 [cli.md](cli.md)。
+> 硬件检查/交互测试/校准统一收口到 `svc_diag` + `app_ui` 的「设备检测&校准」页；原独立 `main/selftest.c` 与 `CONFIG_YJC_SELFTEST` 已删除。串口兜底命令见 [cli.md](cli.md)。
 
 ## 3. 构建与 yuj-common 接线
 
@@ -212,9 +212,9 @@ coredump,   data, coredump, ,       64K,
 | `hal_display.h` | esp_lcd ST7789（240×320） | 已实现：整屏填充/彩条（LVGL 归 `app_ui`） |
 | `hal_input.h` | ADS7828 采样（I2C0） | 已实现：8 通道原始码 |
 | `hal_io.h` | TCA9555 ×2 + 直连按键 + 背光 | 已实现 |
-| `hal_audio.h` | MAX98357A（I2S） | 已实现：正弦音/提示音 |
+| `hal_audio.h` | MAX98357A（I2S） | 已实现：单频正弦音、音序播放、重复脉冲串 |
 | `hal_led.h` | WS2812B（RMT） | 已实现：设色 |
-| `hal_motor.h` | 马达 PWM（LEDC） | 已实现：占空比 |
+| `hal_motor.h` | 马达 PWM（LEDC） | 已实现：占空比、死区映射、脉冲串 |
 | `hal_power.h` | 电池 ADC（GPIO1） | 已实现：原始码/电压（未校准） |
 | `hal_imu.h` | MPU6050 | 阶段二三，不建 |
 

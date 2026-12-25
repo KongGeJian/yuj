@@ -65,20 +65,8 @@ esp_err_t yjc_input_service_start(void);
 /** 拷贝最新快照；服务未启动返回 false。 */
 bool yjc_input_snapshot(yjc_input_snapshot_t *out);
 
-/** 同 snapshot（兼容命名）。 */
-bool yjc_input_get_snapshot(yjc_input_snapshot_t *out);
-
-/** 单轴当前值（-1000..+1000）；越界 id 返回 0。 */
-int16_t yjc_input_axis(uint8_t id);
-
-/** 单拨杆当前档位（-1/0/+1）；越界 idx 返回 0。 */
-int8_t yjc_input_switch(uint8_t idx);
-
 /** 读最近一拍各轴原始码（0–4095，按 YJC_AXIS_* 顺序，仅诊断展示）。 */
 void yjc_input_get_raw_axes(uint16_t out[YJC_AXIS_COUNT]);
-
-/** 取单键状态；越界 id 或 out 为空返回 false。 */
-bool yjc_input_key(uint8_t id, yjc_key_state_t *out);
 
 /** I2C 连续失败 ≥3 拍 → false（恢复后自动回 true）。 */
 bool yjc_input_healthy(void);
@@ -104,10 +92,6 @@ typedef struct {
 void yjc_input_calib_get_all(yjc_input_calib_snapshot_t *out);
 void yjc_input_calib_set_all(const yjc_input_calib_snapshot_t *in);
 bool yjc_input_calib_is_saved(void);
-
-/** 行程采集：begin 后在任务内累计该轴 raw 最小/最大值，end 取回（0–5 轴，旧窗口接口）。 */
-void yjc_input_calib_begin_range(uint8_t axis);
-void yjc_input_calib_end_range(uint8_t axis, int16_t *min_raw, int16_t *max_raw);
 
 /** 端点采样：start 后对指定轴 raw 采样 duration_ms 并求均值；done 后用 get 取回（不写 NVS）。 */
 void yjc_input_calib_start_point(uint8_t axis, uint32_t duration_ms);

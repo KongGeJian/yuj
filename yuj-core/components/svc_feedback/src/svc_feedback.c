@@ -11,53 +11,56 @@
 #include "hal_audio.h"
 #include "hal_motor.h"
 
-#define FEEDBACK_TASK_NAME    "svc_feedback"
-#define FEEDBACK_TASK_PRIO    3
-#define FEEDBACK_TASK_STACK   3072
-#define FEEDBACK_TASK_CORE    0
-#define FEEDBACK_QUEUE_LEN    8
-#define FEEDBACK_DEDUPE_US    100000
-#define FEEDBACK_VIB_ON_LEVEL 80
+#define FEEDBACK_TASK_NAME     "svc_feedback"
+#define FEEDBACK_TASK_PRIO     3
+#define FEEDBACK_TASK_STACK    3072
+#define FEEDBACK_TASK_CORE     0
+#define FEEDBACK_QUEUE_LEN     8
+#define FEEDBACK_DEDUPE_US     100000
+#define FEEDBACK_KEY_DEDUPE_US 150000
+#define FEEDBACK_TEST_GAP_MS   80u
+#define FEEDBACK_VIB_ON_LEVEL  80
 
 /*
- * 片段编码：每项 uint16（高字节 on_ms/10，低字节 off_ms/10），0 = 结束。
- * 例：单脉冲 10ms = 0x0100；双脉冲（10ms on/80ms off ×2）…
+ * 震动片段编码：每项 uint16，高字节 = on_ms / 10，低字节 = off_ms / 10；0 = 结束。
+ * 例：0x0A0A = 100ms on + 100ms off；0x1010, 0x1010, 0 = 160ms on/160ms off ×2。
  */
 typedef struct {
-    const uint16_t *vib;  /* 震动片段，NULL = 无 */
-    const int16_t *tones; /* 音调：freq_hz, dur_ms 成对，0 频率=结束 */
+    const uint16_t *vib;   /* 震动片段，NULL = 无 */
+    const uint16_t *tones; /* 音调：freq_hz, dur_ms 成对，0 频率=结束 */
 } yjc_fb_pattern_t;
 
-static const uint16_t p_mid[] = {0x0610, 0};            /* 60ms */
-static const uint16_t p_long[] = {0x1E1E, 0};           /* 300ms */
-static const uint16_t p_double[] = {0x0108, 0x0108, 0}; /* 双短脉冲 */
-static const uint16_t p_triple[] = {0x0108, 0x0108, 0x0100, 0};
+static const uint16_t p_mid[] = {0x0A0A, 0};            /* 100ms on / 100ms off */
+static const uint16_t p_long[] = {0x1E1E, 0};           /* 300ms on / 300ms off */
+static const uint16_t p_model[] = {0x0C06, 0x0C06, 0};  /* 120ms on / 60ms off ×2 */
+static const uint16_t p_double[] = {0x0108, 0x0108, 0}; /* 10ms on / 80ms off ×2 */
 
-static const int16_t t_menu[] = {1800, 20, 0, 0};
-static const int16_t t_confirm[] = {2400, 30, 0, 0};
-static const int16_t t_back[] = {1200, 25, 0, 0};
-static const int16_t t_key[] = {2000, 20, 0, 0};
-static const int16_t t_low[] = {800, 200, 600, 250, 0, 0};
-static const int16_t t_crit[] = {600, 150, 600, 150, 600, 200, 0, 0};
-static const int16_t t_down[] = {500, 300, 400, 300, 0, 0};
-static const int16_t t_model[] = {1600, 40, 2200, 60, 0, 0};
-static const int16_t t_bind[] = {1800, 40, 2600, 80, 0, 0};
-static const int16_t t_fault[] = {1000, 120, 700, 120, 1000, 120, 0, 0};
+static const uint16_t t_menu[] = {1800, 20, 0, 0};
+static const uint16_t t_confirm[] = {2400, 30, 0, 0};
+static const uint16_t t_back[] = {1200, 25, 0, 0};
+static const uint16_t t_key[] = {2000, 20, 0, 0};
+static const uint16_t t_low[] = {800, 200, 600, 250, 0, 0};
+static const uint16_t t_crit[] = {600, 150, 600, 150, 600, 200, 0, 0};
+static const uint16_t t_down[] = {500, 300, 400, 300, 0, 0};
+static const uint16_t t_model[] = {1600, 40, 2200, 60, 0, 0};
+static const uint16_t t_bind[] = {1800, 40, 2600, 80, 0, 0};
+static const uint16_t t_fault[] = {1000, 120, 700, 120, 1000, 120, 0, 0};
 
-/* 10 键按键反馈只有提示音、不带震动；震动留给开火/撞击等特殊场景 */
+/* 按键/低电提示仅声音（低电另由 RGB 状态灯提示）；震动留给模型切换/绑定/断链/充电故障等 */
 static const yjc_fb_pattern_t s_patterns[] = {
-    [YJC_FB_MENU_MOVE] = {NULL, t_menu},      [YJC_FB_CONFIRM] = {NULL, t_confirm},
-    [YJC_FB_BACK] = {NULL, t_back},           [YJC_FB_KEY] = {NULL, t_key},
-    [YJC_FB_LOW_BATTERY] = {p_double, t_low}, [YJC_FB_CRITICAL] = {p_triple, t_crit},
-    [YJC_FB_LINK_DOWN] = {p_long, t_down},    [YJC_FB_MODEL_SWITCH] = {p_mid, t_model},
-    [YJC_FB_BIND_OK] = {p_mid, t_bind},       [YJC_FB_CHARGE_FAULT] = {p_double, t_fault},
+    [YJC_FB_MENU_MOVE] = {NULL, t_menu},   [YJC_FB_CONFIRM] = {NULL, t_confirm},
+    [YJC_FB_BACK] = {NULL, t_back},        [YJC_FB_KEY] = {NULL, t_key},
+    [YJC_FB_LOW_BATTERY] = {NULL, t_low},  [YJC_FB_CRITICAL] = {NULL, t_crit},
+    [YJC_FB_LINK_DOWN] = {p_long, t_down}, [YJC_FB_MODEL_SWITCH] = {p_model, t_model},
+    [YJC_FB_BIND_OK] = {p_mid, t_bind},    [YJC_FB_CHARGE_FAULT] = {p_double, t_fault},
 };
 
 typedef struct {
     uint8_t id; /* yjc_feedback_id_t；0xFE=测试音，0xFF=测试马达 */
     uint8_t motor_pct;
     uint16_t tone_hz;
-    uint16_t tone_ms;
+    uint16_t pulse_ms;
+    uint8_t count;
 } fb_item_t;
 
 #define FB_CMD_TEST_TONE  0xFEu
@@ -69,6 +72,8 @@ static bool s_key_beep = true;
 static bool s_started;
 static uint8_t s_last_id;
 static int64_t s_last_us;
+static uint8_t s_last_key_id;
+static int64_t s_last_key_us;
 
 static bool is_key_beep_id(yjc_feedback_id_t id)
 {
@@ -84,26 +89,19 @@ static void vibrate(const uint16_t *vib)
         uint32_t on_ms = ((*seg >> 8) & 0xFFu) * 10u;
         uint32_t off_ms = (*seg & 0xFFu) * 10u;
         if (on_ms > 0u) {
-            (void)motor_set_speed(FEEDBACK_VIB_ON_LEVEL);
-            vTaskDelay(pdMS_TO_TICKS(on_ms));
-            (void)motor_set_speed(0);
+            (void)motor_pulse_train(FEEDBACK_VIB_ON_LEVEL, on_ms, 0u, 1u);
         }
-        if (off_ms > 0u) {
+        /* 段间间隔只在后面还有震动段时生效；段间静默由本任务延时实现，尾段不拖慢后续提示 */
+        if (seg[1] != 0u && off_ms > 0u) {
             vTaskDelay(pdMS_TO_TICKS(off_ms));
         }
     }
 }
 
-static void tones(const int16_t *seq)
+static void tones(const uint16_t *seq)
 {
-    if (seq == NULL) {
-        return;
-    }
-    for (const int16_t *t = seq; t[0] != 0; t += 2) {
-        if (t[1] <= 0) {
-            break;
-        }
-        (void)audio_tone((uint32_t)t[0], (uint32_t)t[1]);
+    if (seq != NULL) {
+        (void)audio_play_tones(seq);
     }
 }
 
@@ -116,13 +114,11 @@ static void feedback_task(void *arg)
             continue;
         }
         if (item.id == FB_CMD_TEST_TONE) {
-            (void)audio_tone(item.tone_hz, item.tone_ms);
+            (void)audio_tone_repeat(item.tone_hz, item.pulse_ms, FEEDBACK_TEST_GAP_MS, item.count);
             continue;
         }
         if (item.id == FB_CMD_TEST_MOTOR) {
-            (void)motor_set_speed(item.motor_pct);
-            vTaskDelay(pdMS_TO_TICKS(item.tone_ms));
-            (void)motor_set_speed(0);
+            (void)motor_pulse_train(item.motor_pct, item.pulse_ms, FEEDBACK_TEST_GAP_MS, item.count);
             continue;
         }
         if (item.id == 0u || item.id >= sizeof(s_patterns) / sizeof(s_patterns[0])) {
@@ -176,6 +172,8 @@ esp_err_t yjc_feedback_init(void)
     s_key_beep = true;
     s_last_id = 0;
     s_last_us = 0;
+    s_last_key_id = 0;
+    s_last_key_us = 0;
     if (s_queue == NULL) {
         s_queue = xQueueCreate(FEEDBACK_QUEUE_LEN, sizeof(fb_item_t));
         if (s_queue == NULL) {
@@ -221,6 +219,13 @@ esp_err_t yjc_feedback_play(yjc_feedback_id_t id)
         return ESP_OK;
     }
     int64_t now = esp_timer_get_time();
+    if (is_key_beep_id(id)) {
+        if (id == s_last_key_id && (now - s_last_key_us) < FEEDBACK_KEY_DEDUPE_US) {
+            return ESP_OK;
+        }
+        s_last_key_id = (uint8_t)id;
+        s_last_key_us = now;
+    }
     if (id == s_last_id && (now - s_last_us) < FEEDBACK_DEDUPE_US) {
         return ESP_OK;
     }
@@ -233,27 +238,30 @@ esp_err_t yjc_feedback_play(yjc_feedback_id_t id)
     return ESP_OK;
 }
 
-esp_err_t yjc_feedback_test_tone(uint32_t freq_hz, uint32_t duration_ms)
+esp_err_t yjc_feedback_test_tone(uint32_t freq_hz, uint32_t pulse_ms, uint32_t count)
 {
     if (s_queue == NULL) {
         return ESP_ERR_INVALID_STATE;
     }
-    if (freq_hz == 0u || freq_hz > UINT16_MAX || duration_ms == 0u || duration_ms > UINT16_MAX) {
+    if (freq_hz == 0u || freq_hz > UINT16_MAX || pulse_ms == 0u || pulse_ms > UINT16_MAX || count == 0u ||
+        count > UINT8_MAX) {
         return ESP_ERR_INVALID_ARG;
     }
-    fb_item_t item = {.id = FB_CMD_TEST_TONE, .tone_hz = (uint16_t)freq_hz, .tone_ms = (uint16_t)duration_ms};
+    fb_item_t item = {
+        .id = FB_CMD_TEST_TONE, .tone_hz = (uint16_t)freq_hz, .pulse_ms = (uint16_t)pulse_ms, .count = (uint8_t)count};
     return (xQueueSend(s_queue, &item, 0) == pdTRUE) ? ESP_OK : ESP_ERR_NO_MEM;
 }
 
-esp_err_t yjc_feedback_test_motor(uint8_t percent, uint32_t duration_ms)
+esp_err_t yjc_feedback_test_motor(uint8_t percent, uint32_t pulse_ms, uint32_t count)
 {
     if (s_queue == NULL) {
         return ESP_ERR_INVALID_STATE;
     }
-    if (percent > 100u || duration_ms == 0u || duration_ms > UINT16_MAX) {
+    if (percent > 100u || pulse_ms == 0u || pulse_ms > UINT16_MAX || count == 0u || count > UINT8_MAX) {
         return ESP_ERR_INVALID_ARG;
     }
-    fb_item_t item = {.id = FB_CMD_TEST_MOTOR, .motor_pct = percent, .tone_ms = (uint16_t)duration_ms};
+    fb_item_t item = {
+        .id = FB_CMD_TEST_MOTOR, .motor_pct = percent, .pulse_ms = (uint16_t)pulse_ms, .count = (uint8_t)count};
     return (xQueueSend(s_queue, &item, 0) == pdTRUE) ? ESP_OK : ESP_ERR_NO_MEM;
 }
 

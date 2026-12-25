@@ -172,5 +172,5 @@
 | 状态 / 事件 / 快照 | 通用设计词汇：状态 = 持续量；事件 = 边沿一次性；快照 = 最新值拷贝 | 把持续状态做成事件；把高频数据做成事件 |
 | 符号前缀 | `yj_`（common）/ `yjc_`（core）/ `yjr_`（rx）；宏 `YJ_`；**仓库/文件名保留 `yuj-`** | `core_` |
 | core | 仅指 **CPU 核** 与 **coredump** | 作为模块/符号前缀 |
-| 设备检查 | 系统设置 → 设备检查&校准：外设逐项检查（原 self-test 能力）与校准；**不再有独立 self-test 模式** | “self-test”“bring-up demo”等旧称 |
+| 设备检测 | 系统设置 → 设备检测&校准：外设逐项检测（原 self-test 能力）与校准；**不再有独立 self-test 模式** | “self-test”“bring-up demo”等旧称 |
 | acceptance checklist | 烧录后逐项验证清单（各子项目 `docs/acceptance-checklist.md`，联调清单在总 docs） | 与 self-test 混称；缩写“checklist”单独指文档 |

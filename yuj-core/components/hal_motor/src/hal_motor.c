@@ -6,6 +6,8 @@
 #include "driver/ledc.h"
 #include "esp_check.h"
 #include "esp_log.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/task.h"
 
 static const char *TAG = "hal_motor";
 
@@ -63,4 +65,24 @@ esp_err_t motor_set_speed(uint8_t percent)
     uint32_t duty = (MOTOR_DUTY_MAX * phys) / 100;
     ESP_RETURN_ON_ERROR(ledc_set_duty(MOTOR_LEDC_MODE, MOTOR_LEDC_CHANNEL, duty), TAG, "set duty");
     return ledc_update_duty(MOTOR_LEDC_MODE, MOTOR_LEDC_CHANNEL);
+}
+
+esp_err_t motor_pulse_train(uint8_t percent, uint32_t pulse_ms, uint32_t gap_ms, uint32_t count)
+{
+    if (pulse_ms == 0u || count == 0u) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    for (uint32_t i = 0u; i < count; i++) {
+        esp_err_t err = motor_set_speed(percent);
+        if (err != ESP_OK) {
+            (void)motor_set_speed(0u);
+            return err;
+        }
+        vTaskDelay(pdMS_TO_TICKS(pulse_ms));
+        (void)motor_set_speed(0u);
+        if (i + 1u < count && gap_ms > 0u) {
+            vTaskDelay(pdMS_TO_TICKS(gap_ms));
+        }
+    }
+    return ESP_OK;
 }

@@ -23,8 +23,9 @@ ESP_EVENT_DEFINE_BASE(YJC_EVENT_INPUT);
  * I2C 事务超时/FAULT 且 2.65+2.2ms 超出 4ms 预算；core 0 上 input(20) 高于 UI(5)/电源(4)/反馈(3)。 */
 #define INPUT_TASK_CORE        0
 #define INPUT_PERIOD_MS        4
-#define INPUT_DEBOUNCE_SAMPLES 2 /* 轮询组：连续 2 拍一致才生效（8ms） */
+#define INPUT_DEBOUNCE_SAMPLES 2 /* 轮询组：按下连续 2 拍一致才生效（8ms） */
 #define INPUT_DIRECT_SAMPLES   3 /* 直连键：再叠加 1 次确认（12ms） */
+#define INPUT_RELEASE_SAMPLES  4 /* 抬起连续 4 拍一致才生效（16ms），防回弹重复触发 */
 #define INPUT_LONG_PRESS_MS    600
 #define INPUT_FAULT_SAMPLES    5 /* I2C 连续失败 ≥5 拍(20ms) → unhealthy，过滤瞬态抖动 */
 
@@ -83,9 +84,6 @@ static bool s_zero_active; /* 仅采样任务写 */
 static int64_t s_zero_start_us;
 static int64_t s_zero_acc[YJC_AXIS_COUNT];
 static uint32_t s_zero_n;
-static int8_t s_range_axis = -1; /* 行程采集轴；-1 = 未采集 */
-static int16_t s_range_min;
-static int16_t s_range_max;
 /* 端点采样控制：UI 只投递请求/取均值，采样任务独占累计 */
 static atomic_bool s_point_req;
 static atomic_bool s_point_cancel;
@@ -113,12 +111,13 @@ typedef struct {
     uint8_t same;
 } deb_i8_t;
 
-static bool deb_bool_update(deb_bool_t *d, bool raw, uint8_t need)
+static bool deb_bool_update_asym(deb_bool_t *d, bool raw, uint8_t press_need, uint8_t release_need)
 {
     if (raw == d->stable) {
         d->same = 0;
         return d->stable;
     }
+    uint8_t need = raw ? press_need : release_need;
     if (++d->same >= need) {
         d->stable = raw;
         d->same = 0;
@@ -188,8 +187,10 @@ static void post_input_fault(void)
 static void apply_key(uint8_t id, bool raw_pressed, int64_t now_us)
 {
     key_run_t *k = &s_keys[id];
-    uint8_t need = (id == YJC_KEY_VIEW_ID || id == YJC_KEY_MENU_ID) ? INPUT_DIRECT_SAMPLES : INPUT_DEBOUNCE_SAMPLES;
-    bool pressed = deb_bool_update(&k->deb, raw_pressed, need);
+    uint8_t press_need =
+        (id == YJC_KEY_VIEW_ID || id == YJC_KEY_MENU_ID) ? INPUT_DIRECT_SAMPLES : INPUT_DEBOUNCE_SAMPLES;
+    /* 抬起沿比按下沿多确认一拍（16ms），抑制按键回弹造成的 DOWN-UP-DOWN 重复事件 */
+    bool pressed = deb_bool_update_asym(&k->deb, raw_pressed, press_need, INPUT_RELEASE_SAMPLES);
 
     if (pressed && !k->down) {
         k->down = true;
@@ -556,15 +557,6 @@ static void input_tick(void)
         }
     }
 
-    if (s_range_axis >= 0 && s_range_axis < YJC_AXIS_COUNT && adc_ok) {
-        int16_t r = (int16_t)s_axis_raw[s_range_axis];
-        if (r < s_range_min) {
-            s_range_min = r;
-        }
-        if (r > s_range_max) {
-            s_range_max = r;
-        }
-    }
     point_capture_tick(now_us, adc_ok);
 
     /* 轴映射（s_axis_map）：CH→逻辑轴 + 极性；零点采集期间输出 0 */
@@ -621,40 +613,6 @@ static void input_task(void *arg)
     for (;;) {
         input_tick();
         vTaskDelayUntil(&next, pdMS_TO_TICKS(INPUT_PERIOD_MS));
-    }
-}
-
-void yjc_input_calib_begin_range(uint8_t axis)
-{
-    if (axis >= YJC_AXIS_COUNT) {
-        return;
-    }
-    portENTER_CRITICAL(&s_cal_mux);
-    s_range_axis = (int8_t)axis;
-    s_range_min = 4095;
-    s_range_max = 0;
-    portEXIT_CRITICAL(&s_cal_mux);
-}
-
-void yjc_input_calib_end_range(uint8_t axis, int16_t *min_raw, int16_t *max_raw)
-{
-    if (axis >= YJC_AXIS_COUNT) {
-        return;
-    }
-    portENTER_CRITICAL(&s_cal_mux);
-    int16_t mn = s_range_min;
-    int16_t mx = s_range_max;
-    s_range_axis = -1;
-    portEXIT_CRITICAL(&s_cal_mux);
-    if (mn > mx) {
-        mn = 4095;
-        mx = 0;
-    }
-    if (min_raw != NULL) {
-        *min_raw = mn;
-    }
-    if (max_raw != NULL) {
-        *max_raw = mx;
     }
 }
 
@@ -783,6 +741,7 @@ esp_err_t yjc_input_service_init(void)
     atomic_store(&s_healthy, true);
     atomic_store(&s_started, false);
     s_task = NULL;
+    (void)yjc_input_calib_load(); /* 载入 NVS cfg/calN（端点/零点），再启动上电零点采集 */
     /* 上电自动零点采集；仅首次 init 投递，重复 init 不得重启采集 */
     yjc_input_calib_start_zero(AXIS_ZERO_CAPTURE_MS);
     s_inited = true;
@@ -816,29 +775,6 @@ bool yjc_input_snapshot(yjc_input_snapshot_t *out)
     return atomic_load_explicit(&s_started, memory_order_relaxed);
 }
 
-bool yjc_input_get_snapshot(yjc_input_snapshot_t *out)
-{
-    return yjc_input_snapshot(out);
-}
-
-int16_t yjc_input_axis(uint8_t id)
-{
-    if (id >= YJC_AXIS_COUNT) {
-        return 0;
-    }
-    unsigned idx = atomic_load_explicit(&s_snap_idx, memory_order_acquire);
-    return s_buf[idx].axes[id];
-}
-
-int8_t yjc_input_switch(uint8_t idx)
-{
-    if (idx >= YJC_SWITCH_COUNT) {
-        return 0;
-    }
-    unsigned idx_snap = atomic_load_explicit(&s_snap_idx, memory_order_acquire);
-    return s_buf[idx_snap].switches[idx];
-}
-
 void yjc_input_get_raw_axes(uint16_t out[YJC_AXIS_COUNT])
 {
     if (out == NULL) {
@@ -847,16 +783,6 @@ void yjc_input_get_raw_axes(uint16_t out[YJC_AXIS_COUNT])
     for (uint8_t i = 0; i < YJC_AXIS_COUNT; i++) {
         out[i] = s_axis_raw[i];
     }
-}
-
-bool yjc_input_key(uint8_t id, yjc_key_state_t *out)
-{
-    if (!out || id >= YJC_KEY_COUNT) {
-        return false;
-    }
-    unsigned idx = atomic_load_explicit(&s_snap_idx, memory_order_acquire);
-    *out = s_buf[idx].keys[id];
-    return true;
 }
 
 bool yjc_input_healthy(void)
