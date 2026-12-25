@@ -26,7 +26,8 @@ yuj/
 │   ├── protocol.md      # 链路协议（两端共同）
 │   ├── parts.md         # 元器件与成品模块选型库
 │   ├── pcb.md           # PCB 设计要点 + 两板硬件详设
-│   ├── acceptance-checklist.md  # 验收清单（联调；单端在各子项目 docs）
+│   ├── acceptance-checklist.md  # 联调验收清单（单端在各子项目 docs）
+│   ├── link-test.md       # 双板链路联调操作手册（步骤/日志判读）
 │   ├── datasheet/       # 元件数据手册/规格书（文件名=型号）
 │   └── todo.md          # 待办事项（执行台账）
 ├── yuj-common/          # 链路协议公共库（纯源码，双端软件共享）

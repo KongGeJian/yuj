@@ -132,9 +132,13 @@ UNBOUND/UP ──模型设置发起绑定──▶ BINDING（10s 超时，固定
 | failsafe | 按当前模型 `failsafe_us[]` 下发 CFG；链路 up 边沿或切模型后重新下发 |
 | 命令通道 | 绑定 / failsafe 下发 / 参数写入，**挂低频队列插入控制帧，不另开时隙** |
 | LQ | 1s 滑动窗口 实收/应收；下行本地统计，上行取心跳回传；门限可配 |
-| 失步自愈 | 由 rx 追帧/扫频完成；core 的 `echo_mismatch` 仅诊断（正常恒 0），不回退 hop |
+| 失步自愈 | rx 静默 **4.5ms** 起逐拍追信道（**≤400ms**），**>400ms** 转扫频（**1550µs/信道**，非 4ms 整倍，一轮 ≈186ms），通常数秒内重同步；core `echo_mismatch` 仅检出 rx 过期应答（正常恒 0），主站是 hop 权威，不回退 |
 | 事件 | `LINK_UP` / `LINK_DOWN`（状态沿触发一次）/ `LQ_LOW` / `BIND_OK` / `BIND_TIMEOUT` |
 | 边界 | **failsafe 由接收机执行**；本端只下发配置 + 本端告警，不做输出接管 |
+
+> 实现备注（P3/P4→core 合入）：输入改取 `svc_input` 快照 + `svc_model` 映射（服务自持 4ms 节拍），链路任务不再直读 ADS7828。
+
+> 实现备注（P5）：CFG 占用一个 hop 槽并前移 hop；rx 靠 4.5ms 追帧桥接被 CFG 占用的 hop（rx 不得在 handle_cfg 刷新 µs 追帧时间戳）；failsafe 预设只在链路 up 边沿下发一次。
 
 > **无接收机实测（2026-12-24）**：4ms 节拍持续运行，`tx` 以 ≈250 帧/s 增长，`rx=0`、`up=0`；`tx_fail` 仅统计 `radio_tx()` 发送失败，无接收机不产生 ACK 超时，保持 0 属正常。
 

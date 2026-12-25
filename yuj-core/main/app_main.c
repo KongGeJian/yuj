@@ -4,6 +4,7 @@
 #include "esp_event.h"
 #include "esp_idf_version.h"
 #include "esp_log.h"
+#include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "svc_feedback.h"
@@ -19,6 +20,26 @@
 #include "cli.h"
 
 static const char *TAG = "yjc";
+static esp_timer_handle_t s_bind_retry;
+
+/* 自动绑定超时后重试：每 10s 检查一次，成功落盘或已有记录即停 */
+static void bind_retry_cb(void *arg)
+{
+    (void)arg;
+    yjc_link_status_t st;
+    if (yjc_link_status(&st) != ESP_OK) {
+        return;
+    }
+    if (st.bind_valid || st.bind_stored) {
+        (void)esp_timer_stop(s_bind_retry);
+        return;
+    }
+    /* 未绑定但链路可用时不打断（出厂默认两端可通信），仅在链路不可用时重试 */
+    if (!st.bind_valid && !st.bind_stored && st.bind == YJC_LINK_BIND_TIMEOUT && !st.up) {
+        ESP_LOGI(TAG, "auto bind retry (hold PB11 on rx)");
+        (void)yjc_link_bind_start();
+    }
+}
 
 void app_main(void)
 {
@@ -83,7 +104,7 @@ void app_main(void)
         ESP_LOGE(TAG, "led start failed");
     }
 
-    /* 链路占位（C3）：按当前协议(v2)启动主站；射频失败降级（joint 阶段再完善） */
+    /* 链路：按当前协议(v2)启动主站；射频失败降级继续 */
     err = yjc_radio_init();
     if (err == ESP_OK) {
         err = yjc_link_init();
@@ -93,6 +114,24 @@ void app_main(void)
     }
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "link init/start failed: %s", esp_err_to_name(err));
+    }
+
+    /* 首次上电自动绑定：仅当前模型无绑定记录时发起（rx 需按住 PB11）。
+     * bind_valid 是本次上电态（绑定成功但落盘失败也为 true），不能作判据，
+     * 否则保存失败会每次上电盲目重绑。 */
+    yjc_link_status_t bst = {0};
+    if (err == ESP_OK && yjc_link_status(&bst) == ESP_OK && !bst.bind_valid && !bst.bind_stored) {
+        ESP_LOGI(TAG, "no stored binding record, auto bind (hold PB11 on rx)");
+        (void)yjc_link_bind_start();
+        const esp_timer_create_args_t args = {
+            .callback = bind_retry_cb,
+            .name = "bind_retry",
+        };
+        if (esp_timer_create(&args, &s_bind_retry) == ESP_OK) {
+            (void)esp_timer_start_periodic(s_bind_retry, 10 * 1000 * 1000);
+        }
+    } else if (err == ESP_OK && !bst.bind_stored) {
+        ESP_LOGW(TAG, "binding valid only for this boot (NVS save failed), auto bind skipped");
     }
 
     /* 服务就绪 → 建页面体系；splash 保持 max(2s, 页面就绪) 后移除 */

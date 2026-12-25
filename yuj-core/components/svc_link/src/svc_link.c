@@ -7,10 +7,10 @@
 #include "esp_timer.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
+#include "hal_radio.h"
 #include "svc_input.h"
 #include "svc_model.h"
 #include "svc_power.h"
-#include "hal_radio.h"
 #include "yj_fhss.h"
 #include "yj_link.h"
 #include "yj_lq.h"
@@ -47,7 +47,6 @@ static volatile uint8_t s_bind_state = YJC_LINK_BIND_IDLE;
 static bool s_failsafe_pending; /* 下一拍用 CFG 帧占位代替控制帧 */
 static bool s_failsafe_pushed;  /* 本次 up 已下发过预设 */
 
-/* ADS7828 原始码（12bit，外部 3.3V 基准）→ 协议通道值 -1000..+1000。 */
 static void publish_bind(void)
 {
     portENTER_CRITICAL(&s_status_mux);
@@ -127,7 +126,6 @@ static bool bind_cycle(void)
 static void link_task(void *arg)
 {
     (void)arg;
-    /* 初值取中位：输入故障时首帧即为中性，不会把 0 当满舵发出去 */
     yjc_link_status_t st = {0};
     uint8_t hop = 0;
     TickType_t next = xTaskGetTickCount();
@@ -228,6 +226,7 @@ static void link_task(void *arg)
             f.type = YJ_TYPE_CTRL;
             f.hop = hop;
             if (!in_ok) {
+                /* 输入不可用：通道保持中性(0)，置 STALE 提示接收机 */
                 f.flags |= YJ_CTRL_INPUT_STALE;
             }
             yjc_power_snapshot_t pw;

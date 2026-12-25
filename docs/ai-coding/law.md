@@ -10,7 +10,8 @@
 |---|---|
 | 语言 | C（**yuj-core 由 IDF 6.1 以 `gnu23` 编译，但只写 C11 兼容特性**，避免两端分叉；yuj-common / yuj-rx 用 C11） |
 | 格式化 | clang-format 统一，仓库根 `.clang-format`，提交前格式化 |
-| 编译 | `-Wall -Wextra -Werror`，警告即错误 |
+| 编译 | `-Wall -Wextra -Werror`，警告即错误（vendored 第三方源码可 `-w`，见各模块 law） |
+| 构建 | **统一 CMake**：core 经 `idf.py`（ESP-IDF 本身即 CMake）；rx 纯 CMake；不引入其它构建系统 |
 
 ### 1.2 命名
 
@@ -18,17 +19,16 @@
 |---|---|---|
 | yuj-common / yuj-core / yuj-rx 符号 | `yj_` / `yjc_` / `yjr_` 前缀 + snake_case；**仓库/文件名保留 `yuj-`** | `yjc_radio_send()` |
 | 类型 | `_t` 后缀 | `yj_frame_type_t` |
-| 组件名 | `<层>_<域>`：`board` / `hal_<域>` / `svc_<域>` / `app_<域>` | `hal_io` / `svc_link` |
-| 文件 | **基名 = 组件名**；多文件组件用 `<组件>_<职责>.c` | `hal_radio.h/.c` / `svc_link_protocol_assert.c` |
 | 宏/常量 | 全大写 | `YJ_PROTOCOL_VERSION` |
-| board 常量 | `BOARD_<DEV>_<PROP>`；引脚 `BOARD_<DEV>_PIN_<SIGNAL>`（`PIN_*` 均为 GPIO 编号） | `BOARD_LCD_PIN_SCK` / `BOARD_TCA2_P1_BACKLIGHT` |
+| 模块内结构 | **各模块自定** |  |
+| 第三方源码 | 版本钉死、源码入库、单独目录（如 rx `Drivers/`），不改上游 |  |
 
 ### 1.3 错误处理
 
 | 环境 | 风格 |
 |---|---|
 | yuj-core（ESP-IDF） | `esp_err_t` + `ESP_RETURN_ON_ERROR` |
-| yuj-rx（裸机） | `RX_OK(0)` / `RX_ERR_xxx(-n)` |
+| yuj-rx（裸机 + ST HAL） | HAL API 用 `HAL_StatusTypeDef`；自有 API 二值结果用 `bool`，多状态用具体枚举 |
 | 中断上下文 | 永不阻塞、不打印，只置标志/写环形缓冲 |
 
 ### 1.4 测试纪律
@@ -54,8 +54,8 @@
 
 1. **依赖单向**：`yuj-common ← yuj-core / yuj-rx`；common 禁止 include 任何模块文件与平台头（esp_*/stm32f1xx_*）。
 2. **协议双端同步**：帧格式改动必须双端同改并 bump `YJ_PROTOCOL_VERSION`，两端构建期断言一致。
-3. **HAL 不穿透**：射频/显示/ADC/IO/音频/IMU 皆有 `hal_<域>.h` 抽象，上层不得直接 include 驱动头或操作寄存器。
-4. **扩展不侵入**：游戏一模块一 .c 注册制；换射频模块只改 Radio HAL 参数表，不动遥控核心逻辑。
+3. **抽象层不穿透**：core 经 `hal_<域>` 抽象（射频/显示/ADC/IO/音频/马达/IMU，上层不 include 驱动头或操作寄存器）；rx 经 ST HAL/LL（业务代码不直接操作寄存器，初始化只写在 `MX_*_Init`/`*_hal_msp.c`）。
+4. **扩展不侵入**：游戏一模块一 .c 注册制；换射频模块只改对应驱动/HAL 参数表，不动链路协议与业务逻辑。
 5. **共享方式**：core/rx 以源码级相对路径引用 `../yuj-common`，不复制、不包管理。
 
 ## 3. Git 规范
@@ -113,7 +113,7 @@
 | 根 `README.md` | 人 | 项目/模块介绍与使用指引，可引导人查阅 docs |
 | `CLAUDE.md` | Agent | 统筹入口（总领例外） |
 | `docs/prd/` | 人 + Agent | 阶段 PRD（需求单一真源：目标/范围/验收/边界） |
-| `docs/` | 人 + Agent | 跨模块：架构/UI、协议、选型、PCB、todo、datasheet、总规范 |
+| `docs/` | 人 + Agent | 跨模块：架构/UI、协议、选型、PCB、todo、datasheet、联调手册/验收清单、总规范 |
 | `yuj-<x>/docs/` | 人 + Agent | 模块独有设计 + `ai-coding/law.md` 增补规范 |
 | `docs/ai-coding/` | Agent | 面向 Agent 的规范（项目总规范 + 模块增补） |
 
@@ -174,3 +174,5 @@
 | core | 仅指 **CPU 核** 与 **coredump** | 作为模块/符号前缀 |
 | 设备检测 | 系统设置 → 设备检测&校准：外设逐项检测（原 self-test 能力）与校准；**不再有独立 self-test 模式** | “self-test”“bring-up demo”等旧称 |
 | acceptance checklist | 烧录后逐项验证清单（各子项目 `docs/acceptance-checklist.md`，联调清单在总 docs） | 与 self-test 混称；缩写“checklist”单独指文档 |
+
+- LQ: Link Quality（链路质量），项目里指链路层的收包成功率，不是信号强度（RSSI）。LQ = 1s 窗口内实收帧数 / 应收帧数 * 100 %

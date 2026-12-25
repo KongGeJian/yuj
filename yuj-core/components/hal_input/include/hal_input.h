@@ -26,7 +26,7 @@ esp_err_t input_read_all(uint16_t raw[INPUT_ADC_CHANNELS]);
 
 /**
  * 静默快速读全部 8 通道（实时任务用）：1ms/事务，总预算 2ms；静默；
- * 超预算返回超时（调用方保留旧值），失败即停。错误由调用方按需处理。
+ * 超预算返回超时（调用方保留旧值并置 STALE），失败即停。错误由调用方按需处理。
  */
 esp_err_t input_read_all_fast(uint16_t raw[INPUT_ADC_CHANNELS]);
 
