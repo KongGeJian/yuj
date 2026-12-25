@@ -1,0 +1,33 @@
+#pragma once
+
+#include <stdbool.h>
+#include <stdint.h>
+
+#include "esp_err.h"
+#include "yjc_events.h"
+
+#ifdef __cplusplus
+extern "C" {
+#endif
+
+/**
+ * 反馈服务：震动 + 提示音，表驱动 + 100ms 同 id 去重。
+ * 事件订阅：POWER（低电/严重低电/故障）、LINK（DOWN/BIND_OK）、MODEL（切换）。
+ * 音调在 feedback 任务内阻塞播放（16kHz 正弦），不占 UI 任务。
+ */
+
+/** 初始化马达/音频 HAL 与队列（可重复调用）。 */
+esp_err_t yjc_feedback_init(void);
+
+/** 启动反馈任务（优先级 3、core 0、栈 3072）。 */
+esp_err_t yjc_feedback_start(void);
+
+/** 投递一次反馈动作（非阻塞；队列满则丢弃）。 */
+esp_err_t yjc_feedback_play(yjc_feedback_id_t id);
+
+/** 全局静音（只关震动，音频保留）。 */
+void yjc_feedback_set_mute(bool mute);
+
+#ifdef __cplusplus
+}
+#endif

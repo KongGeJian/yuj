@@ -1,0 +1,139 @@
+#include "hal_input.h"
+
+#include "board.h"
+#include "driver/i2c_master.h"
+#include "esp_check.h"
+#include "esp_log.h"
+#include "esp_rom_sys.h"
+#include "esp_timer.h"
+
+static const char *TAG = "hal_input";
+
+static i2c_master_bus_handle_t s_bus;
+static i2c_master_dev_handle_t s_adc;
+static i2c_master_dev_handle_t s_mpu;
+
+esp_err_t yjc_input_init(void)
+{
+    i2c_master_bus_config_t bus_cfg = {
+        .i2c_port = BOARD_I2C0_PORT,
+        .sda_io_num = BOARD_I2C0_PIN_SDA,
+        .scl_io_num = BOARD_I2C0_PIN_SCL,
+        .clk_source = I2C_CLK_SRC_DEFAULT,
+        .glitch_ignore_cnt = 7,
+        .flags.enable_internal_pullup = true,
+    };
+    ESP_RETURN_ON_ERROR(i2c_new_master_bus(&bus_cfg, &s_bus), TAG, "i2c0 bus init");
+
+    i2c_device_config_t dev_cfg = {
+        .dev_addr_length = I2C_ADDR_BIT_LEN_7,
+        .device_address = BOARD_ADS7828_ADDR,
+        .scl_speed_hz = 400000,
+    };
+    ESP_RETURN_ON_ERROR(i2c_master_bus_add_device(s_bus, &dev_cfg, &s_adc), TAG, "ads7828 add");
+
+    ESP_LOGI(TAG, "ADS7828 @0x%02X ready (I2C0 sda=%d scl=%d)", BOARD_ADS7828_ADDR, BOARD_I2C0_PIN_SDA,
+             BOARD_I2C0_PIN_SCL);
+    return ESP_OK;
+}
+
+/* 单次 ADS7828 事务：写命令字后读 2 字节，解包为 12bit 原始码值。静默（不打印）。 */
+static esp_err_t ads7828_read(uint8_t ch, uint16_t *raw, int timeout_ms)
+{
+    if (!s_adc || ch >= INPUT_ADC_CHANNELS) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    /* 命令字：SD=1 单端 | C2..C0 通道 | PD1=0 PD0=1（外部基准 ON、ADC ON） */
+    uint8_t cmd = 0x84 | ((ch & 0x07) << 4);
+    uint8_t buf[2] = {0};
+    esp_err_t err = i2c_master_transmit_receive(s_adc, &cmd, 1, buf, sizeof(buf), timeout_ms);
+    if (err != ESP_OK) {
+        return err;
+    }
+    *raw = (uint16_t)(((buf[0] & 0x0F) << 8) | buf[1]);
+    return ESP_OK;
+}
+
+esp_err_t input_read_raw(uint8_t channel, uint16_t *raw)
+{
+    if (!s_adc || !raw) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    ESP_RETURN_ON_ERROR(ads7828_read(channel, raw, 100), TAG, "ads7828 read ch%d", channel);
+    return ESP_OK;
+}
+
+esp_err_t input_read_all(uint16_t raw[INPUT_ADC_CHANNELS])
+{
+    for (uint8_t ch = 0; ch < INPUT_ADC_CHANNELS; ch++) {
+        esp_err_t err = ads7828_read(ch, &raw[ch], 100);
+        if (err != ESP_OK) {
+            ESP_LOGE(TAG, "read ch%d: %s", ch, esp_err_to_name(err));
+            return err;
+        }
+    }
+    return ESP_OK;
+}
+
+/* 静默快速读：实时任务用 1ms/事务，总预算 2ms；超预算返回超时。 */
+esp_err_t input_read_all_fast(uint16_t raw[INPUT_ADC_CHANNELS])
+{
+    if (!s_adc) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    int64_t start = esp_timer_get_time();
+    for (uint8_t ch = 0; ch < INPUT_ADC_CHANNELS; ch++) {
+        esp_err_t err = ads7828_read(ch, &raw[ch], 1);
+        if (err != ESP_OK) {
+            return err;
+        }
+        if (esp_timer_get_time() - start >= 2000) {
+            return ESP_ERR_TIMEOUT;
+        }
+    }
+    return ESP_OK;
+}
+
+static esp_err_t mpu_add_device(void)
+{
+    if (s_mpu) {
+        return ESP_OK;
+    }
+    i2c_device_config_t cfg = {
+        .dev_addr_length = I2C_ADDR_BIT_LEN_7,
+        .device_address = BOARD_MPU6050_ADDR,
+        .scl_speed_hz = 400000,
+    };
+    return i2c_master_bus_add_device(s_bus, &cfg, &s_mpu);
+}
+
+esp_err_t input_mpu6050_probe(uint8_t *who_am_i)
+{
+    if (!s_bus || !who_am_i) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    ESP_RETURN_ON_ERROR(mpu_add_device(), TAG, "mpu6050 add");
+    uint8_t reg = 0x75; /* WHO_AM_I */
+    return i2c_master_transmit_receive(s_mpu, &reg, 1, who_am_i, 1, 100);
+}
+
+esp_err_t input_mpu6050_read_accel(int16_t accel[3])
+{
+    if (!s_bus || !accel) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    ESP_RETURN_ON_ERROR(mpu_add_device(), TAG, "mpu6050 add");
+
+    uint8_t wake[2] = {0x6B, 0x00}; /* PWR_MGMT_1 = 0：退出睡眠 */
+    ESP_RETURN_ON_ERROR(i2c_master_transmit(s_mpu, wake, sizeof(wake), 100), TAG, "mpu wake");
+    esp_rom_delay_us(10000);
+
+    uint8_t reg = 0x3B; /* ACCEL_XOUT_H */
+    uint8_t buf[6] = {0};
+    ESP_RETURN_ON_ERROR(i2c_master_transmit_receive(s_mpu, &reg, 1, buf, sizeof(buf), 100), TAG, "mpu accel");
+
+    accel[0] = (int16_t)((buf[0] << 8) | buf[1]);
+    accel[1] = (int16_t)((buf[2] << 8) | buf[3]);
+    accel[2] = (int16_t)((buf[4] << 8) | buf[5]);
+    return ESP_OK;
+}

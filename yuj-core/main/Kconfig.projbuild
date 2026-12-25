@@ -1,0 +1,11 @@
+menu "yuj-core"
+
+config YJC_SELFTEST
+    bool "Self-test (bypass services/UI, verify all HALs)"
+    default n
+    help
+        开启后 app_main 直接运行 selftest.c：逐项初始化并自检各 HAL（NVS/TCA/LED/LCD/
+        音频/马达/电量/ADS/MPU/nRF），串口 PASS/FAIL + 循环监控。用于新板/故障
+        隔离；正常运行请保持关闭（与正式服务/ UI 互斥）。
+
+endmenu

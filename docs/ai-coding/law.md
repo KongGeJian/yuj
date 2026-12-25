@@ -8,26 +8,27 @@
 
 | 项 | 规定 |
 |---|---|
-| 语言 | C11（两端统一） |
+| 语言 | C（**yuj-core 由 IDF 6.1 以 `gnu23` 编译，但只写 C11 兼容特性**，避免两端分叉；yuj-common / yuj-rx 用 C11） |
 | 格式化 | clang-format 统一，仓库根 `.clang-format`，提交前格式化 |
-| 编译 | `-Wall -Wextra -Werror`，警告即错误 |
+| 编译 | `-Wall -Wextra -Werror`，警告即错误（vendored 第三方源码可 `-w`，见各模块 law） |
+| 构建 | **统一 CMake**：core 经 `idf.py`（ESP-IDF 本身即 CMake）；rx 纯 CMake；不引入其它构建系统 |
 
 ### 1.2 命名
 
 | 对象 | 约定 | 示例 |
 |---|---|---|
-| yuj-common 公共符号 | `yuj_` 前缀 + snake_case | `yuj_encode_ctrl_frame()` |
-| yuj-core / yuj-rx 符号 | `core_` / `rx_` 前缀 | `core_radio_send()` |
-| 类型 | `_t` 后缀 | `yuj_frame_type_t` |
-| 宏/常量 | 全大写 | `YUJ_PROTOCOL_VERSION` |
-| 文件 | 与模块职责同名 | `radio_hal.c` / `link_sched.c` |
+| yuj-common / yuj-core / yuj-rx 符号 | `yj_` / `yjc_` / `yjr_` 前缀 + snake_case；**仓库/文件名保留 `yuj-`** | `yjc_radio_send()` |
+| 类型 | `_t` 后缀 | `yj_frame_type_t` |
+| 宏/常量 | 全大写 | `YJ_PROTOCOL_VERSION` |
+| 模块内结构 | **各模块自定** |  |
+| 第三方源码 | 版本钉死、源码入库、单独目录（如 rx `Drivers/`），不改上游 |  |
 
 ### 1.3 错误处理
 
 | 环境 | 风格 |
 |---|---|
 | yuj-core（ESP-IDF） | `esp_err_t` + `ESP_RETURN_ON_ERROR` |
-| yuj-rx（裸机） | `RX_OK(0)` / `RX_ERR_xxx(-n)` |
+| yuj-rx（裸机 + ST HAL） | HAL API 用 `HAL_StatusTypeDef`；自有 API 二值结果用 `bool`，多状态用具体枚举 |
 | 中断上下文 | 永不阻塞、不打印，只置标志/写环形缓冲 |
 
 ### 1.4 测试纪律
@@ -35,15 +36,35 @@
 | 层 | 要求 |
 |---|---|
 | yuj-common | 纯逻辑 Host 桌面单测（帧编解码/跳频/CRC），零平台依赖 |
-| 模块固件 | 关键服务（链路调度/failsafe/校准）单测用可注入替身；private 方法不放宽可见性（反射/接缝） |
+| 软件模块 | 关键服务（链路调度/failsafe/校准）单测用可注入替身；private 方法不放宽可见性（反射/接缝） |
 | 提交前 | 相关单测全绿才可 commit |
+
+### 1.5 自解释代码（编程哲学）
+
+> **代码是主文档，注释是补充**：读代码应直接看懂"做什么"，注释只解释"为什么 / 业务含义 / 约束"。
+
+| 原则 | 要求 |
+|---|---|
+| 命名即文档 | 名字表达意图与单位；禁止 `data` / `tmp` / `flag` 类命名与无意义缩写 |
+| 结构即文档 | 用函数边界、早返回、单一职责表达流程；不用注释解释嵌套 |
+| 注释只写补充 | 仅写代码表达不了的：业务规则、硬件时序/量纲、魔数来源、协议位域、绕坑原因、并发假设、待定风险 |
+| 禁止复述代码 | `i++; // i 加一`、`// 初始化` 一律删除；死代码删除，不保留注释掉的代码 |
+| 单位与来源 | 硬件参数注明单位与依据（datasheet / 原理图 / 实测日期） |
+| 头文件即契约 | 公共头写用途、调用上下文、线程安全、单位；实现内不重复 |
+| 同步维护 | 改代码必须同步改注释；过期或错误注释按缺陷处理 |
+
+| 反例 | 正例 |
+|---|---|
+| `/* 设置背光 */ io_backlight_set(true);` | `/* TCA9555 上电默认输入态：背光必须由固件点亮 */` |
+| `/* 延时 300ms */ vTaskDelay(...)` | `/* 颜色切换留出肉眼可见时间 */` |
+| `uint8_t grb[3] = {g, r, b}; /* 数组 */` | `/* WS2812B 数据顺序是 GRB，不是 RGB */` |
 
 ## 2. 架构铁律（违者 PR 拒收）
 
 1. **依赖单向**：`yuj-common ← yuj-core / yuj-rx`；common 禁止 include 任何模块文件与平台头（esp_*/stm32f1xx_*）。
 2. **协议双端同步**：帧格式改动必须双端同改并 bump `PROTOCOL_VERSION`，两端构建期断言一致。
-3. **HAL 不穿透**：射频/显示/ADC/IO/音频/IMU 皆有 `*_hal.h` 抽象，上层不得直接 include 驱动头或操作寄存器。
-4. **扩展不侵入**：游戏一模块一 .c 注册制；换射频模块只改 Radio HAL 参数表，不动遥控核心逻辑。
+3. **抽象层不穿透**：core 经 `hal_<域>` 抽象（上层不 include 驱动头、不操作寄存器）；rx 经 ST HAL/LL（业务代码不直接操作寄存器，初始化只写在 `MX_*_Init`/`*_hal_msp.c`）。
+4. **扩展不侵入**：游戏一模块一 .c 注册制；换射频模块只改对应驱动/HAL 参数表，不动链路协议与业务逻辑。
 5. **共享方式**：core/rx 以源码级相对路径引用 `../yuj-common`，不复制、不包管理。
 
 ## 3. Git 规范
@@ -55,6 +76,7 @@
 | 分支 | `main`（稳定可烧录）/ `[feature|fix]/<日期>/<scope>-<desc>`（日期 YYYYMMDD，如 `feature/20261104/schematic`） |
 | Commit | `type(scope): 一行描述`；type = feat/fix/refactor/docs/test/chore/hw(硬件)；scope = common/core/rx/docs/pcb |
 | 节奏 | 一个最小可验证改动（测试+实现）一次 commit，不攒大包 |
+| Tag 版本 | **v0.x = 阶段性里程碑（未交付）**，记录一段工作（如 v0.3-pcb-3d、v0.4-core）；**v1.x+ = 可交付版本**（阶段验收达成，如 v1.0-stage1）；tag 用 annotated，打在 main 合入提交上 |
 
 ### 3.2 PR 检查单
 
@@ -62,8 +84,9 @@
 - [ ] 动 `yuj-common/` → core + rx 双端构建通过（CI 强制）
 - [ ] 动帧格式 → 双端同改 + `PROTOCOL_VERSION` bump
 - [ ] 动硬件设计 → `docs/parts.md` / `docs/pcb.md` / 模块文档同步
-- [ ] 新公共符号带 `yuj_` 前缀且头文件有注释契约
+- [ ] 新公共符号带 `yj_` 前缀且头文件有注释契约
 - [ ] 无铁律违规（依赖方向 / HAL 穿透）
+- [ ] 文档一致性：父子/同层文档无矛盾，旧命名/旧版本号已清零（§5.3 自检）
 
 ## 4. 版本规范
 
@@ -85,6 +108,7 @@
 | 手段适配 | 对比/清单→表格，并列→列表，层级→缩进，流程→图，接口/命令→代码片段；文字是最后手段 |
 | 重点凸显 | 触发条件、零改动、新增项、⚠ 待核对用**加粗**标出，其余克制 |
 | 篇幅克制 | 10 秒抓住全貌：开头一句话+表格；每多一段话，注意力稀释一分 |
+| **跨文档一致性** | **所有文档之间保证一致，尤其是父子关系文档**：父文档定结论，子文档引用不复制；任一侧改动后回扫关联文档，矛盾以上层真源为准并同步修正 |
 
 ### 5.2 统一格式
 
@@ -101,7 +125,7 @@
 |---|---|
 | 根 `README.md` / `CLAUDE.md` | 对外介绍 / 统筹入口（总领例外） |
 | `docs/prd/` | 阶段 PRD（需求单一真源：目标/范围/验收/边界） |
-| `docs/` | 跨模块：架构/UI、协议、选型、PCB、todo、datasheet、总规范 |
+| `docs/` | 跨模块：架构/UI、协议、选型、PCB、todo、datasheet、联调手册/验收清单、总规范 |
 | `yuj-<x>/docs/` | 模块独有设计 + `ai-coding/law.md` 增补规范 |
 
 | 改动 | 必须同步 |
@@ -111,6 +135,18 @@
 | 元件/模块选型 | `docs/parts.md`（数据手册入 `docs/datasheet/`） |
 | PCB 决策 | `docs/pcb.md`（单一真源，含两板详设） |
 | 新增待办 | `docs/todo.md`（按 §5.4 生命周期管理） |
+
+**一致性自检（改动后按层回扫）**：
+
+| 层 | 检查范围 |
+|---|---|
+| 最外层 | 根 `README.md`、`CLAUDE.md`、`docs/`（index/architecture/protocol/parts/pcb/todo/PRD/acceptance-checklist） |
+| 子项目层 | `yuj-core` / `yuj-rx` 的 `README.md` + `docs/`（getting-started/project-skeleton/system-design/acceptance-checklist/ai-coding） |
+| 代码层 | 文档中的引脚/命令/宏/版本/文件名与代码一致 |
+
+- 父文档（PRD → architecture → 子项目详设）结论变更时，逐层向下核对；子文档不得与上层矛盾，也不得反向复制上层内容
+- 同层文档之间（README ↔ docs、index ↔ 各文档）的链接、命名、术语、版本号保持一致
+- 命名/版本/清单类改动（如 self-test、acceptance-checklist、tag 规则）必须全仓检索旧称并清零 |
 
 ### 5.4 todo 生命周期
 
@@ -128,3 +164,23 @@
 | 结果归位 | 删除条目前先想清楚结论落到哪份文档；无处可去的结论说明文档体系有缺口 |
 | 不重复记账 | 与 parts.md 状态列、PRD 等重叠的信息以最贴近现场的文档为准，todo 只挂「未完成」 |
 | 定期清淤 | 阶段收尾时全量过一遍，消灭已过期条目 |
+
+## 6. 术语与关键词（全项目）
+
+> 同一概念全项目只用一种说法（代码/文档/提交信息一致）。
+
+| 术语 | 统一用法 | 禁止 / 易混 |
+|---|---|---|
+| 遥控端 / 接收端 | `yuj-core` / `yuj-rx` 两个模块 | 用「发射机」「手柄」指代遥控端 |
+| 主站 / 从站 | 链路角色：TDMA 发起 / 应答；与 TX / RX 同义 | 与「遥控端/接收端」混写 |
+| 上行 / 下行 | **上行** = 遥控端→接收机（控制帧）；**下行** = 接收机→遥控端（遥测帧） | 反向使用 |
+| 通道 | 控制帧 1–12；接收机 PWM 输出同编号 | 用「路」指代且不编号 |
+| 节拍 | 4ms TDMA 周期（主站发起） | 与任务周期 / 采样周期混用 |
+| 链路 | 绑定（bind）/ 跳频（FHSS）/ 失控保护（failsafe）/ LQ（收帧率） | 用 RSSI 指代 LQ |
+| 状态 / 事件 / 快照 | 通用设计词汇：状态 = 持续量；事件 = 边沿一次性；快照 = 最新值拷贝 | 把持续状态做成事件；把高频数据做成事件 |
+| 符号前缀 | `yj_`（common）/ `yjc_`（core）/ `yjr_`（rx）；宏 `YJ_`；**仓库/文件名保留 `yuj-`** | `core_` |
+| core | 仅指 **CPU 核** 与 **coredump** | 作为模块/符号前缀 |
+| self-test | 遥控端硬件自检模式（`CONFIG_YJC_SELFTEST`，`main/selftest.c`） | “bring-up demo” 等旧称 |
+| acceptance checklist | 烧录后逐项验证清单（各子项目 `docs/acceptance-checklist.md`，联调清单在总 docs） | 与 self-test 混称；缩写“checklist”单独指文档 |
+
+- LQ: Link Quality（链路质量），项目里指链路层的收包成功率，不是信号强度（RSSI）。LQ = 1s 窗口内实收帧数 / 应收帧数 * 100 %
