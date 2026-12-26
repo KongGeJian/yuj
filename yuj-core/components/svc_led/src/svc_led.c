@@ -55,7 +55,7 @@ static void led_task(void *arg)
             .battery_low = pw_ok && pw.low,
             .battery_critical = pw_ok && pw.critical,
             .link_up = lk.up,
-            .binding = lk.bind == YJC_LINK_BIND_RUNNING,
+            .binding = lk.bind == YJC_LINK_BIND_RUNNING && !lk.bind_pause,
         };
         yjc_led_state_t state = yjc_led_resolve_state(&in);
         uint32_t cfg = atomic_load_explicit(&s_cfg, memory_order_relaxed);

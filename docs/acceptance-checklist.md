@@ -19,7 +19,7 @@
 | J-2 | 跳频 | 两端 `ch` 均在 2–121 按序列变化（不要求同刻相等）；hop 递增 | |
 | J-3 | 失步自愈 | 拔 core ≥20ms 再恢复：rx 扫频恢复 ≤2.3s；`echo_mismatch` 保持 0 | |
 | J-4 | failsafe | 关/断 core ≥500ms：rx 各通道回预设（油门 1000），PC13 250ms 翻转（2Hz）；恢复后跟随 | |
-| J-5 | 绑定 | rx 上电按 PB11 5s → core 自动绑定（`bind=2 valid=1`）→ 双方保存；双端重启保持；换 core 重绑 | |
+| J-5 | 绑定 | rx 上电按 PB11 5s → core 主界面 A 页按 A 发起绑定（`bind=1→2 valid=1`，最多 5 轮）→ 双方保存；双端重启保持；换 core 重绑 | |
 | J-6 | CFG 下发 | 首次链路 up 后 rx 收到预设（`cfg_fail=0`）；掉链 >2s 后重新 up 再下发 | |
 | J-7 | 观测一致性 | 文档中的日志字段与两端实际输出逐字一致（[link-test.md](link-test.md) §3） | |
 

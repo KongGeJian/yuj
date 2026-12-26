@@ -242,6 +242,8 @@ static int64_t s_last_activity_us;
 static bool s_bl_sleeping;   /* 背光超时息屏；任意键先唤醒不触发动作 */
 static bool s_bl_lit = true; /* 缓存当前背光 GPIO 状态，避免每键重复 I2C 写 */
 #define FAULT_LOG_CAP 16
+#define UI_HINT_MAIN_A "A 绑定  Menu 菜单  View 切换"
+#define UI_HINT_MAIN   "Menu 菜单    View 主页切换"
 static char s_log[FAULT_LOG_CAP][48];
 static uint8_t s_log_n;
 
@@ -392,6 +394,7 @@ static lv_point_precise_t s_knob_pts[2][2];
 static lv_obj_t *s_stick_dot[2];
 static lv_obj_t *s_model_lbl;
 static lv_obj_t *s_link_lbl;
+static lv_obj_t *s_bind_lbl;
 static lv_obj_t *s_model_img;
 
 /* B 页控件 */
@@ -544,6 +547,11 @@ static void main_a_build(lv_obj_t *parent)
     lv_obj_set_width(s_link_lbl, 240);
     lv_obj_set_style_text_align(s_link_lbl, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_set_pos(s_link_lbl, 0, 135);
+    /* 绑定状态/结果（A 页按 A 发起绑定，最多 YJC_LINK_BIND_ROUNDS 轮） */
+    s_bind_lbl = text(s_main_a, "未绑定  A 绑定", UI_COLOR_TEXT2);
+    lv_obj_set_width(s_bind_lbl, 240);
+    lv_obj_set_style_text_align(s_bind_lbl, LV_TEXT_ALIGN_CENTER, 0);
+    lv_obj_set_pos(s_bind_lbl, 0, 157);
 
     /* 摇杆：80×80 方形框 + 中心十字 + 8×8 蓝点（线框 A 页） */
     for (int i = 0; i < 2; i++) {
@@ -832,7 +840,7 @@ static void model_rename_build(lv_obj_t *parent)
     s_rename_name_lbl = nl;
     lv_obj_t *l1 = text(parent, "↑↓←→ 选字  A 输入", UI_COLOR_TEXT2);
     lv_obj_set_pos(l1, 12, 52);
-    lv_obj_t *l2 = text(parent, "Y 删除  X 保存  B 取消", UI_COLOR_TEXT2);
+    lv_obj_t *l2 = text(parent, "X 删除  Y 保存  B 返回", UI_COLOR_TEXT2);
     lv_obj_set_pos(l2, 12, 70);
     for (uint8_t r = 0; r < MODEL_RENAME_ROWS; r++) {
         for (uint8_t c = 0; c < MODEL_RENAME_COLS; c++) {
@@ -878,7 +886,7 @@ static bool model_rename_key(uint8_t key_id)
         }
         return true;
     }
-    if (key_id == YJC_KEY_Y_ID) {
+    if (key_id == YJC_KEY_X_ID) {
         size_t len = strlen(s_model_rename_buf);
         while (len > 0u && ((unsigned char)s_model_rename_buf[len - 1u] & 0xC0u) == 0x80u) {
             len--;
@@ -889,7 +897,8 @@ static bool model_rename_key(uint8_t key_id)
         }
         return true;
     }
-    if (key_id == YJC_KEY_X_ID) {
+    if (key_id == YJC_KEY_Y_ID) {
+        /* Y 只保存、不返回；B 只返回、不保存 */
         if (s_model_rename_buf[0] != '\0') {
             yjc_model_t *m = yjc_model_edit(s_model_sel);
             if (m != NULL) {
@@ -898,8 +907,6 @@ static bool model_rename_key(uint8_t key_id)
                     log_add("操作: 模型重命名");
                 }
             }
-            s_model_view = 1;
-            model_page_build();
         }
         return true;
     }
@@ -3301,7 +3308,7 @@ void ui_pages_init(void)
     ui_hint_create(scr);
     show_mode(MODE_MAIN_A);
     menu_show_page(0);
-    ui_hint_show("Menu 菜单    View 主页切换");
+    ui_hint_show(UI_HINT_MAIN_A);
 }
 
 static ui_batt_state_t batt_state(const yjc_power_snapshot_t *pw)
@@ -3393,6 +3400,33 @@ void ui_pages_tick(void)
         if (!lv_color_eq(lv_obj_get_style_text_color(s_link_lbl, 0), lk_col)) {
             lv_obj_set_style_text_color(s_link_lbl, lk_col, 0);
         }
+        /* 绑定状态：进行中显示轮次 n/5，结束显示结果，空闲显示已/未绑定 */
+        char btxt[24];
+        uint32_t bcol = UI_COLOR_TEXT2;
+        yjc_model_binding_t bnd;
+        bool bound = yjc_model_binding_get(yjc_model_current_index(), &bnd);
+        if (lk.bind == YJC_LINK_BIND_RUNNING) {
+            uint8_t rd = lk.bind_round ? lk.bind_round : 1u;
+            if (rd > YJC_LINK_BIND_ROUNDS) {
+                rd = YJC_LINK_BIND_ROUNDS;
+            }
+            lv_snprintf(btxt, sizeof(btxt), "绑定中 %u/%u", (unsigned)rd, (unsigned)YJC_LINK_BIND_ROUNDS);
+            bcol = UI_COLOR_ACCENT;
+        } else if (lk.bind == YJC_LINK_BIND_TIMEOUT || lk.bind == YJC_LINK_BIND_ERROR) {
+            lv_snprintf(btxt, sizeof(btxt), "绑定失败  A 重绑");
+            bcol = UI_COLOR_RED;
+        } else if (bound) {
+            lv_snprintf(btxt, sizeof(btxt), "已绑定  A 重绑");
+            bcol = UI_COLOR_GREEN;
+        } else {
+            lv_snprintf(btxt, sizeof(btxt), "未绑定  A 绑定");
+            bcol = UI_COLOR_TEXT2;
+        }
+        text_update(s_bind_lbl, btxt);
+        lv_color_t bcol_c = ui_color(bcol);
+        if (!lv_color_eq(lv_obj_get_style_text_color(s_bind_lbl, 0), bcol_c)) {
+            lv_obj_set_style_text_color(s_bind_lbl, bcol_c, 0);
+        }
         for (int i = 0; i < 4; i++) {
             /* 快照语义：+1 = 上、0 = 中、-1 = 下；滑块 y 相对轨道 3/18/32 */
             int ty;
@@ -3482,7 +3516,7 @@ static void go_main(void)
         target = MODE_MAIN_A;
     }
     show_mode(target);
-    ui_hint_show("Menu 菜单    View 主页切换");
+    ui_hint_show(target == MODE_MAIN_A ? UI_HINT_MAIN_A : UI_HINT_MAIN);
 }
 
 /* 任意页按 Menu 直达一级菜单；从二级进入时停在对应一级页 */
@@ -3575,21 +3609,30 @@ void ui_pages_key(uint8_t key_id, int event_id)
     }
     switch (s_mode) {
     case MODE_MAIN_A:
-        if (key_id == YJC_KEY_VIEW_ID) {
+        if (key_id == YJC_KEY_A_ID) {
+            /* A 页手动绑定：未在进行中则发起（最多 YJC_LINK_BIND_ROUNDS 轮，rx 需按住 PB11） */
+            yjc_link_status_t lks;
+            if (yjc_link_status(&lks) == ESP_OK && lks.bind != YJC_LINK_BIND_RUNNING) {
+                if (yjc_link_bind_start() == ESP_OK) {
+                    log_add("操作: 发起绑定");
+                }
+            }
+            ui_hint_show(UI_HINT_MAIN_A);
+        } else if (key_id == YJC_KEY_VIEW_ID) {
             show_mode(MODE_MAIN_B);
-            ui_hint_show("Menu 菜单    View 主页切换");
+            ui_hint_show(UI_HINT_MAIN);
         }
         break;
     case MODE_MAIN_B:
         if (key_id == YJC_KEY_VIEW_ID) {
             show_mode(s_debug_page ? MODE_DEBUG : MODE_MAIN_A);
-            ui_hint_show("Menu 菜单    View 主页切换");
+            ui_hint_show((!s_debug_page) ? UI_HINT_MAIN_A : UI_HINT_MAIN);
         }
         break;
     case MODE_DEBUG:
         if (key_id == YJC_KEY_VIEW_ID) {
             show_mode(MODE_MAIN_A);
-            ui_hint_show("Menu 菜单    View 主页切换");
+            ui_hint_show(UI_HINT_MAIN_A);
         } else if (key_id == YJC_KEY_UP_ID || key_id == YJC_KEY_DOWN_ID) {
             lv_obj_scroll_by(s_debug_scroll, 0, key_id == YJC_KEY_UP_ID ? -22 : 22, LV_ANIM_OFF);
         }
@@ -3612,7 +3655,7 @@ void ui_pages_key(uint8_t key_id, int event_id)
         }
         if (s_level2_page == 0 && model_page_key(key_id)) {
             if (s_model_view == 4u) {
-                ui_hint_show("A 输入  Y 删除  X 保存  B 取消");
+                ui_hint_show("A 输入  X 删除  Y 保存  B 返回");
             } else if (s_model_view == 3u) {
                 if (s_ms_tab == 3u) {
                     ui_hint_show("←→ 页签  ↑↓ 选择  A 执行  B 返回");

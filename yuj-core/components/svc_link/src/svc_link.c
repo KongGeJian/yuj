@@ -21,9 +21,10 @@ ESP_EVENT_DEFINE_BASE(YJC_EVENT_LINK);
 
 static const char *TAG = "svc_link";
 
-#define YJC_BIND_TRIES          50u /* 50×(tx + 50ms rx + 100ms) ≈ 7.5s */
+#define YJC_BIND_TRIES          40u    /* 40×(tx + 50ms rx + 100ms) ≈ 6s */
 #define YJC_BIND_RX_TIMEOUT_US  50000u
 #define YJC_BIND_RETRY_DELAY_MS 100u
+#define YJC_BIND_ROUND_GAP_MS   1000u  /* 轮间间隔：本拍不搜，LED 蓝呼吸 */
 /* up 门限 1s + 2s 确认：断链 >2s 后才允许下一次 up 重新下发，单次丢包不重发 */
 #define YJC_FAILSAFE_DOWN_RESET_US 2000000
 
@@ -41,6 +42,8 @@ static uint8_t s_peer_model_idx;
 static bool s_bind_valid;
 static bool s_bind_stored;
 static uint8_t s_bind_model_idx; /* 发起绑定时锁定的目标模型 */
+static uint8_t s_bind_round;     /* 当前绑定轮次 1..YJC_LINK_BIND_ROUNDS（仅链路任务写） */
+static bool s_bind_pause;        /* 轮间间隔中（1s，LED 显示蓝呼吸） */
 static volatile uint8_t s_bind_state = YJC_LINK_BIND_IDLE;
 
 /* failsafe 下发（仅链路任务访问） */
@@ -51,6 +54,8 @@ static void publish_bind(void)
 {
     portENTER_CRITICAL(&s_status_mux);
     s_status.bind = s_bind_state;
+    s_status.bind_round = s_bind_round;
+    s_status.bind_pause = s_bind_pause;
     s_status.bind_valid = s_bind_valid;
     s_status.bind_stored = s_bind_stored;
     portEXIT_CRITICAL(&s_status_mux);
@@ -119,7 +124,6 @@ static bool bind_cycle(void)
         vTaskDelay(pdMS_TO_TICKS(YJC_BIND_RETRY_DELAY_MS));
     }
     s_bind_state = YJC_LINK_BIND_TIMEOUT;
-    (void)esp_event_post(YJC_EVENT_LINK, YJC_BIND_TIMEOUT, NULL, 0, 0);
     return false;
 }
 
@@ -135,7 +139,24 @@ static void link_task(void *arg)
         if (s_bind_state == YJC_LINK_BIND_RUNNING) {
             s_failsafe_pending = false;
             s_failsafe_pushed = false;
-            (void)bind_cycle();
+            while (s_bind_round <= YJC_LINK_BIND_ROUNDS) {
+                (void)bind_cycle(); /* 成功 → OK；编码/射频/保存失败 → ERROR；无应答 → TIMEOUT */
+                if (s_bind_state != YJC_LINK_BIND_TIMEOUT || s_bind_round >= YJC_LINK_BIND_ROUNDS) {
+                    break;
+                }
+                s_bind_round++;
+                s_bind_state = YJC_LINK_BIND_RUNNING;
+                s_bind_pause = true;
+                publish_bind();
+                vTaskDelay(pdMS_TO_TICKS(YJC_BIND_ROUND_GAP_MS));
+                s_bind_pause = false;
+                publish_bind();
+            }
+            if (s_bind_state == YJC_LINK_BIND_TIMEOUT) {
+                (void)esp_event_post(YJC_EVENT_LINK, YJC_BIND_TIMEOUT, NULL, 0, 0);
+            }
+            s_bind_round = 0;
+            s_bind_pause = false;
             sync_peer_from_current();
             /* 绑定循环改写了信道/地址/宽度：无论成败都恢复为当前模型绑定对应的控制参数 */
             if (radio_config(s_peer_addr, yj_hop_channel(s_peer_seed, 0u), YJ_LINK_HB_WIDTH) != ESP_OK) {
@@ -297,6 +318,8 @@ static void link_task(void *arg)
         st.lq_down = yj_lq_pct(&s_lq);
         st.hop = hop;
         st.bind = s_bind_state;
+        st.bind_round = s_bind_round;
+        st.bind_pause = s_bind_pause;
         st.bind_valid = s_bind_valid;
         st.bind_stored = s_bind_stored;
 
@@ -319,10 +342,14 @@ esp_err_t yjc_link_init(void)
 {
     yj_lq_reset(&s_lq);
     s_bind_state = YJC_LINK_BIND_IDLE;
+    s_bind_round = 0;
+    s_bind_pause = false;
     sync_peer_from_current();
     portENTER_CRITICAL(&s_status_mux);
     memset(&s_status, 0, sizeof(s_status));
     s_status.bind = s_bind_state;
+    s_status.bind_round = s_bind_round;
+    s_status.bind_pause = s_bind_pause;
     s_status.bind_valid = s_bind_valid;
     s_status.bind_stored = s_bind_stored;
     portEXIT_CRITICAL(&s_status_mux);
@@ -350,6 +377,8 @@ esp_err_t yjc_link_bind_start(void)
         return ESP_OK;
     }
     s_bind_model_idx = yjc_model_current_index();
+    s_bind_round = 1;
+    s_bind_pause = false;
     s_bind_state = YJC_LINK_BIND_RUNNING;
     publish_bind();
     ESP_LOGI(TAG, "bind start (model=%u, rx must be in bind mode)", s_bind_model_idx);

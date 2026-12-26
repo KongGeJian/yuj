@@ -43,7 +43,7 @@ link tx=<n> tx_fail=<n> rx=<n> hop=<n> ch=<n> echo_mismatch=<n> lq_down=<n> lq_u
 | lq_down / lq_up | ≈100（下行/上行实收率 %）；lq_down 启动后首个完整窗口前为 0 |
 | link | **1**（1s 内有心跳） |
 | bind | 绑定状态：0 idle / 1 running / 2 ok / 3 timeout / 4 error；稳态为 **0**（沿用 NVS）或 **2**（本次上电绑定成功） |
-| valid | 本次上电已应用绑定（1）；首次 NVS 无记录时为 0，随即自动绑定 |
+| valid | 本次上电已应用绑定（1）；首次 NVS 无记录时为 0，需在主界面 A 页按 A（或模型设置→绑定）手动发起绑定 |
 | stored | NVS 中确有绑定记录（1）；与 valid 一起看：valid=1/stored=0 表示保存失败 |
 | batt | 原型 rx 无电池采样（回传 0），显示 `0.00V` 属正常 |
 
@@ -84,7 +84,7 @@ rx alive <ms> ms, frames=<n> bad=<n> hop=<n> ch=<n> lq_up=<n>% hb_tx=<n> hb_fail
 | failsafe | 断开 core ≥500ms | rx PA0=1000µs（其余 1500），PC13 250ms 翻转（2Hz，500ms 周期）；串口 `fs=1`（状态行字段 `fs=%u`）；恢复后跟随控制帧 |
 | INIT 不输出 | rx 上电但 core 未开 | PA0 无脉冲（输出门控关闭），直到收到首个有效控制帧 |
 | CFG 下发 | core 链路 UP 后自动一次 | rx 串口 `cfg_fail=0`；预设 = ch0 1000µs、其余 1500µs，写入 Flash（断电保持） |
-| 绑定 | rx 上电 5s 内按住 PB11（PC13 4Hz；30s 无 REQUEST 自动退出）→ core 启动（NVS 无绑定时自动发起） | core 日志 `bind=1`（进行中）→ `bind=2 valid=1`；rx 串口 `bind=1`，ACCEPT 后回 0；双方重启后保持绑定 |
+| 绑定 | rx 上电 5s 内按住 PB11（PC13 4Hz；30s 无 REQUEST 自动退出）→ core 主界面 A 页按 A 发起绑定（或模型设置→绑定页 A 执行；开机不再自动绑定） | core 日志 `bind=1`（进行中，最多 5 轮）→ `bind=2 valid=1`；rx 串口 `bind=1`，ACCEPT 后回 0；双方重启后保持绑定 |
 | 换 core 重绑 | 新 core（无绑定）+ rx 上电按 PB11 | 必须重新 REQUEST/ACCEPT；旧绑定被覆盖 |
 
 > 绑定信道/地址见 [yj_link.h](../yuj-common/include/yj_link.h)；协议帧见 [protocol.md](protocol.md) §2。

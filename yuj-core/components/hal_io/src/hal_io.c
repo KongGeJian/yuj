@@ -157,7 +157,12 @@ esp_err_t io_read_expanders_fast(uint16_t *tca1_ports, uint16_t *tca2_ports)
 esp_err_t io_read_charge_status(uint8_t *status_bits)
 {
     uint8_t p1 = 0;
-    ESP_RETURN_ON_ERROR(tca_read(s_tca2, TCA_REG_INPUT1, &p1, 1), TAG, "tca2 p1 read");
+    esp_err_t err = tca_read(s_tca2, TCA_REG_INPUT1, &p1, 1);
+    if (err != ESP_OK) {
+        /* 单次失败由 svc_power 保持上一态并于下一拍重试，按告警记录并带错误码便于排查 */
+        ESP_LOGW(TAG, "tca2 p1 read: %s", esp_err_to_name(err));
+        return err;
+    }
     *status_bits = p1;
     return ESP_OK;
 }
