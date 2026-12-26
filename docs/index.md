@@ -9,7 +9,7 @@
 | [protocol.md](protocol.md) | 链路协议契约（帧格式/TDMA/FHSS/failsafe/绑定） | 改协议、写软件 |
 | [core-外观布局.drawio](core-外观布局.drawio) | 遥控终端外观布局**草稿示意**（正面/背面/顶面/底面，虚线=投影） | 画板、结构设计 |
 | [yuj-core_PCB_2026-11-24.pdf](../hw/yuj-core_PCB_2026-11-24.pdf) | PCB **实际布局定稿**（6 页） | 结构核对、打样 |
-| [yuj-core_SCH_2026-12-02.pdf](../hw/yuj-core_SCH_2026-12-02.pdf) | 原理图快照（三页：主控/电源/外设） | 查电路、核对网络 |
+| [yuj-core_SCH_2026-12-26.pdf](../hw/yuj-core_SCH_2026-12-26.pdf) | 原理图快照（三页：主控/电源/外设） | 查电路、核对网络 |
 
 ## 2. 按需
 
