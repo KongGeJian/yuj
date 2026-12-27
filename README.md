@@ -28,7 +28,7 @@ yuj/
 │   ├── architecture.md   # 系统架构、软件分层、UI/交互设计
 │   ├── protocol.md       # 链路协议
 │   ├── parts.md          # 元器件与成品模块选型库
-│   ├── pcb.md            # PCB 设计要点 + 两板硬件详设
+│   ├── pcb.md            # PCB 设计要点
 │   ├── core-外观布局.drawio  # 遥控终端外观布局（正/背/顶/底面）
 │   ├── datasheet/        # 元件数据手册/规格书（文件名 = 型号）
 │   └── todo.md           # 待办事项

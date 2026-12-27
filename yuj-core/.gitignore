@@ -1,9 +1,11 @@
 
 # ESP-IDF：构建产物与本机配置（yuj-core）
 build/
+
 sdkconfig
 sdkconfig.old
 managed_components/
+.clangd
 
 # Python 脚本缓存（tools 脚本如 gen_icons.py）
 __pycache__/

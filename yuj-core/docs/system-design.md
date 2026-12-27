@@ -148,54 +148,55 @@ UNBOUND/UP ──模型设置发起绑定──▶ BINDING（10s 超时，固定
 
 | 信号 | 接口 | 有效电平 | 软件语义 |
 |---|---|---|---|
-| `TP5100_CHRG` | TCA2 P1_1 | 低 | 快充路径正在充电；TP5100 失电时会被 D3/TCA 上拉钳低，需结合 IP LED 判 |
-| `IP2326_LED_SENSE` | TCA2 P1_2 | 低 | 慢充中；高 = 灭/充满；翻转 = 故障 |
-| `CH224_PG` | TCA2 P1_3 | 低 | PD 协商成功（辅助，不单独判快充） |
+| `TP5100_CHRG` | TCA2 P1_1 | 低 | 快充路径正在充电（健康芯片；TP5100 失电假低时需 PG/闪烁佐证） |
+| `IP2326_LED_SENSE` | TCA2 P1_2 | 低 | 慢充中（常亮）；高 = 灭/充满；翻转 = 故障（快充 9V 下 OVP 闪烁属预期） |
+| `CH224_PG` | TCA2 P1_3 | 低 | PD 协商成功（快充判据之一；PD 5V 旁路跳线短接时也低） |
 | `TP5100_STDBY` | TCA2 P1_4（可选） | 低 | 快充充满；与 CHRG 都高 = 故障/无电池 |
 | `BAT_ADC` | S3 GPIO1 / ADC1_CH0 | 模拟 | 电池电压；68K/15K 分压 |
 
 ```text
-CHARGE_NONE ──插 5V──▶ CHARGE_SLOW ──充满──▶ CHARGE_FULL
-     │                     │
-     └──插 PD 9V/12V──▶ CHARGE_FAST ──充满──▶ CHARGE_FULL
-                           │
-                      IP LED 闪烁 / CHRG+STDBY 都高
-                           ▼
-                       CHARGE_FAULT
+充电路径（只看硬件状态脚，2s 去抖）：
+  NONE ──插 5V──▶ SLOW ──拔线──▶ NONE
+    └──插 PD 9V/12V──▶ FAST ──拔线──▶ NONE
+  任意路径下信号组合不匹配 / IP LED 闪烁 ──▶ FAULT
+满电（独立标志，停充态实测电压 + 滞回）：
+  非 FAST/SLOW 且实测 ≥8.30V 持续 5s ──▶ FULL；实测 <8.20V ──▶ 退出
+  对外有效态 = FULL ? CHARGE_FULL : 充电路径态
 ```
 
 | 状态 | 判据 | 电池图标 |
 |---|---|---|
-| `CHARGE_NONE` | CHRG 高且 IP LED 灭；或 CHRG 低但 IP LED 稳定灭（TP5100 失电假低） | 无闪电 |
-| `CHARGE_SLOW` | CHRG 高，IP LED 亮 | **1 个闪电** |
-| `CHARGE_FAST` | CHRG 低 + IP LED 闪烁（IP2326 输入 OVP 佐证快充档 VBUS 存在） | **2 个闪电** |
-| `CHARGE_FULL` | 电池≈8.3–8.4V（优先于 IP LED 闪烁）；或 IP LED 灭 + 电池≈8.3–8.4V / STDBY 低 | 充满图标，无闪电 |
-| `CHARGE_FAULT` | 非满电且 IP LED 翻转；或 PG 低 + CHRG/STDBY 都高 | 故障图标/告警，无闪电 |
+| `CHARGE_FAST` | 路径：PG 低 && CHRG 低（2s）——PD 9V/12V 协商成功且 TP5100 充电中（IP LED 闪烁 = IP2326 OVP 预期，忽略） | **2 个闪电** |
+| `CHARGE_SLOW` | 路径：PG 高 && IP LED 稳定低（2s）——IP2326 充电中（5V 慢充） | **1 个闪电** |
+| `CHARGE_NONE` | 路径：PG 高 && CHRG 高 && IP LED 稳定高（2s）——无充电 | 无闪电 |
+| `CHARGE_FAULT` | 路径：其余均视为异常（IP LED 闪烁、PD 9V 未充电等；只检测提示，硬件异常由硬件保证） | 故障图标/告警，无闪电 |
+| `CHARGE_FULL` | 独立标志：非 FAST/SLOW 时实测 `mv` ≥8.30V 持续 5s；`mv` <8.20V 退出（滞回） | 充满图标，无闪电 |
 
-- 优先级：`FAST > FULL > FAULT > SLOW > NONE`。
-- **FAST 需 CHRG 低 + IP LED 闪烁**：快充旁路跳线短接时 PD 5V 也会拉低 PG，但 CHRG 仍高 → 1 个闪电；9V/12V 时 IP2326 输入过压停充、LED 按“异常”闪烁（实测 LED4 闪）属预期，作为快充档 VBUS 存在的佐证。 LED 闪烁按 1.5s 窗口内 **≥2 次真实翻转**（一个亮灭周期）判定，慢充拔电时 LED 从亮变灭只有 1 次翻转，不算闪烁；快充与故障共用该判据。
-- **CHRG 失电假低**：TP5100 失电时 CHRG 引脚内部 ESD 钳位，TCA 上拉经 D3 将 P1_1 拉低（无 USB 实测 P1=0xFD），固件不单凭 CHRG 低判 FAST；快充停充后若电池已满优先判 FULL，不误报 FAULT。下版硬件建议增加 VBUS 检测或改电平转换。
+- **解耦原则**：充电路径只看硬件脚；FULL 只看停充态实测电压（无充电电流即无抬压）；电量抬压补偿不参与 FULL。有效态 = FAST/SLOW 优先，其次 FULL 覆盖 NONE/FAULT（FAST/SLOW 与 FULL 不叠加：`s_full` 保持时插快充仍显示快充）。
+- 路径切换需判据**连续保持 2s**（40 拍 × 50ms）一致；IP LED **稳定** = 连续 ≥1.5s 无翻转（翻转即清零稳定计时，首次上电视为稳定）；闪烁时既非稳定低也非稳定高，非快充组合落入 FAULT。
+- **实测口径（2026-12-27，更换损坏的 CH224K/TP5100 后）**：慢充 5V = PG 高、IP LED 低、CHRG 高（板载 LED2/3 灭、LED4 常亮）；快充 9V = PG 低、IP LED 闪烁、CHRG 低（LED2 常亮、LED3 灭、LED4 闪烁）。此前记录的快充 PG 高、慢充 CHRG 漏流/假低均为两颗 IC 损坏所致，换片后消失。
+- **边界**：PD 5V 旁路跳线（放弃 PD 快充的硬件维护手段）软件不做特殊处理，按判据落入 FAULT；D3 失电假低若复现同样落 FAULT（硬件需保证 CHRG 为高）。
 - 原始电平在「设备检测&校准 → 充电状态」查看 `原始 P1` 与 CHRG/IP LED/PG 位（bit1=CHRG、bit2=IP LED、bit3=PG，低有效）。
 
 | 项 | 口径 |
 |---|---|
-| 采样 | 充电位 50ms、连续 3 次确认；IP LED 按 **1.5s 窗口**判闪（稳定亮/灭正常，窗口内多次翻转 = 故障） |
+| 采样 | 充电位 50ms、路径判据**连续 2s**（40 拍）确认切换；IP LED 稳定计时 ≥1.5s 无翻转 |
 | 电量 | 10Hz 中值 + EMA；`Vbat = Vadc × (68+15)/15` × 单点标定系数（首件默认 1.02478，Q16=67160；NVS `cfg/bat_cal` 可覆盖；设备检测→校准→电池采样可按目标 mV 反算新系数；实测 6.0–8.4V 误差 ≤45mV）；<6.0V→0%，6.0–8.2V 线性 0–100%，**≥8.2V 统一 100%**（满电平台更直观） |
 | 低电 | 警告 **6.4V**、严重 **6.1V**，0.1V 回差（早于 BMS 实际过放点，FM7021DB 为 4.5V 组）；事件仅触发提示音 + RGB 状态灯（无震动） |
-| 充电时 | 电量做充电补偿，不把瞬时抬压当真实电量；UI 用充电动画 |
+| 充电时 | 快充抬压 ∝ 充电电流（CC 2A 实测 ≈390mV，慢充实测无抬压=0）。电量估算仅用**固定补偿**（快充 −390mV，慢充 0），不做动态标定/CV 建模（CV 段电流下降、显示偏保守，停充后按实测电压判 FULL）；`mv_est` 不低于插快充前静置基线（SOC 不回落）。`mv_est` 仅用于电量/低电/B 页电压，原始 `mv` 留诊断/校准；UI 用充电动画 |
 | 事件 | `CHARGE_STATE_CHANGED`、`BATTERY_LEVEL`（整百分比变化才发）、`BATTERY_LOW`、`BATTERY_CRITICAL` |
-| 快照 | 充电态、mV、百分比、flags（链路组帧 / UI 共用） |
+| 快照 | 充电态、实测 `mv`、估算静置 `mv_est`、百分比、flags（链路组帧 / UI 共用） |
 | 失败 | I2C 读失败保持上一充电态，不误报 FAULT |
 
 **首件验证**（结果见 [pcb.md](../../docs/pcb.md) §2.3.2）：
 
 | 场景 | 期望 |
 |---|---|
-| 5V 普通充电器 | 1 个闪电；IP LED 亮 |
-| PD 9V/12V 快充 | 2 个闪电；CHRG 低 |
-| PD 5V（旁路跳线短接） | 1 个闪电（CHRG 高、IP LED 亮） |
+| 5V 普通充电器 | 1 个闪电；PG 高、IP LED 亮、CHRG 高 |
+| PD 9V/12V 快充 | 2 个闪电；PG 低、CHRG 低、IP LED 闪烁 |
+| PD 5V（旁路跳线短接） | 1 个闪电（PG 低、CHRG 高、IP LED 亮） |
 | 充满 / 拔线 | 无闪电；充满时 IP LED 灭（STDBY 低若接） |
-| IP2326 异常 | IP LED 闪烁 → 故障图标 |
+| IP2326 异常 | IP LED 闪烁且非快充/非满电 → 故障图标 |
 | ADC 校准 | 6.0/7.2/8.4V 三点误差 ≤±0.1V |
 
 ### 2.4 `svc_model` + `svc_storage` — 模型与持久化

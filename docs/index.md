@@ -19,7 +19,7 @@
 |---|---|---|
 | [todo.md](todo.md) | 待办事项 | 每次开工前 |
 | [parts.md](parts.md) | 元器件与成品模块选型库 + 采购/封装核对 | 采购、画封装 |
-| [pcb.md](pcb.md) | PCB 设计要点 + 两板硬件详设（引脚/布局/电源/接口） | 画板、硬件设计 |
+| [pcb.md](pcb.md) | PCB 设计要点（指导hw落地），比如关键器件布局摆放、参数选型、线宽、散热、干扰、等 | 画原理图、画板、硬件设计 |
 | [datasheet/](datasheet/) | 元件数据手册/规格书（pdf/图片/文本，文件名=型号） | 设计校验 |
 | [acceptance-checklist.md](acceptance-checklist.md) | 联调验收清单（单端清单在各子项目 docs） | 烧录后逐项测验、联调 |
 | [link-test.md](link-test.md) | 双板链路联调操作手册（步骤/日志判读/排障） | joint 联调执行 |

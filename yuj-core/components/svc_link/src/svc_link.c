@@ -21,10 +21,10 @@ ESP_EVENT_DEFINE_BASE(YJC_EVENT_LINK);
 
 static const char *TAG = "svc_link";
 
-#define YJC_BIND_TRIES          40u    /* 40×(tx + 50ms rx + 100ms) ≈ 6s */
+#define YJC_BIND_TRIES          40u /* 40×(tx + 50ms rx + 100ms) ≈ 6s */
 #define YJC_BIND_RX_TIMEOUT_US  50000u
 #define YJC_BIND_RETRY_DELAY_MS 100u
-#define YJC_BIND_ROUND_GAP_MS   1000u  /* 轮间间隔：本拍不搜，LED 蓝呼吸 */
+#define YJC_BIND_ROUND_GAP_MS   1000u /* 轮间间隔：本拍不搜，LED 蓝呼吸 */
 /* up 门限 1s + 2s 确认：断链 >2s 后才允许下一次 up 重新下发，单次丢包不重发 */
 #define YJC_FAILSAFE_DOWN_RESET_US 2000000
 

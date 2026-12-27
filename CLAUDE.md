@@ -25,7 +25,7 @@ yuj/
 │   ├── architecture.md  # 系统架构 + UI/交互设计
 │   ├── protocol.md      # 链路协议（两端共同）
 │   ├── parts.md         # 元器件与成品模块选型库
-│   ├── pcb.md           # PCB 设计要点 + 两板硬件详设
+│   ├── pcb.md           # PCB 设计要点（指导hw落地）
 │   ├── acceptance-checklist.md  # 联调验收清单（单端在各子项目 docs）
 │   ├── link-test.md       # 双板链路联调操作手册（步骤/日志判读）
 │   ├── datasheet/       # 元件数据手册/规格书（文件名=型号）
@@ -38,7 +38,7 @@ yuj/
 │       └── case-log.md       # 典型问题与排查记录
 ├── yuj-rx/              # 接收机嵌入式软件（STM32F103, CMake）
 │   └── docs/ai-coding/law.md
-└── hw/                  # 嘉立创EDA 工程（.eprj3 文件夹化，Git 友好）
+└── hw/                  # 嘉立创EDA 工程（.eprj3 文件夹化，Git 友好）（硬件单一真源）
     ├── yuj-core/        # 遥控终端整机板（sch/pcb/panel）
     ├── yuj-rx/          # 接收机端整机板（sch/pcb/panel）
     └── review/          # 硬件设计评审记录

@@ -241,7 +241,7 @@ static uint16_t s_bl_timeout_s; /* 0=关 */
 static int64_t s_last_activity_us;
 static bool s_bl_sleeping;   /* 背光超时息屏；任意键先唤醒不触发动作 */
 static bool s_bl_lit = true; /* 缓存当前背光 GPIO 状态，避免每键重复 I2C 写 */
-#define FAULT_LOG_CAP 16
+#define FAULT_LOG_CAP  16
 #define UI_HINT_MAIN_A "A 绑定  Menu 菜单  View 切换"
 #define UI_HINT_MAIN   "Menu 菜单    View 主页切换"
 static char s_log[FAULT_LOG_CAP][48];
@@ -3475,7 +3475,7 @@ void ui_pages_tick(void)
             text_update(s_lq_lbl[i], lb);
         }
         char b[32];
-        lv_snprintf(b, sizeof(b), "TX %u.%02uV  RX --", pw.mv / 100, pw.mv % 100);
+        lv_snprintf(b, sizeof(b), "TX %u.%02uV  RX --", pw.mv_est / 100, pw.mv_est % 100);
         text_update(s_v_lbl, b);
         uint16_t ch[YJC_MODEL_CHANNELS];
         if (yjc_model_apply_channels(ch)) {
