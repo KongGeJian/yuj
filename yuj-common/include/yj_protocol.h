@@ -1,8 +1,8 @@
 #pragma once
 
 /**
- * 链路帧编解码（契约与位级定义见 docs/protocol.md §2，本文件是唯一实现入口）。
- * 纯 C11，零平台依赖。
+ * 链路帧类型/字段/长度契约与编解码 API（位级契约见 docs/protocol.md §2，
+ * 实现见 src/yj_frame.c）。纯 C11，零平台依赖。
  */
 
 #include <stdbool.h>
@@ -13,35 +13,34 @@
 extern "C" {
 #endif
 
-#define YJ_CH_COUNT 12   /* 生效通道数；当前帧仅承载 12ch（偏移 2–18），扩到 16ch 需新增帧类型/ bump 协议版本（protocol.md §2.1） */
-#define YJ_CH_RAW_MIN (-1000)
-#define YJ_CH_RAW_MAX 1000
+#define YJ_CH_COUNT                                                                                                    \
+    12 /* 生效通道数；当前帧仅承载 12ch（偏移 2–18），扩到 16ch 需新增帧类型/ bump 协议版本（protocol.md §2.1） */
+#define YJ_CH_RAW_MIN  (-1000)
+#define YJ_CH_RAW_MAX  1000
 #define YJ_CMD_MAX_LEN 6
 
 /* 首字节：高 4bit 帧类型 */
-#define YJ_TYPE_CTRL 0x1
+#define YJ_TYPE_CTRL     0x1
 #define YJ_TYPE_TELEM_HB 0x2
-#define YJ_TYPE_CFG 0x3
-#define YJ_TYPE_BIND 0x4
+#define YJ_TYPE_CFG      0x3
+#define YJ_TYPE_BIND     0x4
 
 /* 控制帧标志：首字节低 4bit */
-#define YJ_CTRL_BATT_LOW 0x1
-#define YJ_CTRL_BATT_CRIT 0x2
+#define YJ_CTRL_BATT_LOW    0x1
+#define YJ_CTRL_BATT_CRIT   0x2
 #define YJ_CTRL_INPUT_STALE 0x4
 
-/* 心跳帧标志 */
-#define YJ_HB_FAILSAFE 0x1
-#define YJ_HB_BIND_MODE 0x2
+/* 心跳帧 flags（低 4bit）：协议 v2 全部预留，发送方须置 0，接收方忽略 */
 
 #define YJ_CTRL_HDR_LEN 2
-#define YJ_CTRL_CH_LEN 17 /* 12×11bit = 132bit → 17B */
+#define YJ_CTRL_CH_LEN  17                                 /* 12×11bit = 132bit → 17B */
 #define YJ_CTRL_MIN_LEN (YJ_CTRL_HDR_LEN + YJ_CTRL_CH_LEN) /* 19 */
-#define YJ_CTRL_MAX_LEN (YJ_CTRL_MIN_LEN + YJ_CMD_MAX_LEN)  /* 25 */
+#define YJ_CTRL_MAX_LEN (YJ_CTRL_MIN_LEN + YJ_CMD_MAX_LEN) /* 25 */
 
 typedef struct {
-    uint8_t type;   /* YJ_TYPE_CTRL */
-    uint8_t flags;  /* YJ_CTRL_* */
-    uint8_t hop;    /* 8bit 跳频计数 */
+    uint8_t type;            /* YJ_TYPE_CTRL */
+    uint8_t flags;           /* YJ_CTRL_* */
+    uint8_t hop;             /* 8bit 跳频计数 */
     int16_t ch[YJ_CH_COUNT]; /* -1000..+1000 */
     uint8_t cmd_len;         /* 0..6 */
     uint8_t cmd[YJ_CMD_MAX_LEN];
@@ -54,7 +53,7 @@ bool yj_ctrl_decode(const uint8_t *buf, size_t len, yj_ctrl_frame_t *f);
 
 typedef struct {
     uint16_t batt_cv; /* 0.01V，840 = 8.40V */
-    uint8_t flags;    /* YJ_HB_* */
+    uint8_t flags;    /* v2 预留，发送方置 0 */
     uint8_t lq_up;    /* 0..100，接收机统计的上行 LQ */
     uint8_t hop_echo;
 } yj_hb_frame_t;
@@ -77,7 +76,7 @@ bool yj_cfg_decode(const uint8_t *buf, size_t len, yj_cfg_frame_t *f);
 #define YJ_BIND_LEN YJ_CTRL_MIN_LEN
 
 #define YJ_BIND_MSG_REQUEST 1u
-#define YJ_BIND_MSG_ACCEPT 2u
+#define YJ_BIND_MSG_ACCEPT  2u
 
 typedef struct {
     uint8_t msg;

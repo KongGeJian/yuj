@@ -29,7 +29,7 @@ yuj-core/
 ├── CMakeLists.txt              # 顶层：EXTRA_COMPONENT_DIRS=components + project()
 ├── sdkconfig.defaults          # 配置基线（§4.1；sdkconfig 是产物，已 gitignore）
 ├── partitions.csv              # OTA×2 3MB / NVS 96K / assets 9M / coredump 64K
-├── main/                       # 入口组件：app_main.c（初始化顺序）+ selftest.c（硬件自检）
+├── main/                       # 入口组件：app_main.c（初始化顺序）+ cli.c（最小串口兜底 CLI）
 ├── components/                 # 自有组件：一模块一 component
 │   ├── board/                  # 引脚表唯一真源（include/board.h）
 │   ├── hal_radio/              # nRF24（SPI3）
@@ -42,12 +42,14 @@ yuj-core/
 │   ├── hal_power/              # 电池电压 ADC（GPIO1）
 │   ├── svc_link/               # TDMA 4ms / failsafe / 绑定
 │   ├── svc_input/              # 采样→去抖→校准→映射→通道快照
-│   ├── svc_model/              # 模板/实例模型、绑定表、当前模型快照
+│   ├── svc_model/              # 模板/实例模型、逐模型绑定、当前模型快照
 │   ├── svc_power/              # 充电状态机 / 电量 / 低电事件
 │   ├── svc_feedback/           # 震动 + 提示音事件分发
+│   ├── svc_led/                # LOGO RGB 灯（系统状态指示 + Logo 背光，状态仲裁 + 灯效）
 │   ├── svc_storage/            # NVS + schema 迁移
+│   ├── svc_diag/               # 设备检测/校准探测（I2C/MPU/NVS/nRF24）
 │   ├── yjc_events/             # 事件基/payload 定义（头文件型组件）
-│   ├── app_ui/                 # LVGL 双主界面
+│   ├── app_ui/                 # LVGL 页面体系：ui_pages.c（路由）+ ui_components.c（公共控件）+ src/pages/page_*.c
 │   └── yuj-common/             # shim → ../../../yuj-common（不复制源码）
 ├── test_apps/                  # 跨组件集成测试（独立 IDF 工程；规划中）
 ├── managed_components/         # 【生成】组件管理器依赖，不手建不提交
@@ -82,30 +84,32 @@ components/<name>/
 components/ > EXTRA_COMPONENT_DIRS > managed_components/ > IDF_PATH/components
 ```
 
-**不采用 Java 式 `src/main` + `src/test`**：IDF 以 **component** 为发现/编译单元，`components/` 之外没有"源码根"概念；`src/test` 这类统一测试根不会被任何工具识别。测试必须跟组件走（`<component>/test/`）或独立 `test_apps/` 工程。
+IDF 以 **component** 为发现/编译单元，`components/` 之外没有"源码根"概念；`src/test` 这类统一测试根不会被任何工具识别。测试必须跟组件走（`<component>/test/`）或独立 `test_apps/` 工程。
 
 ### 2.3 组件边界
 
-**一模块一 component（当前 18 个 = 9 HAL/board + 6 svc + 1 app + yjc_events + shim），依赖靠 `REQUIRES` 编译期强制**——铁律①③从"评审靠人"变成"违者编译失败"。服务层划分见 [system-design.md](system-design.md) §2。
+**一模块一 component（当前 20 个 = 9 HAL/board + 8 svc + 1 app + yjc_events + shim），依赖靠 `REQUIRES` 编译期强制**——铁律①③从"评审靠人"变成"违者编译失败"。服务层划分见 [system-design.md](system-design.md) §2。
 
 | component | REQUIRES（传递） | PRIV_REQUIRES（不外泄） |
 |---|---|---|
 | `board` | — | `esp_driver_gpio` |
-| `hal_radio` | `board` | `esp_driver_spi`, `esp_driver_gpio` |
-| `hal_display` | `board` | `esp_lcd`, `esp_driver_spi` |
-| `hal_input` | `board` | `esp_driver_i2c` |
+| `hal_radio` | `board` | `esp_driver_spi`, `esp_driver_gpio`, `esp_timer` |
+| `hal_display` | `board` | `esp_lcd`, `esp_driver_spi`, `esp_driver_gpio`, `freertos` |
+| `hal_input` | `board` | `esp_driver_i2c`, `esp_timer` |
 | `hal_io` | `board` | `esp_driver_i2c`, `esp_driver_gpio` |
 | `hal_audio` | `board` | `esp_driver_i2s` |
 | `hal_led` | `board` | `esp_driver_rmt` |
 | `hal_motor` | `board` | `esp_driver_ledc` |
 | `hal_power` | `board` | `esp_adc` |
 | `svc_input` | `svc_storage`, `hal_input`, `hal_io`, `yjc_events` | `esp_event`, `esp_timer`, `nvs_flash` |
-| `svc_model` | `svc_input`, `svc_storage`, `yjc_events` | `nvs_flash` |
-| `svc_link` | `svc_input`, `svc_model`, `hal_radio`, `yuj-common`, `yjc_events` | `esp_timer`, `nvs_flash` |
-| `svc_power` | `hal_power`, `hal_io`, `yjc_events` | `esp_event`, `esp_timer` |
+| `svc_model` | `svc_input`, `svc_storage`, `yjc_events`, `yuj-common` | `nvs_flash` |
+| `svc_link` | `svc_input`, `svc_model`, `svc_power`, `hal_radio`, `yuj-common`, `yjc_events` | `esp_timer` |
+| `svc_power` | `hal_power`, `hal_io`, `svc_storage`, `yjc_events`, `esp_timer` | `esp_event`, `nvs_flash` |
 | `svc_feedback` | `hal_motor`, `hal_audio`, `yjc_events` | `esp_event`, `esp_timer` |
+| `svc_led` | `hal_led`, `svc_power`, `svc_link`, `svc_input`, `svc_storage`, `yjc_events` | `nvs_flash`, `esp_timer` |
 | `svc_storage` | `yuj-common` | `nvs_flash` |
-| `app_ui` | `svc_input`, `svc_link`, `svc_model`, `svc_power`, `svc_feedback`, `svc_storage`, `hal_display`, `hal_io`, `yjc_events` | `lvgl`, `esp_lvgl_port`, `nvs_flash` |
+| `svc_diag` | `hal_input`, `hal_io`, `hal_radio`, `svc_storage` | `nvs_flash` |
+| `app_ui` | `svc_input`, `svc_link`, `svc_model`, `svc_power`, `svc_feedback`, `svc_led`, `svc_storage`, `svc_diag`, `hal_display`, `hal_io`, `yjc_events` | `lvgl`, `esp_lvgl_port`, `esp_app_format`, `esp_hw_support`, `nvs_flash` |
 
 约定：每组件 `include/`（公共头，进 `INCLUDE_DIRS`）+ `src/`（私有，不进）→ **跨模块引私有头直接编译失败**。
 
@@ -114,7 +118,7 @@ components/ > EXTRA_COMPONENT_DIRS > managed_components/ > IDF_PATH/components
 ![组件依赖图](component-deps.drawio.png)
 
 - 只画 `REQUIRES`（实线，构建期强制）；`PRIV_REQUIRES`（`esp_lcd` / `nvs_flash` / `esp_lvgl_port` 等）见 §2.3 表，图中不画线以免交叉。
-- `main` 按 IDF 规则自动 requires 全部组件，图中只画到 `app_ui`；`app_ui` 对服务层的 6 条 `REQUIRES` 合并为一条标注（明细见 §2.3 表）。
+- `main` 按 IDF 规则自动 requires 全部组件，图中只画到 `app_ui`；`app_ui` 对服务层的 8 条 `REQUIRES` 合并为一条标注（明细见 §2.3 表）。
 - 依赖单向：`app_* → svc_* → hal_* → board`；服务层内部亦单向 `svc_link → svc_input → svc_model → svc_storage`，**无环**；`yuj-common` 只被 `svc_*` 引用。
 - 图片内嵌 draw.io 源（`.drawio.png`），可用 draw.io 或 VS Code Draw.io 插件重新编辑。
 
@@ -126,7 +130,7 @@ components/ > EXTRA_COMPONENT_DIRS > managed_components/ > IDF_PATH/components
 | `app_ui` 输入事件 | **统一走 `svc_input`**，UI 不直连 `hal_input` | 去抖/解码/映射只有一份 |
 | `app_ui` 背光 | **直连 `hal_io`（例外）** | 背光是纯 UI 开关（TCA2 P1_0），无域逻辑；`hal_display` 不依赖 `hal_io` |
 
-> 硬件自检位于 `main/selftest.c`，按顺序验证 NVS / RGB / LCD / 音频 / 马达 / 电池 ADC / ADS7828 / TCA / nRF24。
+> 硬件检查/交互测试/校准统一收口到 `svc_diag` + `app_ui` 的「设备检测&校准」页；原独立 `main/selftest.c` 与 `CONFIG_YJC_SELFTEST` 已删除。串口兜底命令见 [cli.md](cli.md)。
 
 ## 3. 构建与 yuj-common 接线
 
@@ -208,9 +212,9 @@ coredump,   data, coredump, ,       64K,
 | `hal_display.h` | esp_lcd ST7789（240×320） | 已实现：整屏填充/彩条（LVGL 归 `app_ui`） |
 | `hal_input.h` | ADS7828 采样（I2C0） | 已实现：8 通道原始码 |
 | `hal_io.h` | TCA9555 ×2 + 直连按键 + 背光 | 已实现 |
-| `hal_audio.h` | MAX98357A（I2S） | 已实现：正弦音/提示音 |
+| `hal_audio.h` | MAX98357A（I2S） | 已实现：单频正弦音、音序播放、重复脉冲串 |
 | `hal_led.h` | WS2812B（RMT） | 已实现：设色 |
-| `hal_motor.h` | 马达 PWM（LEDC） | 已实现：占空比 |
+| `hal_motor.h` | 马达 PWM（LEDC） | 已实现：占空比、死区映射、脉冲串 |
 | `hal_power.h` | 电池 ADC（GPIO1） | 已实现：原始码/电压（未校准） |
 | `hal_imu.h` | MPU6050 | 阶段二三，不建 |
 

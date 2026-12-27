@@ -1,4 +1,4 @@
-# yuj-common：双端共用协议源码库，零平台依赖（铁律①）。
+# yuj-common：双端共用协议源码库，零平台依赖。
 # - yuj-core：经 components/yuj-common shim 走 idf_component_register()
 # - yuj-rx / Host 单测：作为普通 CMake 库 add_subdirectory() 引入
 cmake_minimum_required(VERSION 3.16)

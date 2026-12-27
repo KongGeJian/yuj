@@ -10,7 +10,8 @@ extern "C" {
 
 /**
  * 采样 HAL：ADS7828（I2C0，0x48，外部 REF = 3.3V 摇杆轨，比率测量）。
- * CH0–3 摇杆、CH4–5 旋钮、CH6–7 模拟扳机预留；本 HAL 只出原始码值。
+ * CH0–3 摇杆、CH4–5 旋钮、CH6–7 模拟扳机预留；本 HAL 只出芯片通道原始码值。
+ * 物理轴向（CH→摇杆横纵）与方向极性在 svc_input 的轴映射表统一处理。
  */
 
 #define INPUT_ADC_CHANNELS 8
@@ -37,6 +38,12 @@ esp_err_t input_mpu6050_probe(uint8_t *who_am_i);
 
 /** 唤醒 MPU6050 并读三轴加速度原始值（默认 ±2g 量程）。 */
 esp_err_t input_mpu6050_read_accel(int16_t accel[3]);
+
+/** I2C0 地址探测（只做 ACK，不读写寄存器）；总线未初始化返回错误。 */
+esp_err_t input_probe_addr(uint8_t addr, bool *ack);
+
+/** 探测 I2C0 上的板级器件（ADS7828 / MPU6050，地址见 board.h）；只做 ACK，指针可 NULL。 */
+esp_err_t input_probe_devices(bool *ads7828_ack, bool *mpu6050_ack);
 
 #ifdef __cplusplus
 }

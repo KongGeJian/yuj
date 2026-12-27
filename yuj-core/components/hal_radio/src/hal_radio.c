@@ -3,6 +3,8 @@
 #include "board.h"
 #include "driver/gpio.h"
 #include "driver/spi_master.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
 #include "esp_check.h"
 #include "esp_log.h"
 #include "esp_rom_sys.h"
@@ -14,22 +16,29 @@ static const char *TAG = "hal_radio";
 #define NRF_SPI_HZ   (4 * 1000 * 1000)
 
 /* nRF24 命令 */
-#define NRF_CMD_R_REGISTER 0x00
-#define NRF_CMD_W_REGISTER 0x20
+#define NRF_CMD_R_REGISTER   0x00
+#define NRF_CMD_W_REGISTER   0x20
 #define NRF_CMD_R_RX_PAYLOAD 0x61
 #define NRF_CMD_W_TX_PAYLOAD 0xA0
-#define NRF_CMD_FLUSH_TX 0xE1
-#define NRF_CMD_FLUSH_RX 0xE2
-#define NRF_REG_CONFIG 0x00
-#define NRF_REG_STATUS 0x07
-#define NRF_ST_RX_DR (1u << 6)
-#define NRF_ST_TX_DS (1u << 5)
-#define NRF_ST_MAX_RT (1u << 4)
+#define NRF_CMD_FLUSH_TX     0xE1
+#define NRF_CMD_FLUSH_RX     0xE2
+#define NRF_REG_CONFIG       0x00
+#define NRF_REG_STATUS       0x07
+#define NRF_ST_RX_DR         (1u << 6)
+#define NRF_ST_TX_DS         (1u << 5)
+#define NRF_ST_MAX_RT        (1u << 4)
 
 static spi_device_handle_t s_dev;
+static SemaphoreHandle_t s_lock;
 
 esp_err_t yjc_radio_init(void)
 {
+    if (s_lock == NULL) {
+        s_lock = xSemaphoreCreateMutex();
+        if (s_lock == NULL) {
+            return ESP_ERR_NO_MEM;
+        }
+    }
     spi_bus_config_t bus_cfg = {
         .mosi_io_num = BOARD_NRF_PIN_MOSI,
         .miso_io_num = BOARD_NRF_PIN_MISO,
@@ -72,7 +81,7 @@ esp_err_t yjc_radio_init(void)
     return ESP_OK;
 }
 
-esp_err_t radio_selftest(uint8_t *status, uint8_t *config)
+static esp_err_t radio_selftest_locked(uint8_t *status, uint8_t *config)
 {
     if (!s_dev) {
         return ESP_ERR_INVALID_STATE;
@@ -138,7 +147,7 @@ static esp_err_t nrf_flush(uint8_t cmd)
     return nrf_xfer(tx, rx, 1);
 }
 
-uint8_t radio_status(void)
+static uint8_t radio_status_locked(void)
 {
     uint8_t tx[1] = {0xFF};
     uint8_t rx[1] = {0};
@@ -146,7 +155,7 @@ uint8_t radio_status(void)
     return rx[0];
 }
 
-esp_err_t radio_config(const uint8_t addr[5], uint8_t channel, uint8_t rx_width)
+static esp_err_t radio_config_locked(const uint8_t addr[5], uint8_t channel, uint8_t rx_width)
 {
     if (!s_dev) {
         return ESP_ERR_INVALID_STATE;
@@ -170,7 +179,7 @@ esp_err_t radio_config(const uint8_t addr[5], uint8_t channel, uint8_t rx_width)
     return nrf_write_reg(0x07, 0x70);
 }
 
-esp_err_t radio_set_channel(uint8_t channel)
+static esp_err_t radio_set_channel_locked(uint8_t channel)
 {
     if (!s_dev) {
         return ESP_ERR_INVALID_STATE;
@@ -186,7 +195,7 @@ esp_err_t radio_set_channel(uint8_t channel)
     return nrf_write_reg(0x05, channel);
 }
 
-esp_err_t radio_tx(const uint8_t *buf, uint8_t len)
+static esp_err_t radio_tx_locked(const uint8_t *buf, uint8_t len)
 {
     if (!s_dev) {
         return ESP_ERR_INVALID_STATE;
@@ -233,7 +242,7 @@ esp_err_t radio_tx(const uint8_t *buf, uint8_t len)
     int64_t t0 = esp_timer_get_time();
     /* 19B@250kbps 空口 ≈1.0ms，留 200µs 余量（25B 帧需 ~1.3ms，P4 调大） */
     while ((esp_timer_get_time() - t0) < 1200) {
-        uint8_t st = radio_status();
+        uint8_t st = radio_status_locked();
         if (st & NRF_ST_TX_DS) {
             return nrf_write_reg(0x07, NRF_ST_TX_DS);
         }
@@ -246,7 +255,7 @@ esp_err_t radio_tx(const uint8_t *buf, uint8_t len)
     return ESP_ERR_TIMEOUT;
 }
 
-esp_err_t radio_rx(uint8_t *buf, uint8_t max_len, uint32_t timeout_us, uint8_t *got_len)
+static esp_err_t radio_rx_locked(uint8_t *buf, uint8_t max_len, uint32_t timeout_us, uint8_t *got_len)
 {
     if (!s_dev) {
         return ESP_ERR_INVALID_STATE;
@@ -274,7 +283,7 @@ esp_err_t radio_rx(uint8_t *buf, uint8_t max_len, uint32_t timeout_us, uint8_t *
         return err;
     }
     int64_t deadline = esp_timer_get_time() + (int64_t)timeout_us;
-    while (!(radio_status() & NRF_ST_RX_DR)) {
+    while (!(radio_status_locked() & NRF_ST_RX_DR)) {
         if (esp_timer_get_time() >= deadline) {
             /* 超时也必须拉低 CE，避免残留高电平影响下一阶段 */
             err = gpio_set_level(BOARD_NRF_PIN_CE, 0);
@@ -305,4 +314,84 @@ esp_err_t radio_rx(uint8_t *buf, uint8_t max_len, uint32_t timeout_us, uint8_t *
         return err;
     }
     return ESP_OK;
+}
+
+static void radio_lock(void)
+{
+    if (s_lock != NULL) {
+        (void)xSemaphoreTake(s_lock, portMAX_DELAY);
+    }
+}
+
+static void radio_unlock(void)
+{
+    if (s_lock != NULL) {
+        (void)xSemaphoreGive(s_lock);
+    }
+}
+
+esp_err_t radio_selftest(uint8_t *status, uint8_t *config)
+{
+    if (s_lock == NULL) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    radio_lock();
+    esp_err_t err = radio_selftest_locked(status, config);
+    radio_unlock();
+    return err;
+}
+
+esp_err_t radio_config(const uint8_t addr[5], uint8_t channel, uint8_t rx_width)
+{
+    if (s_lock == NULL) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    radio_lock();
+    esp_err_t err = radio_config_locked(addr, channel, rx_width);
+    radio_unlock();
+    return err;
+}
+
+esp_err_t radio_set_channel(uint8_t channel)
+{
+    if (s_lock == NULL) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    radio_lock();
+    esp_err_t err = radio_set_channel_locked(channel);
+    radio_unlock();
+    return err;
+}
+
+esp_err_t radio_tx(const uint8_t *buf, uint8_t len)
+{
+    if (s_lock == NULL) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    radio_lock();
+    esp_err_t err = radio_tx_locked(buf, len);
+    radio_unlock();
+    return err;
+}
+
+esp_err_t radio_rx(uint8_t *buf, uint8_t max_len, uint32_t timeout_us, uint8_t *got_len)
+{
+    if (s_lock == NULL) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    radio_lock();
+    esp_err_t err = radio_rx_locked(buf, max_len, timeout_us, got_len);
+    radio_unlock();
+    return err;
+}
+
+uint8_t radio_status(void)
+{
+    if (s_lock == NULL) {
+        return 0;
+    }
+    radio_lock();
+    uint8_t st = radio_status_locked();
+    radio_unlock();
+    return st;
 }

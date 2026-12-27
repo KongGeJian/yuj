@@ -3,12 +3,12 @@
 
 #include "yj_protocol.h"
 
-#define CHECK(cond)                                                          \
-    do {                                                                     \
-        if (!(cond)) {                                                       \
-            fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond);  \
-            return 1;                                                        \
-        }                                                                    \
+#define CHECK(cond)                                                                                                    \
+    do {                                                                                                               \
+        if (!(cond)) {                                                                                                 \
+            fprintf(stderr, "FAIL %s:%d: %s\n", __FILE__, __LINE__, #cond);                                            \
+            return 1;                                                                                                  \
+        }                                                                                                              \
     } while (0)
 
 static int test_ctrl_roundtrip(void)
@@ -100,16 +100,16 @@ static int test_ctrl_reject(void)
 
     uint8_t bad[32];
     memcpy(bad, buf, n);
-    bad[0] = (uint8_t)(YJ_TYPE_TELEM_HB << 4);              /* 类型不符 */
+    bad[0] = (uint8_t)(YJ_TYPE_TELEM_HB << 4); /* 类型不符 */
     CHECK(!yj_ctrl_decode(bad, n, &out));
 
     memcpy(bad, buf, n);
-    bad[2] = 0xFF;                                          /* CH0 raw=2047 越界 */
+    bad[2] = 0xFF; /* CH0 raw=2047 越界 */
     bad[3] |= 0x07;
     CHECK(!yj_ctrl_decode(bad, n, &out));
 
     uint8_t tiny[8];
-    CHECK(yj_ctrl_encode(tiny, sizeof(tiny), &in) == 0);    /* 容量不足 */
+    CHECK(yj_ctrl_encode(tiny, sizeof(tiny), &in) == 0); /* 容量不足 */
     return 0;
 }
 
@@ -135,11 +135,11 @@ static int test_ctrl_encode_validation(void)
 
 static int test_hb_roundtrip(void)
 {
-    yj_hb_frame_t in = {.batt_cv = 840, .flags = YJ_HB_FAILSAFE, .lq_up = 98, .hop_echo = 7};
+    yj_hb_frame_t in = {.batt_cv = 840, .flags = 0, .lq_up = 98, .hop_echo = 7};
     uint8_t buf[32];
     size_t n = yj_hb_encode(buf, sizeof(buf), &in);
     CHECK(n == YJ_HB_LEN);
-    CHECK(buf[0] == (uint8_t)((YJ_TYPE_TELEM_HB << 4) | YJ_HB_FAILSAFE));
+    CHECK(buf[0] == (uint8_t)(YJ_TYPE_TELEM_HB << 4));
     CHECK(buf[1] == (uint8_t)(840 & 0xFF));
     CHECK(buf[2] == (uint8_t)(840 >> 8));
 
@@ -147,7 +147,7 @@ static int test_hb_roundtrip(void)
     memset(&out, 0, sizeof(out));
     CHECK(yj_hb_decode(buf, n, &out));
     CHECK(out.batt_cv == 840);
-    CHECK(out.flags == YJ_HB_FAILSAFE);
+    CHECK(out.flags == 0);
     CHECK(out.lq_up == 98);
     CHECK(out.hop_echo == 7);
 
@@ -164,14 +164,14 @@ static int test_hb_bounds(void)
     yj_hb_frame_t in = {.batt_cv = 840, .flags = 0, .lq_up = 50, .hop_echo = 1};
 
     uint8_t tiny[4];
-    CHECK(yj_hb_encode(tiny, sizeof(tiny), &in) == 0);    /* 容量不足（4 < 5） */
+    CHECK(yj_hb_encode(tiny, sizeof(tiny), &in) == 0); /* 容量不足（4 < 5） */
 
     uint8_t buf[32];
     size_t n = yj_hb_encode(buf, sizeof(buf), &in);
     CHECK(n == YJ_HB_LEN);
 
     yj_hb_frame_t out;
-    CHECK(!yj_hb_decode(buf, n + 1, &out));               /* 超长 */
+    CHECK(!yj_hb_decode(buf, n + 1, &out)); /* 超长 */
 
     yj_hb_frame_t zero = {.batt_cv = 0, .flags = 0, .lq_up = 0, .hop_echo = 0};
     CHECK(yj_hb_encode(buf, sizeof(buf), &zero) == YJ_HB_LEN);

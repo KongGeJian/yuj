@@ -3,15 +3,19 @@
 #include <stdatomic.h>
 #include <string.h>
 
-#include "board.h"
 #include "esp_event.h"
+#include "esp_log.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "hal_io.h"
 #include "hal_power.h"
+#include "nvs.h"
+#include "svc_storage.h"
 #include "yjc_events.h"
 
 ESP_EVENT_DEFINE_BASE(YJC_EVENT_POWER);
+
+static const char *TAG = "svc_power";
 
 /* ---- 服务常量 ---- */
 #define POWER_TASK_NAME  "svc_power"
@@ -21,35 +25,47 @@ ESP_EVENT_DEFINE_BASE(YJC_EVENT_POWER);
 #define POWER_PERIOD_MS  50
 
 /* ---- 充电状态机 ---- */
-#define POWER_DEBOUNCE_N     3  /* 连续 3 拍一致才切换 */
-#define POWER_LED_WINDOW_N   30 /* 30 × 50ms = 1.5s */
-#define POWER_LED_FAULT_EDGES 3 /* 窗口内翻转 ≥3 次 → 故障 */
-#define POWER_FULL_MV        8300
-
-/* board.h：当前板 P1_4 未接 STDBY（实为 EXT_IO#2）；改板接入后置 1 启用低有效判满。 */
-#ifndef YJC_POWER_STDBY_CONNECTED
-#define YJC_POWER_STDBY_CONNECTED 0
-#endif
+#define POWER_DEBOUNCE_N    40u   /* 路径判据连续 40 拍 × 50ms = 2s 一致才切换 */
+#define POWER_LED_STABLE_MS 1500u /* IP LED 持续不变 ≥1.5s 视为稳定；期间翻转 = 闪烁 */
+/* 快充抬压补偿（仅用于电量/低电/UI 电压估算，不参与 FULL 判定）：
+ * 抬压 ∝ 充电电流——TP5100 CC 2A 实测 ≈390mV；慢充实测无抬压；CV 段电流下降不建模
+ * （CV 期间显示偏保守，停充后按实测电压判 FULL）。 */
+#define POWER_CHG_COMP_FAST_MV 390u
+/* 满电（与充电路径解耦，用实测电压）：停充态 ≥8.30V 持续 5s 置 FULL，<8.20V 退出（滞回） */
+#define POWER_FULL_ENTER_MV 8300u
+#define POWER_FULL_EXIT_MV  8200u
+#define POWER_FULL_HOLD_MS  5000u
 
 /* ---- 电量 ---- */
-#define POWER_BATT_DIV        2 /* 每 2 拍采样 = 100ms */
-#define POWER_BATT_MEDIAN_N   5
-#define POWER_BATT_EMA_SHIFT  2 /* α = 1/4 */
-#define POWER_LEVEL_MIN_MV    6000
-#define POWER_LEVEL_SPAN_MV   2400 /* 6.0–8.4V */
-#define POWER_LOW_MV          6400
-#define POWER_LOW_CLEAR_MV    6500 /* 0.1V 回差 */
-#define POWER_CRIT_MV         6100
-#define POWER_CRIT_CLEAR_MV   6200 /* 0.1V 回差 */
+#define POWER_BATT_DIV       2 /* 每 2 拍采样 = 100ms */
+#define POWER_BATT_PERIOD_MS (POWER_PERIOD_MS * POWER_BATT_DIV)
+#define POWER_BATT_MEDIAN_N  5
+#define POWER_BATT_EMA_SHIFT 2    /* α = 1/4 */
+#define POWER_LEVEL_MIN_MV   6000 /* <6.0V → 0% */
+#define POWER_LEVEL_FULL_MV  8200 /* ≥8.2V → 100%，满电平台更直观 */
+#define POWER_LEVEL_SPAN_MV  (POWER_LEVEL_FULL_MV - POWER_LEVEL_MIN_MV)
+#define POWER_LOW_MV         6400
+#define POWER_LOW_CLEAR_MV   6500 /* 0.1V 回差 */
+#define POWER_CRIT_MV        6100
+#define POWER_CRIT_CLEAR_MV  6200 /* 0.1V 回差 */
+
+/* 电池电压单点标定（Q16，1.0 = 65536）。首件可调电源实测 6.0–8.4V 共 8 点，
+ * 未标定读数乘 1.02478 后误差 ≤45mV；NVS cfg/bat_cal 可覆盖。 */
+#define POWER_BAT_CAL_MIN_Q16 32768  /* 0.5× */
+#define POWER_BAT_CAL_MAX_Q16 131072 /* 2.0× */
 
 /* ---- 运行态（仅电源任务写） ---- */
-static yjc_charge_state_t s_charge;
+static yjc_charge_state_t s_charge; /* 对外有效态：s_full ? FULL : s_path */
+static yjc_charge_state_t s_path;   /* 去抖后的充电路径态（FAST/SLOW/NONE/FAULT） */
 static yjc_charge_state_t s_cand;
 static uint8_t s_cand_n;
 
-static bool s_led_hist[POWER_LED_WINDOW_N];
-static uint8_t s_led_pos;
+static bool s_led_last;
+static uint32_t s_led_stable_ms;
 static bool s_led_seen;
+
+static atomic_int s_bat_cal_q16 = YJC_POWER_BAT_CAL_DEFAULT_Q16;
+static atomic_bool s_bat_cal_saved;
 
 static int32_t s_med_buf[POWER_BATT_MEDIAN_N];
 static uint8_t s_med_pos;
@@ -58,12 +74,22 @@ static int32_t s_ema_mv;
 static bool s_ema_seen;
 
 static uint16_t s_mv;
+static uint16_t s_mv_est;
+static uint16_t s_rest_mv; /* 最近一次非快充实测电压（下一次插快充的静置基线） */
+static uint16_t s_fast_base_mv;
+static uint8_t s_raw_path; /* 去抖前的实时路径态（抬压补偿/满电保持判定用） */
+static bool s_full;
+static uint32_t s_full_hold_ms;
 static uint8_t s_level;
 static bool s_low;
 static bool s_critical;
 
 static uint32_t s_tick;
 static uint32_t s_seq;
+static uint8_t s_raw_status;
+static bool s_chrg_low;
+static bool s_ip_led_low;
+static bool s_pg_low;
 
 /* ---- 快照双缓冲 ---- */
 static yjc_power_snapshot_t s_buf[2];
@@ -72,81 +98,66 @@ static atomic_bool s_started;
 static bool s_inited;
 static TaskHandle_t s_task;
 
-static bool stdby_full(uint8_t p1)
+/* 充电路径判据（2026-12-27 实测口径，只看硬件状态脚、不含电压）：
+ *   FAST  = PG 低 && CHRG 低                 —— PD 9V/12V 协商成功且 TP5100 充电中（IP LED 闪烁属 OVP 预期）
+ *   SLOW  = PG 高 && IP LED 稳定低           —— IP2326 充电中（5V 慢充）
+ *   NONE  = PG 高 && CHRG 高 && IP LED 稳定高 —— 无充电
+ *   FAULT = 其余（IP LED 闪烁既非稳定低也非稳定高；含 IP2326 故障闪烁、PD 9V 未充电等）
+ * 满电 FULL 由 battery_tick 独立按停充态实测电压 + 滞回判定，不在此处。 */
+static yjc_charge_state_t decode_path(bool pg_low, bool chrg_low, bool led_low, bool led_stable)
 {
-#if YJC_POWER_STDBY_CONNECTED
-    return ((p1 >> BOARD_TCA2_P1_TP5100_STDBY) & 1u) == 0u;
-#else
-    (void)p1;
-    return false;
-#endif
-}
-
-static void led_history_push(bool led_low)
-{
-    if (!s_led_seen) {
-        for (uint8_t i = 0; i < POWER_LED_WINDOW_N; i++) {
-            s_led_hist[i] = led_low;
-        }
-        s_led_pos = 0;
-        s_led_seen = true;
-        return;
-    }
-    s_led_pos = (uint8_t)((s_led_pos + 1u) % POWER_LED_WINDOW_N);
-    s_led_hist[s_led_pos] = led_low;
-}
-
-/* 最近 1.5s 内相邻样本翻转次数 ≥3 → 闪烁故障。 */
-static bool led_blink_fault(void)
-{
-    uint8_t edges = 0;
-    for (uint8_t i = 1; i < POWER_LED_WINDOW_N; i++) {
-        uint8_t prev = (uint8_t)((s_led_pos + i - 1u) % POWER_LED_WINDOW_N);
-        uint8_t cur = (uint8_t)((s_led_pos + i) % POWER_LED_WINDOW_N);
-        if (s_led_hist[prev] != s_led_hist[cur]) {
-            edges++;
-        }
-    }
-    return edges >= POWER_LED_FAULT_EDGES;
-}
-
-/* 优先级 FAULT > FAST > SLOW > FULL > NONE。 */
-static yjc_charge_state_t decode_charge(uint8_t p1, bool chrg_low, bool led_low, bool blink_fault)
-{
-    if (blink_fault) {
-        return YJC_CHARGE_FAULT;
-    }
-    if (chrg_low) {
+    bool led_steady_low = led_low && led_stable;
+    bool led_steady_high = !led_low && led_stable;
+    if (pg_low && chrg_low) {
         return YJC_CHARGE_FAST;
     }
-    if (led_low) {
+    if (!pg_low && led_steady_low) {
         return YJC_CHARGE_SLOW;
     }
-    if (stdby_full(p1)) {
-        return YJC_CHARGE_FULL;
+    if (!pg_low && !chrg_low && led_steady_high) {
+        return YJC_CHARGE_NONE;
     }
-    if (s_mv >= POWER_FULL_MV) {
-        return YJC_CHARGE_FULL;
-    }
-    return YJC_CHARGE_NONE;
+    return YJC_CHARGE_FAULT;
 }
 
-static bool charge_tick(void)
+static void charge_path_tick(void)
 {
-    uint8_t p1 = 0;
-    if (io_read_charge_status(&p1) != ESP_OK) {
-        return false; /* I2C 失败：保持上一稳定态 */
+    io_charge_bits_t bits;
+    if (io_read_charge_bits(&bits) != ESP_OK) {
+        return; /* I2C 失败：保持上一稳定态 */
     }
+    s_raw_status = bits.raw;
+    s_chrg_low = bits.chrg_low;
+    s_ip_led_low = bits.ip_led_low;
+    s_pg_low = bits.pg_low;
 
-    bool chrg_low = ((p1 >> BOARD_TCA2_P1_TP5100_CHRG) & 1u) == 0u;
-    bool led_low = ((p1 >> BOARD_TCA2_P1_IP2326_LED) & 1u) == 0u;
-    led_history_push(led_low);
+    bool chrg_low = bits.chrg_low;
+    bool led_low = bits.ip_led_low;
 
-    yjc_charge_state_t raw = decode_charge(p1, chrg_low, led_low, led_blink_fault());
-    if (raw == s_charge) {
+    /* IP LED 稳定计时：首次上电视为已稳定，翻转清零，持续 1.5s 不变才算稳定 */
+    if (!s_led_seen) {
+        s_led_last = led_low;
+        s_led_stable_ms = POWER_LED_STABLE_MS;
+        s_led_seen = true;
+    } else if (led_low != s_led_last) {
+        s_led_last = led_low;
+        s_led_stable_ms = 0;
+    } else if (s_led_stable_ms < POWER_LED_STABLE_MS) {
+        s_led_stable_ms += POWER_PERIOD_MS;
+    }
+    bool led_stable = s_led_stable_ms >= POWER_LED_STABLE_MS;
+
+    yjc_charge_state_t raw = decode_path(bits.pg_low, chrg_low, led_low, led_stable);
+    if (raw == YJC_CHARGE_FAST && s_raw_path != YJC_CHARGE_FAST) {
+        s_fast_base_mv = (s_rest_mv >= 4000u) ? s_rest_mv : 0u; /* 插前静置基线 */
+    }
+    s_raw_path = (uint8_t)raw;
+
+    /* 路径 2s 去抖 */
+    if (raw == s_path) {
         s_cand = raw;
         s_cand_n = 0;
-        return false;
+        return;
     }
     if (raw == s_cand) {
         if (s_cand_n < UINT8_MAX) {
@@ -157,11 +168,9 @@ static bool charge_tick(void)
         s_cand_n = 1;
     }
     if (s_cand_n >= POWER_DEBOUNCE_N) {
-        s_charge = raw;
+        s_path = raw;
         s_cand_n = 0;
-        return true;
     }
-    return false;
 }
 
 static int32_t median_push(int32_t v)
@@ -199,13 +208,39 @@ static uint8_t level_from_mv(uint16_t mv)
     return (uint8_t)lv;
 }
 
+static int32_t bat_cal_apply(int32_t mv_raw)
+{
+    int32_t out =
+        (int32_t)(((int64_t)mv_raw * atomic_load_explicit(&s_bat_cal_q16, memory_order_relaxed) + (1 << 15)) >> 16);
+    return (out < 0) ? 0 : out;
+}
+
+static void bat_cal_load(void)
+{
+    int32_t cal = YJC_POWER_BAT_CAL_DEFAULT_Q16;
+    const char *src = "default";
+    nvs_handle_t h;
+    if (nvs_open(YJC_NVS_CFG, NVS_READONLY, &h) == ESP_OK) {
+        int32_t v = 0;
+        if (nvs_get_i32(h, YJC_NVS_KEY_BAT_CAL, &v) == ESP_OK && v >= POWER_BAT_CAL_MIN_Q16 &&
+            v <= POWER_BAT_CAL_MAX_Q16) {
+            cal = v;
+            src = "nvs";
+            atomic_store_explicit(&s_bat_cal_saved, true, memory_order_relaxed);
+        }
+        nvs_close(h);
+    }
+    atomic_store_explicit(&s_bat_cal_q16, cal, memory_order_relaxed);
+    ESP_LOGI(TAG, "battery cal: scale_q16=%ld (%s)", (long)cal, src);
+}
+
 static void battery_tick(bool *level_changed, bool *low_edge, bool *critical_edge)
 {
     int mv_raw = 0;
     if (power_read_battery_mv(&mv_raw) != ESP_OK) {
         return; /* 读失败：保持上一电量 */
     }
-    int32_t med = median_push(mv_raw);
+    int32_t med = median_push(bat_cal_apply(mv_raw));
 
     if (!s_ema_seen) {
         s_ema_mv = med;
@@ -219,24 +254,51 @@ static void battery_tick(bool *level_changed, bool *low_edge, bool *critical_edg
         s_ema_mv = UINT16_MAX;
     }
     s_mv = (uint16_t)s_ema_mv;
+    if (s_raw_path != YJC_CHARGE_FAST) {
+        s_rest_mv = s_mv; /* 非快充时的实测值作为下一次插快充的静置基线 */
+    }
 
-    uint8_t level = level_from_mv(s_mv);
+    /* 电量估算：快充固定扣除抬压 390mV，慢充不补偿；充电中不低于插前基线（SOC 不回落） */
+    uint16_t comp = (s_raw_path == YJC_CHARGE_FAST) ? POWER_CHG_COMP_FAST_MV : 0u;
+    s_mv_est = (s_mv > comp) ? (uint16_t)(s_mv - comp) : 0u;
+    if (s_raw_path == YJC_CHARGE_FAST && s_fast_base_mv >= 4000u && s_mv_est < s_fast_base_mv) {
+        s_mv_est = s_fast_base_mv;
+    }
+
+    /* 满电：与充电路径解耦，按停充态实测电压 + 滞回（8.30V 持续 5s 置位，<8.20V 清除） */
+    bool charging = (s_raw_path == YJC_CHARGE_FAST || s_raw_path == YJC_CHARGE_SLOW);
+    if (s_full) {
+        if (s_mv < POWER_FULL_EXIT_MV) {
+            s_full = false;
+        }
+    } else if (!charging && s_mv >= POWER_FULL_ENTER_MV) {
+        if (s_full_hold_ms < POWER_FULL_HOLD_MS) {
+            s_full_hold_ms += POWER_BATT_PERIOD_MS;
+        }
+        if (s_full_hold_ms >= POWER_FULL_HOLD_MS) {
+            s_full = true;
+        }
+    } else {
+        s_full_hold_ms = 0;
+    }
+
+    uint8_t level = level_from_mv(s_mv_est);
     if (level != s_level) {
         s_level = level;
         *level_changed = true;
     }
 
     bool critical = s_critical;
-    if (s_mv <= POWER_CRIT_MV) {
+    if (s_mv_est <= POWER_CRIT_MV) {
         critical = true;
-    } else if (s_mv > POWER_CRIT_CLEAR_MV) {
+    } else if (s_mv_est > POWER_CRIT_CLEAR_MV) {
         critical = false;
     }
 
     bool low = s_low;
-    if (s_mv <= POWER_LOW_MV) {
+    if (s_mv_est <= POWER_LOW_MV) {
         low = true;
-    } else if (s_mv > POWER_LOW_CLEAR_MV) {
+    } else if (s_mv_est > POWER_LOW_CLEAR_MV) {
         low = false;
     }
     if (critical) {
@@ -257,9 +319,14 @@ static void publish_snapshot(void)
 
     snap->charge = s_charge;
     snap->mv = s_mv;
+    snap->mv_est = s_mv_est;
     snap->level = s_level;
     snap->low = s_low;
     snap->critical = s_critical;
+    snap->raw_status = s_raw_status;
+    snap->chrg_low = s_chrg_low;
+    snap->ip_led_low = s_ip_led_low;
+    snap->pg_low = s_pg_low;
     snap->seq = ++s_seq;
 
     atomic_store_explicit(&s_snap_idx, next, memory_order_release);
@@ -270,7 +337,7 @@ static void post_power_event(int32_t event_id)
     yjc_power_event_t evt = {
         .charge_state = (uint8_t)s_charge,
         .level = s_level,
-        .mv = s_mv,
+        .mv = s_mv_est,
     };
     /* 实时任务：不等待；默认事件循环不存在时静默丢弃 */
     (void)esp_event_post(YJC_EVENT_POWER, event_id, &evt, sizeof(evt), 0);
@@ -278,7 +345,7 @@ static void post_power_event(int32_t event_id)
 
 static void power_tick(void)
 {
-    bool charge_changed = charge_tick();
+    charge_path_tick();
 
     bool level_changed = false;
     bool low_edge = false;
@@ -287,6 +354,16 @@ static void power_tick(void)
         battery_tick(&level_changed, &low_edge, &critical_edge);
     }
     s_tick++;
+
+    /* 有效充电态：充电路径 FAST/SLOW 优先；否则满电标志覆盖 NONE/FAULT */
+    yjc_charge_state_t eff = s_path;
+    if (s_full && s_path != YJC_CHARGE_FAST && s_path != YJC_CHARGE_SLOW) {
+        eff = YJC_CHARGE_FULL;
+    }
+    bool charge_changed = (eff != s_charge);
+    if (charge_changed) {
+        s_charge = eff;
+    }
 
     publish_snapshot();
 
@@ -323,12 +400,18 @@ esp_err_t yjc_power_service_init(void)
     if (err != ESP_OK) {
         return err;
     }
+    bat_cal_load();
 
     s_charge = YJC_CHARGE_NONE;
+    s_raw_status = 0u;
+    s_chrg_low = false;
+    s_ip_led_low = false;
+    s_pg_low = false;
+    s_path = YJC_CHARGE_NONE;
     s_cand = YJC_CHARGE_NONE;
     s_cand_n = 0;
-    memset(s_led_hist, 0, sizeof(s_led_hist));
-    s_led_pos = 0;
+    s_led_last = false;
+    s_led_stable_ms = POWER_LED_STABLE_MS;
     s_led_seen = false;
     memset(s_med_buf, 0, sizeof(s_med_buf));
     s_med_pos = 0;
@@ -336,6 +419,12 @@ esp_err_t yjc_power_service_init(void)
     s_ema_mv = 0;
     s_ema_seen = false;
     s_mv = 0;
+    s_mv_est = 0;
+    s_rest_mv = 0;
+    s_fast_base_mv = 0;
+    s_raw_path = YJC_CHARGE_NONE;
+    s_full = false;
+    s_full_hold_ms = 0;
     s_level = 0;
     s_low = false;
     s_critical = false;
@@ -374,4 +463,36 @@ bool yjc_power_snapshot(yjc_power_snapshot_t *out)
     unsigned idx = atomic_load_explicit(&s_snap_idx, memory_order_acquire);
     *out = s_buf[idx];
     return atomic_load_explicit(&s_started, memory_order_relaxed);
+}
+
+int32_t yjc_power_bat_cal_get(void)
+{
+    return atomic_load_explicit(&s_bat_cal_q16, memory_order_relaxed);
+}
+
+bool yjc_power_bat_cal_is_saved(void)
+{
+    return atomic_load_explicit(&s_bat_cal_saved, memory_order_relaxed);
+}
+
+esp_err_t yjc_power_bat_cal_set(int32_t q16)
+{
+    if (q16 < POWER_BAT_CAL_MIN_Q16 || q16 > POWER_BAT_CAL_MAX_Q16) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    nvs_handle_t h;
+    esp_err_t err = nvs_open(YJC_NVS_CFG, NVS_READWRITE, &h);
+    if (err != ESP_OK) {
+        return err;
+    }
+    err = nvs_set_i32(h, YJC_NVS_KEY_BAT_CAL, q16);
+    if (err == ESP_OK) {
+        err = nvs_commit(h);
+    }
+    nvs_close(h);
+    if (err == ESP_OK) {
+        atomic_store_explicit(&s_bat_cal_q16, q16, memory_order_relaxed);
+        atomic_store_explicit(&s_bat_cal_saved, true, memory_order_relaxed);
+    }
+    return err;
 }

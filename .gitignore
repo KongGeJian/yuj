@@ -60,6 +60,7 @@ Testing/
 
 docs/superpowers
 *.drawio.bkp
+*.dtmp
 hw/**/*_backup
 
 # IDE（本机配置不入库；如需共享，只放行 extensions.json）

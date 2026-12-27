@@ -16,10 +16,11 @@ typedef struct {
     lv_obj_t *lq;
     lv_obj_t *center;
     lv_obj_t *batt;
+    lv_obj_t *batt_tip;
+    lv_obj_t *batt_tip2;
     lv_obj_t *batt_fill;
     lv_obj_t *batt_label;
-    lv_obj_t *batt_bolt;
-    lv_obj_t *batt_fault;
+    lv_obj_t *batt_sym;
 } ui_statusbar_t;
 
 typedef struct {
@@ -28,7 +29,7 @@ typedef struct {
     uint8_t count;
 } ui_indicators_t;
 
-/* 状态栏：左信号格+LQ，中文本，右电池 */
+/* 状态栏：左信号格+LQ，中文本，右电池（百分比/符号在电池左侧） */
 void ui_statusbar_create(ui_statusbar_t *sb, lv_obj_t *parent);
 void ui_statusbar_update(ui_statusbar_t *sb, int lq_down, int lq_up, const char *center_text, uint8_t pct,
                          ui_batt_state_t batt);
@@ -41,3 +42,15 @@ void ui_indicators_update(ui_indicators_t *ind, uint8_t selected);
 void ui_hint_create(lv_obj_t *parent);
 void ui_hint_show(const char *text);
 void ui_hint_set_persistent(bool persistent);
+
+/* 通用页面控件封装（页面内部共用） */
+lv_obj_t *ui_plain(lv_obj_t *parent, uint32_t color, uint32_t radius);
+lv_obj_t *ui_text(lv_obj_t *parent, const char *s, uint32_t color);
+void ui_text_update(lv_obj_t *l, const char *s);
+void ui_navbar(lv_obj_t *parent, const char *path);
+void ui_row_set_selected(lv_obj_t *row, bool sel);
+void ui_row_set_value(lv_obj_t *row, const char *value);
+void ui_row_set_value_color(lv_obj_t *row, uint32_t color);
+lv_obj_t *ui_page_row_sized(lv_obj_t *parent, int y, const char *label, const char *value, bool sel, int h);
+lv_obj_t *ui_page_row_at(lv_obj_t *parent, int y, const char *label, const char *value, bool sel);
+lv_obj_t *ui_page_row(lv_obj_t *parent, uint8_t idx, const char *label, const char *value, bool sel, int top);
