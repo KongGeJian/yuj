@@ -293,6 +293,7 @@ WS2812B（UI 统一称 **LOGO RGB 灯**）定位为**系统状态指示灯 + 产
 | 屏幕模型 | **一次只存在一个屏**：push 建、pop 删；导航栈深 ≤3，常驻数据在服务层而非屏对象 |
 | 导航 | **Menu 任意页直达一级菜单**；**View 主界面 A/B 切换、其他页直达最近 A/B 主界面**；**A 进入/确认，B 逐级返回（最多到一级菜单）**（架构 §4.1/§4.3） |
 | 输入 | `svc_input` 按键事件 → 事件循环 → `lvgl_port_lock` 内更新页面（当前实现） |
+| UI 代码组织 | `app_ui`：`ui_pages.c`（路由/状态/全局键）+ `ui_components.c`（公共控件）+ `src/pages/page_<域>.c`（页面模块，导出 `ui_page_ops_t`）+ `ui_internal.h`（组件内部接口）；详见 [law.md](ai-coding/law.md) §6 |
 | 长按加速 | 路由器 `ui_pages.c` 收 `LONG` 后自持 100ms LVGL 定时器：约 100ms/次重复当前方向键；长按满 2s 后数值调整步长 ×10（`ui_nav_step()`，模型设置行程/微调/EXPO/失控值生效；列表保持单步）；`UP` 或新 `DOWN`/模态/离开二级页即停 |
 | 字体 | 中文用字子集（`ui_chars.txt` + `gen_fonts.sh`）编译进固件，14/16/20 号（16 号用于 NavBar 面包屑）；**lv_font_conv 输出为压缩位图，须开启 `CONFIG_LV_USE_FONT_COMPRESSED`**（否则无字形）；assets 迁移后续 |
 | 防撕裂 | 内部 DMA RAM 双缓冲已启用；TE（GPIO8）同步未启用 |

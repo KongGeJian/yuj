@@ -49,7 +49,7 @@ yuj-core/
 │   ├── svc_storage/            # NVS + schema 迁移
 │   ├── svc_diag/               # 设备检测/校准探测（I2C/MPU/NVS/nRF24）
 │   ├── yjc_events/             # 事件基/payload 定义（头文件型组件）
-│   ├── app_ui/                 # LVGL 双主界面
+│   ├── app_ui/                 # LVGL 页面体系：ui_pages.c（路由）+ ui_components.c（公共控件）+ src/pages/page_*.c
 │   └── yuj-common/             # shim → ../../../yuj-common（不复制源码）
 ├── test_apps/                  # 跨组件集成测试（独立 IDF 工程；规划中）
 ├── managed_components/         # 【生成】组件管理器依赖，不手建不提交
@@ -93,9 +93,9 @@ IDF 以 **component** 为发现/编译单元，`components/` 之外没有"源码
 | component | REQUIRES（传递） | PRIV_REQUIRES（不外泄） |
 |---|---|---|
 | `board` | — | `esp_driver_gpio` |
-| `hal_radio` | `board` | `esp_driver_spi`, `esp_driver_gpio` |
-| `hal_display` | `board` | `esp_lcd`, `esp_driver_spi` |
-| `hal_input` | `board` | `esp_driver_i2c` |
+| `hal_radio` | `board` | `esp_driver_spi`, `esp_driver_gpio`, `esp_timer` |
+| `hal_display` | `board` | `esp_lcd`, `esp_driver_spi`, `esp_driver_gpio`, `freertos` |
+| `hal_input` | `board` | `esp_driver_i2c`, `esp_timer` |
 | `hal_io` | `board` | `esp_driver_i2c`, `esp_driver_gpio` |
 | `hal_audio` | `board` | `esp_driver_i2s` |
 | `hal_led` | `board` | `esp_driver_rmt` |
@@ -103,13 +103,13 @@ IDF 以 **component** 为发现/编译单元，`components/` 之外没有"源码
 | `hal_power` | `board` | `esp_adc` |
 | `svc_input` | `svc_storage`, `hal_input`, `hal_io`, `yjc_events` | `esp_event`, `esp_timer`, `nvs_flash` |
 | `svc_model` | `svc_input`, `svc_storage`, `yjc_events`, `yuj-common` | `nvs_flash` |
-| `svc_link` | `svc_input`, `svc_model`, `hal_radio`, `yuj-common`, `yjc_events` | `esp_timer` |
-| `svc_power` | `hal_power`, `hal_io`, `yjc_events` | `esp_event`, `esp_timer` |
+| `svc_link` | `svc_input`, `svc_model`, `svc_power`, `hal_radio`, `yuj-common`, `yjc_events` | `esp_timer` |
+| `svc_power` | `hal_power`, `hal_io`, `svc_storage`, `yjc_events`, `esp_timer` | `esp_event`, `nvs_flash` |
 | `svc_feedback` | `hal_motor`, `hal_audio`, `yjc_events` | `esp_event`, `esp_timer` |
 | `svc_led` | `hal_led`, `svc_power`, `svc_link`, `svc_input`, `svc_storage`, `yjc_events` | `nvs_flash`, `esp_timer` |
 | `svc_storage` | `yuj-common` | `nvs_flash` |
-| `svc_diag` | `board`, `hal_input`, `hal_io`, `hal_radio`, `svc_storage` | `nvs_flash` |
-| `app_ui` | `svc_input`, `svc_link`, `svc_model`, `svc_power`, `svc_feedback`, `svc_led`, `svc_storage`, `svc_diag`, `hal_display`, `hal_io`, `board`, `yjc_events` | `lvgl`, `esp_lvgl_port`, `esp_app_format`, `esp_hw_support`, `nvs_flash` |
+| `svc_diag` | `hal_input`, `hal_io`, `hal_radio`, `svc_storage` | `nvs_flash` |
+| `app_ui` | `svc_input`, `svc_link`, `svc_model`, `svc_power`, `svc_feedback`, `svc_led`, `svc_storage`, `svc_diag`, `hal_display`, `hal_io`, `yjc_events` | `lvgl`, `esp_lvgl_port`, `esp_app_format`, `esp_hw_support`, `nvs_flash` |
 
 约定：每组件 `include/`（公共头，进 `INCLUDE_DIRS`）+ `src/`（私有，不进）→ **跨模块引私有头直接编译失败**。
 

@@ -1,13 +1,13 @@
 <mxfile host="Electron">
   <diagram id="ui-wireframes" name="UI 原型">
-    <mxGraphModel dx="1589" dy="1963" grid="0" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1280" pageHeight="1760" math="0" shadow="0">
+    <mxGraphModel dx="2697" dy="2590" grid="0" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1280" pageHeight="1760" math="0" shadow="0">
       <root>
         <mxCell id="0" />
         <mxCell id="1" parent="0" />
         <mxCell id="c1" parent="1" style="text;fontSize=11;fontColor=#0F172A;align=left;verticalAlign=middle;spacing=0;fontStyle=1;;html=1;" value="A（摘要）" vertex="1">
           <mxGeometry height="18" width="240" x="40" y="36" as="geometry" />
         </mxCell>
-        <mxCell id="c2" parent="1" style="rounded=0;arcSize=12;fillColor=#0F172A;strokeColor=#334155;;html=1;" value="" vertex="1">
+        <mxCell id="c2" parent="1" style="rounded=0;arcSize=12;fillColor=#080D18;strokeColor=#334155;;html=1;" value="" vertex="1">
           <mxGeometry height="320" width="240" x="40" y="60" as="geometry" />
         </mxCell>
         <mxCell id="c3" parent="1" style="rounded=0;arcSize=0;fillColor=#000000;strokeColor=none;strokeWidth=0;;html=1;" value="" vertex="1">
@@ -184,13 +184,13 @@
         <mxCell id="c54" parent="1" style="fillColor=#000000;strokeColor=none;opacity=55;;html=1;" value="" vertex="1">
           <mxGeometry height="20" width="240" x="40" y="360" as="geometry" />
         </mxCell>
-        <mxCell id="c55" parent="1" style="text;fontSize=7;fontColor=#FFFFFF;align=center;verticalAlign=middle;spacing=0;;html=1;" value="Menu 菜单        View 主页切换" vertex="1">
+        <mxCell id="c55" parent="1" style="text;fontSize=7;fontColor=#FFFFFF;align=center;verticalAlign=middle;spacing=0;;html=1;" value="A 绑定  Menu 菜单  View 切换" vertex="1">
           <mxGeometry height="20" width="240" x="40" y="360" as="geometry" />
         </mxCell>
         <mxCell id="c56" parent="1" style="text;fontSize=11;fontColor=#0F172A;align=left;verticalAlign=middle;spacing=0;fontStyle=1;;html=1;" value="B（高密度）" vertex="1">
           <mxGeometry height="18" width="240" x="340" y="36" as="geometry" />
         </mxCell>
-        <mxCell id="c57" parent="1" style="rounded=0;arcSize=12;fillColor=#0F172A;strokeColor=#334155;;html=1;" value="" vertex="1">
+        <mxCell id="c57" parent="1" style="rounded=0;arcSize=12;fillColor=#080D18;strokeColor=#334155;;html=1;" value="" vertex="1">
           <mxGeometry height="320" width="240" x="340" y="60" as="geometry" />
         </mxCell>
         <mxCell id="c58" parent="1" style="rounded=0;arcSize=0;fillColor=#000000;strokeColor=none;strokeWidth=0;;html=1;" value="" vertex="1">
@@ -401,7 +401,7 @@
         <mxCell id="c116" parent="1" style="text;fontSize=11;fontColor=#0F172A;align=left;verticalAlign=middle;spacing=0;fontStyle=1;;html=1;" value="一级 · 模型管理" vertex="1">
           <mxGeometry height="18" width="240" x="40" y="456" as="geometry" />
         </mxCell>
-        <mxCell id="c117" parent="1" style="rounded=0;arcSize=12;fillColor=#0F172A;strokeColor=#334155;;html=1;" value="" vertex="1">
+        <mxCell id="c117" parent="1" style="rounded=0;arcSize=12;fillColor=#080D18;strokeColor=#334155;;html=1;" value="" vertex="1">
           <mxGeometry height="320" width="240" x="40" y="480" as="geometry" />
         </mxCell>
         <mxCell id="c118" parent="1" style="rounded=0;arcSize=0;fillColor=#000000;strokeColor=none;strokeWidth=0;;html=1;" value="" vertex="1">
@@ -461,7 +461,7 @@
         <mxCell id="c143" parent="1" style="text;fontSize=11;fontColor=#0F172A;align=left;verticalAlign=middle;spacing=0;fontStyle=1;;html=1;" value="一级 · 游戏大厅" vertex="1">
           <mxGeometry height="18" width="240" x="340" y="456" as="geometry" />
         </mxCell>
-        <mxCell id="c144" parent="1" style="rounded=0;arcSize=12;fillColor=#0F172A;strokeColor=#334155;;html=1;" value="" vertex="1">
+        <mxCell id="c144" parent="1" style="rounded=0;arcSize=12;fillColor=#080D18;strokeColor=#334155;;html=1;" value="" vertex="1">
           <mxGeometry height="320" width="240" x="340" y="480" as="geometry" />
         </mxCell>
         <mxCell id="c145" parent="1" style="rounded=0;arcSize=0;fillColor=#000000;strokeColor=none;strokeWidth=0;;html=1;" value="" vertex="1">
@@ -509,7 +509,7 @@
         <mxCell id="c173" parent="1" style="text;fontSize=11;fontColor=#0F172A;align=left;verticalAlign=middle;spacing=0;fontStyle=1;;html=1;" value="一级 · 模拟手柄" vertex="1">
           <mxGeometry height="18" width="240" x="640" y="456" as="geometry" />
         </mxCell>
-        <mxCell id="c174" parent="1" style="rounded=0;arcSize=12;fillColor=#0F172A;strokeColor=#334155;;html=1;" value="" vertex="1">
+        <mxCell id="c174" parent="1" style="rounded=0;arcSize=12;fillColor=#080D18;strokeColor=#334155;;html=1;" value="" vertex="1">
           <mxGeometry height="320" width="240" x="640" y="480" as="geometry" />
         </mxCell>
         <mxCell id="c175" parent="1" style="rounded=0;arcSize=0;fillColor=#000000;strokeColor=none;strokeWidth=0;;html=1;" value="" vertex="1">
@@ -557,7 +557,7 @@
         <mxCell id="c204" parent="1" style="text;fontSize=11;fontColor=#0F172A;align=left;verticalAlign=middle;spacing=0;fontStyle=1;;html=1;" value="一级 · 网络信息" vertex="1">
           <mxGeometry height="18" width="240" x="940" y="456" as="geometry" />
         </mxCell>
-        <mxCell id="c205" parent="1" style="rounded=0;arcSize=12;fillColor=#0F172A;strokeColor=#334155;;html=1;" value="" vertex="1">
+        <mxCell id="c205" parent="1" style="rounded=0;arcSize=12;fillColor=#080D18;strokeColor=#334155;;html=1;" value="" vertex="1">
           <mxGeometry height="320" width="240" x="940" y="480" as="geometry" />
         </mxCell>
         <mxCell id="c206" parent="1" style="rounded=0;arcSize=0;fillColor=#000000;strokeColor=none;strokeWidth=0;;html=1;" value="" vertex="1">
@@ -605,7 +605,7 @@
         <mxCell id="c231" parent="1" style="text;fontSize=11;fontColor=#0F172A;align=left;verticalAlign=middle;spacing=0;fontStyle=1;;html=1;" value="一级 · 系统设置" vertex="1">
           <mxGeometry height="18" width="240" x="1240" y="456" as="geometry" />
         </mxCell>
-        <mxCell id="c232" parent="1" style="rounded=0;arcSize=12;fillColor=#0F172A;strokeColor=#334155;;html=1;" value="" vertex="1">
+        <mxCell id="c232" parent="1" style="rounded=0;arcSize=12;fillColor=#080D18;strokeColor=#334155;;html=1;" value="" vertex="1">
           <mxGeometry height="320" width="240" x="1240" y="480" as="geometry" />
         </mxCell>
         <mxCell id="c233" parent="1" style="rounded=0;arcSize=0;fillColor=#000000;strokeColor=none;strokeWidth=0;;html=1;" value="" vertex="1">
@@ -670,7 +670,7 @@
         <mxCell id="c265" parent="1" style="text;fontSize=11;fontColor=#0F172A;align=left;verticalAlign=middle;spacing=0;fontStyle=1;;html=1;" value="二级 · 模型管理" vertex="1">
           <mxGeometry height="18" width="240" x="42.5" y="876" as="geometry" />
         </mxCell>
-        <mxCell id="c266" parent="1" style="rounded=0;arcSize=12;fillColor=#0F172A;strokeColor=#334155;;html=1;" value="" vertex="1">
+        <mxCell id="c266" parent="1" style="rounded=0;arcSize=12;fillColor=#080D18;strokeColor=#334155;;html=1;" value="" vertex="1">
           <mxGeometry height="320" width="240" x="42.5" y="900" as="geometry" />
         </mxCell>
         <mxCell id="c267" parent="1" style="rounded=0;arcSize=0;fillColor=#000000;strokeColor=none;strokeWidth=0;;html=1;" value="" vertex="1">
@@ -703,7 +703,7 @@
         <mxCell id="c275" parent="1" style="rounded=1;arcSize=2;fillColor=#F8FAFC;strokeColor=none;strokeWidth=0;;html=1;" value="" vertex="1">
           <mxGeometry height="9" width="18" x="248.5" y="905" as="geometry" />
         </mxCell>
-        <mxCell id="c277" parent="1" style="rounded=0;arcSize=0;fillColor=#0F172A;strokeColor=none;strokeWidth=0;;html=1;align=left;spacingLeft=4;spacingRight=4;fontSize=10;" value="&lt;span style=&quot;color: rgb(248, 250, 252); font-size: 9px; font-weight: 700;&quot;&gt;/&lt;/span&gt;" vertex="1">
+        <mxCell id="c277" parent="1" style="rounded=0;arcSize=0;fillColor=#080D18;strokeColor=none;strokeWidth=0;;html=1;align=left;spacingLeft=4;spacingRight=4;fontSize=10;" value="&lt;span style=&quot;color: rgb(248, 250, 252); font-size: 9px; font-weight: 700;&quot;&gt;/&lt;/span&gt;" vertex="1">
           <mxGeometry height="24" width="240" x="42.5" y="920" as="geometry" />
         </mxCell>
         <mxCell id="c279" parent="1" style="rounded=0;arcSize=0;fillColor=#1E293B;strokeColor=none;strokeWidth=0;;html=1;" value="" vertex="1">
@@ -763,7 +763,7 @@
         <mxCell id="c297" parent="1" style="text;fontSize=11;fontColor=#0F172A;align=left;verticalAlign=middle;spacing=0;fontStyle=1;;html=1;" value="二级 · 模型设置（页签）" vertex="1">
           <mxGeometry height="18" width="240" x="342.5" y="876" as="geometry" />
         </mxCell>
-        <mxCell id="c298" parent="1" style="rounded=0;arcSize=12;fillColor=#0F172A;strokeColor=#334155;;html=1;" value="" vertex="1">
+        <mxCell id="c298" parent="1" style="rounded=0;arcSize=12;fillColor=#080D18;strokeColor=#334155;;html=1;" value="" vertex="1">
           <mxGeometry height="320" width="240" x="342.5" y="900" as="geometry" />
         </mxCell>
         <mxCell id="c299" parent="1" style="rounded=0;arcSize=0;fillColor=#000000;strokeColor=none;strokeWidth=0;;html=1;" value="" vertex="1">
@@ -796,7 +796,7 @@
         <mxCell id="c307" parent="1" style="rounded=1;arcSize=2;fillColor=#F8FAFC;strokeColor=none;strokeWidth=0;;html=1;" value="" vertex="1">
           <mxGeometry height="9" width="18" x="548.5" y="905" as="geometry" />
         </mxCell>
-        <mxCell id="c309" parent="1" style="rounded=0;arcSize=0;fillColor=#0F172A;strokeColor=none;strokeWidth=0;;html=1;align=left;spacingLeft=4;spacingRight=4;fontSize=10;" value="&lt;span style=&quot;color: rgb(248, 250, 252); font-size: 9px; font-weight: 700;&quot;&gt;/ 模型设置&lt;/span&gt;" vertex="1">
+        <mxCell id="c309" parent="1" style="rounded=0;arcSize=0;fillColor=#080D18;strokeColor=none;strokeWidth=0;;html=1;align=left;spacingLeft=4;spacingRight=4;fontSize=10;" value="&lt;span style=&quot;color: rgb(248, 250, 252); font-size: 9px; font-weight: 700;&quot;&gt;/ 模型设置&lt;/span&gt;" vertex="1">
           <mxGeometry height="24" width="240" x="342.5" y="920" as="geometry" />
         </mxCell>
         <mxCell id="c311" parent="1" style="rounded=0;arcSize=0;fillColor=#1E293B;strokeColor=none;strokeWidth=0;;html=1;" value="" vertex="1">
@@ -868,7 +868,7 @@
         <mxCell id="c333" parent="1" style="text;fontSize=11;fontColor=#0F172A;align=left;verticalAlign=middle;spacing=0;fontStyle=1;;html=1;" value="二级 · 游戏大厅" vertex="1">
           <mxGeometry height="18" width="240" x="40" y="1296" as="geometry" />
         </mxCell>
-        <mxCell id="c334" parent="1" style="rounded=0;arcSize=12;fillColor=#0F172A;strokeColor=#334155;;html=1;" value="" vertex="1">
+        <mxCell id="c334" parent="1" style="rounded=0;arcSize=12;fillColor=#080D18;strokeColor=#334155;;html=1;" value="" vertex="1">
           <mxGeometry height="320" width="240" x="40" y="1320" as="geometry" />
         </mxCell>
         <mxCell id="c335" parent="1" style="rounded=0;arcSize=0;fillColor=#000000;strokeColor=none;strokeWidth=0;;html=1;" value="" vertex="1">
@@ -985,7 +985,7 @@
         <mxCell id="c374" parent="1" style="text;fontSize=11;fontColor=#0F172A;align=left;verticalAlign=middle;spacing=0;fontStyle=1;;html=1;" value="二级 · 模拟手柄" vertex="1">
           <mxGeometry height="18" width="240" x="40" y="1716" as="geometry" />
         </mxCell>
-        <mxCell id="c375" parent="1" style="rounded=0;arcSize=12;fillColor=#0F172A;strokeColor=#334155;;html=1;" value="" vertex="1">
+        <mxCell id="c375" parent="1" style="rounded=0;arcSize=12;fillColor=#080D18;strokeColor=#334155;;html=1;" value="" vertex="1">
           <mxGeometry height="320" width="240" x="40" y="1740" as="geometry" />
         </mxCell>
         <mxCell id="c376" parent="1" style="rounded=0;arcSize=0;fillColor=#000000;strokeColor=none;strokeWidth=0;;html=1;" value="" vertex="1">
@@ -1021,7 +1021,7 @@
         <mxCell id="c385" parent="1" style="text;fontSize=6;fontColor=#FFFFFF;align=center;verticalAlign=middle;spacing=0;;html=1;" value="45%" vertex="1">
           <mxGeometry height="13" width="26" x="218" y="1743" as="geometry" />
         </mxCell>
-        <mxCell id="c387" parent="1" style="rounded=0;arcSize=0;fillColor=#0F172A;strokeColor=none;strokeWidth=0;;html=1;align=left;spacingLeft=4;spacingRight=4;fontSize=10;" value="&lt;span style=&quot;color: rgb(248, 250, 252); font-size: 9px; font-weight: 700;&quot;&gt;/&lt;/span&gt;" vertex="1">
+        <mxCell id="c387" parent="1" style="rounded=0;arcSize=0;fillColor=#080D18;strokeColor=none;strokeWidth=0;;html=1;align=left;spacingLeft=4;spacingRight=4;fontSize=10;" value="&lt;span style=&quot;color: rgb(248, 250, 252); font-size: 9px; font-weight: 700;&quot;&gt;/&lt;/span&gt;" vertex="1">
           <mxGeometry height="24" width="240" x="40" y="1760" as="geometry" />
         </mxCell>
         <mxCell id="c389" parent="1" style="rounded=0;arcSize=0;fillColor=#1E293B;strokeColor=none;strokeWidth=0;;html=1;" value="" vertex="1">
@@ -1087,7 +1087,7 @@
         <mxCell id="c409" parent="1" style="text;fontSize=11;fontColor=#0F172A;align=left;verticalAlign=middle;spacing=0;fontStyle=1;;html=1;" value="二级 · 网络信息" vertex="1">
           <mxGeometry height="18" width="240" x="40" y="2137" as="geometry" />
         </mxCell>
-        <mxCell id="c410" parent="1" style="rounded=0;arcSize=12;fillColor=#0F172A;strokeColor=#334155;;html=1;" value="" vertex="1">
+        <mxCell id="c410" parent="1" style="rounded=0;arcSize=12;fillColor=#080D18;strokeColor=#334155;;html=1;" value="" vertex="1">
           <mxGeometry height="320" width="240" x="40" y="2161" as="geometry" />
         </mxCell>
         <mxCell id="c411" parent="1" style="rounded=0;arcSize=0;fillColor=#000000;strokeColor=none;strokeWidth=0;;html=1;" value="" vertex="1">
@@ -1177,7 +1177,7 @@
         <mxCell id="c441" parent="1" style="text;fontSize=11;fontColor=#0F172A;align=left;verticalAlign=middle;spacing=0;fontStyle=1;;html=1;" value="二级 · 系统设置" vertex="1">
           <mxGeometry height="18" width="240" x="38" y="2557" as="geometry" />
         </mxCell>
-        <mxCell id="c442" parent="1" style="rounded=0;arcSize=12;fillColor=#0F172A;strokeColor=#334155;;html=1;" value="" vertex="1">
+        <mxCell id="c442" parent="1" style="rounded=0;arcSize=12;fillColor=#080D18;strokeColor=#334155;;html=1;" value="" vertex="1">
           <mxGeometry height="320" width="240" x="38" y="2581" as="geometry" />
         </mxCell>
         <mxCell id="c443" parent="1" style="rounded=0;arcSize=0;fillColor=#000000;strokeColor=none;strokeWidth=0;;html=1;" value="" vertex="1">
@@ -1230,7 +1230,7 @@
             <mxPoint x="233" y="2595" as="targetPoint" />
           </mxGeometry>
         </mxCell>
-        <mxCell id="c454" parent="1" style="rounded=0;arcSize=0;fillColor=#0F172A;strokeColor=none;strokeWidth=0;;html=1;align=left;spacingLeft=4;spacingRight=4;fontSize=10;" value="&lt;span style=&quot;color: rgb(248, 250, 252); font-size: 9px; font-weight: 700;&quot;&gt;/&lt;/span&gt;" vertex="1">
+        <mxCell id="c454" parent="1" style="rounded=0;arcSize=0;fillColor=#080D18;strokeColor=none;strokeWidth=0;;html=1;align=left;spacingLeft=4;spacingRight=4;fontSize=10;" value="&lt;span style=&quot;color: rgb(248, 250, 252); font-size: 9px; font-weight: 700;&quot;&gt;/&lt;/span&gt;" vertex="1">
           <mxGeometry height="24" width="240" x="38" y="2601" as="geometry" />
         </mxCell>
         <mxCell id="c456" parent="1" style="rounded=0;arcSize=0;fillColor=#1E293B;strokeColor=none;strokeWidth=0;;html=1;" value="" vertex="1">
@@ -1239,7 +1239,7 @@
         <mxCell id="c457" parent="1" style="rounded=1;arcSize=8;fillColor=#1E293B;strokeColor=#334155;;html=1;" value="" vertex="1">
           <mxGeometry height="31" width="224" x="46" y="2631" as="geometry" />
         </mxCell>
-        <mxCell id="c458" parent="1" style="text;fontSize=9;fontColor=#F8FAFC;align=left;verticalAlign=middle;spacing=0;;html=1;" value="校准" vertex="1">
+        <mxCell id="c458" parent="1" style="text;fontSize=9;fontColor=#F8FAFC;align=left;verticalAlign=middle;spacing=0;;html=1;" value="设备检测&amp;校准" vertex="1">
           <mxGeometry height="31" width="140" x="54" y="2631" as="geometry" />
         </mxCell>
         <mxCell id="c459" parent="1" style="text;fontSize=11;fontColor=#94A3B8;align=center;verticalAlign=middle;spacing=0;;html=1;" value="›" vertex="1">
@@ -1248,7 +1248,7 @@
         <mxCell id="c460" parent="1" style="rounded=1;arcSize=8;fillColor=#1E293B;strokeColor=#334155;;html=1;" value="" vertex="1">
           <mxGeometry height="31" width="224" x="46" y="2665" as="geometry" />
         </mxCell>
-        <mxCell id="c461" parent="1" style="text;fontSize=9;fontColor=#F8FAFC;align=left;verticalAlign=middle;spacing=0;;html=1;" value="绑定管理" vertex="1">
+        <mxCell id="c461" parent="1" style="text;fontSize=9;fontColor=#F8FAFC;align=left;verticalAlign=middle;spacing=0;;html=1;" value="功能设置" vertex="1">
           <mxGeometry height="31" width="140" x="54" y="2665" as="geometry" />
         </mxCell>
         <mxCell id="c462" parent="1" style="text;fontSize=11;fontColor=#94A3B8;align=center;verticalAlign=middle;spacing=0;;html=1;" value="›" vertex="1">
@@ -1257,7 +1257,7 @@
         <mxCell id="c463" parent="1" style="rounded=1;arcSize=8;fillColor=#1E293B;strokeColor=#334155;;html=1;" value="" vertex="1">
           <mxGeometry height="31" width="224" x="46" y="2699" as="geometry" />
         </mxCell>
-        <mxCell id="c464" parent="1" style="text;fontSize=9;fontColor=#F8FAFC;align=left;verticalAlign=middle;spacing=0;;html=1;" value="功能设置" vertex="1">
+        <mxCell id="c464" parent="1" style="text;fontSize=9;fontColor=#F8FAFC;align=left;verticalAlign=middle;spacing=0;;html=1;" value="存储空间" vertex="1">
           <mxGeometry height="31" width="140" x="54" y="2699" as="geometry" />
         </mxCell>
         <mxCell id="c465" parent="1" style="text;fontSize=11;fontColor=#94A3B8;align=center;verticalAlign=middle;spacing=0;;html=1;" value="›" vertex="1">
@@ -1266,19 +1266,13 @@
         <mxCell id="c466" parent="1" style="rounded=1;arcSize=8;fillColor=#1E293B;strokeColor=#334155;;html=1;" value="" vertex="1">
           <mxGeometry height="31" width="224" x="46" y="2733" as="geometry" />
         </mxCell>
-        <mxCell id="c467" parent="1" style="text;fontSize=9;fontColor=#F8FAFC;align=left;verticalAlign=middle;spacing=0;;html=1;" value="新手友好" vertex="1">
+        <mxCell id="c467" parent="1" style="text;fontSize=9;fontColor=#F8FAFC;align=left;verticalAlign=middle;spacing=0;;html=1;" value="故障日志" vertex="1">
           <mxGeometry height="31" width="140" x="54" y="2733" as="geometry" />
-        </mxCell>
-        <mxCell id="c468" parent="1" style="rounded=1;arcSize=50;fillColor=#22C55E;strokeColor=none;strokeWidth=0;;html=1;" value="" vertex="1">
-          <mxGeometry height="14" width="34" x="216" y="2742" as="geometry" />
-        </mxCell>
-        <mxCell id="c469" parent="1" style="ellipse;fillColor=#F8FAFC;strokeColor=none;strokeWidth=1;;html=1;" value="" vertex="1">
-          <mxGeometry height="12" width="12" x="236" y="2743" as="geometry" />
         </mxCell>
         <mxCell id="c470" parent="1" style="rounded=1;arcSize=8;fillColor=#1E293B;strokeColor=#334155;;html=1;" value="" vertex="1">
           <mxGeometry height="31" width="224" x="46" y="2767" as="geometry" />
         </mxCell>
-        <mxCell id="c471" parent="1" style="text;fontSize=9;fontColor=#F8FAFC;align=left;verticalAlign=middle;spacing=0;;html=1;" value="系统信息" vertex="1">
+        <mxCell id="c471" parent="1" style="text;fontSize=9;fontColor=#F8FAFC;align=left;verticalAlign=middle;spacing=0;;html=1;" value="恢复出厂" vertex="1">
           <mxGeometry height="31" width="140" x="54" y="2767" as="geometry" />
         </mxCell>
         <mxCell id="c472" parent="1" style="text;fontSize=11;fontColor=#94A3B8;align=center;verticalAlign=middle;spacing=0;;html=1;" value="›" vertex="1">
@@ -1287,20 +1281,11 @@
         <mxCell id="c473" parent="1" style="rounded=1;arcSize=8;fillColor=#1E293B;strokeColor=#334155;;html=1;" value="" vertex="1">
           <mxGeometry height="31" width="224" x="46" y="2801" as="geometry" />
         </mxCell>
-        <mxCell id="c474" parent="1" style="text;fontSize=9;fontColor=#F8FAFC;align=left;verticalAlign=middle;spacing=0;;html=1;" value="恢复出厂" vertex="1">
+        <mxCell id="c474" parent="1" style="text;fontSize=9;fontColor=#F8FAFC;align=left;verticalAlign=middle;spacing=0;;html=1;" value="关于" vertex="1">
           <mxGeometry height="31" width="140" x="54" y="2801" as="geometry" />
         </mxCell>
         <mxCell id="c475" parent="1" style="text;fontSize=11;fontColor=#94A3B8;align=center;verticalAlign=middle;spacing=0;;html=1;" value="›" vertex="1">
           <mxGeometry height="31" width="20" x="248" y="2801" as="geometry" />
-        </mxCell>
-        <mxCell id="c476" parent="1" style="rounded=1;arcSize=8;fillColor=#1E293B;strokeColor=#334155;;html=1;" value="" vertex="1">
-          <mxGeometry height="31" width="224" x="46" y="2835" as="geometry" />
-        </mxCell>
-        <mxCell id="c477" parent="1" style="text;fontSize=9;fontColor=#F8FAFC;align=left;verticalAlign=middle;spacing=0;;html=1;" value="关于" vertex="1">
-          <mxGeometry height="31" width="140" x="54" y="2835" as="geometry" />
-        </mxCell>
-        <mxCell id="c478" parent="1" style="text;fontSize=11;fontColor=#94A3B8;align=center;verticalAlign=middle;spacing=0;;html=1;" value="›" vertex="1">
-          <mxGeometry height="31" width="20" x="248" y="2835" as="geometry" />
         </mxCell>
         <mxCell id="c479" parent="1" style="fillColor=#000000;strokeColor=none;opacity=55;;html=1;" value="" vertex="1">
           <mxGeometry height="20" width="240" x="38" y="2881" as="geometry" />
@@ -1311,7 +1296,7 @@
         <mxCell id="c481" parent="1" style="text;fontSize=11;fontColor=#0F172A;align=left;verticalAlign=middle;spacing=0;fontStyle=1;;html=1;" value="二级 · 校准向导" vertex="1">
           <mxGeometry height="18" width="240" x="340" y="1296" as="geometry" />
         </mxCell>
-        <mxCell id="c482" parent="1" style="rounded=0;arcSize=12;fillColor=#0F172A;strokeColor=#334155;;html=1;" value="" vertex="1">
+        <mxCell id="c482" parent="1" style="rounded=0;arcSize=12;fillColor=#080D18;strokeColor=#334155;;html=1;" value="" vertex="1">
           <mxGeometry height="320" width="240" x="340" y="1320" as="geometry" />
         </mxCell>
         <mxCell id="c483" parent="1" style="rounded=0;arcSize=0;fillColor=#000000;strokeColor=none;strokeWidth=0;;html=1;" value="" vertex="1">
@@ -1344,7 +1329,7 @@
         <mxCell id="c491" parent="1" style="rounded=1;arcSize=2;fillColor=#F8FAFC;strokeColor=none;strokeWidth=0;;html=1;" value="" vertex="1">
           <mxGeometry height="9" width="18" x="546" y="1325" as="geometry" />
         </mxCell>
-        <mxCell id="c493" parent="1" style="rounded=0;arcSize=0;fillColor=#0F172A;strokeColor=none;strokeWidth=0;;html=1;align=left;spacingLeft=4;spacingRight=4;fontSize=10;" value="&lt;span style=&quot;color: rgb(248, 250, 252); font-size: 9px; font-weight: 700;&quot;&gt;/ 校准 / 摇杆&lt;/span&gt;" vertex="1">
+        <mxCell id="c493" parent="1" style="rounded=0;arcSize=0;fillColor=#080D18;strokeColor=none;strokeWidth=0;;html=1;align=left;spacingLeft=4;spacingRight=4;fontSize=10;" value="&lt;span style=&quot;color: rgb(248, 250, 252); font-size: 9px; font-weight: 700;&quot;&gt;/ 校准 / 摇杆&lt;/span&gt;" vertex="1">
           <mxGeometry height="24" width="240" x="340" y="1340" as="geometry" />
         </mxCell>
         <mxCell id="c495" parent="1" style="rounded=0;arcSize=0;fillColor=#1E293B;strokeColor=none;strokeWidth=0;;html=1;" value="" vertex="1">
@@ -1421,7 +1406,7 @@
         <mxCell id="c596" parent="1" style="text;fontSize=11;fontColor=#0F172A;align=left;verticalAlign=middle;spacing=0;fontStyle=1;;html=1;" value="组件" vertex="1">
           <mxGeometry height="18" width="240" x="38" y="2976" as="geometry" />
         </mxCell>
-        <mxCell id="c597" parent="1" style="rounded=0;arcSize=12;fillColor=#0F172A;strokeColor=#334155;;html=1;" value="" vertex="1">
+        <mxCell id="c597" parent="1" style="rounded=0;arcSize=12;fillColor=#080D18;strokeColor=#334155;;html=1;" value="" vertex="1">
           <mxGeometry height="320" width="240" x="38" y="3000" as="geometry" />
         </mxCell>
         <mxCell id="c598" parent="1" style="text;fontSize=8;fontColor=#F8FAFC;align=left;verticalAlign=middle;spacing=0;fontStyle=1;;html=1;" value="电池（macOS 横放 / 数字叠加 / 闪电叠加）" vertex="1">
@@ -1583,13 +1568,13 @@
         <mxCell id="c657" parent="1" style="text;fontSize=8;fontColor=#F8FAFC;align=left;verticalAlign=middle;spacing=0;fontStyle=1;;html=1;" value="NavBar：/ 二级统一深色" vertex="1">
           <mxGeometry height="14" width="210" x="50" y="3250" as="geometry" />
         </mxCell>
-        <mxCell id="c658" parent="1" style="rounded=0;arcSize=0;fillColor=#0F172A;strokeColor=#334155;;html=1;" value="" vertex="1">
+        <mxCell id="c658" parent="1" style="rounded=0;arcSize=0;fillColor=#080D18;strokeColor=#334155;;html=1;" value="" vertex="1">
           <mxGeometry height="24" width="100" x="50" y="3268" as="geometry" />
         </mxCell>
         <mxCell id="c659" parent="1" style="text;fontSize=9;fontColor=#F8FAFC;align=left;verticalAlign=middle;spacing=0;spacingLeft=4;fontStyle=1;;html=1;" value="/ 模型设置" vertex="1">
           <mxGeometry height="24" width="100" x="50" y="3268" as="geometry" />
         </mxCell>
-        <mxCell id="c660" parent="1" style="rounded=0;arcSize=0;fillColor=#0F172A;strokeColor=#334155;;html=1;" value="" vertex="1">
+        <mxCell id="c660" parent="1" style="rounded=0;arcSize=0;fillColor=#080D18;strokeColor=#334155;;html=1;" value="" vertex="1">
           <mxGeometry height="24" width="100" x="158" y="3268" as="geometry" />
         </mxCell>
         <mxCell id="c661" parent="1" style="text;fontSize=8;fontColor=#F8FAFC;align=left;verticalAlign=middle;spacing=0;spacingLeft=4;fontStyle=1;;html=1;" value="/ 校准 / 摇杆" vertex="1">
@@ -1730,10 +1715,10 @@
         <mxCell id="-BW4fp_I_4juM39m4AWq-112" parent="1" style="text;html=1;whiteSpace=wrap;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;rounded=0;fontStyle=1;fontSize=18;" value="组件" vertex="1">
           <mxGeometry height="30" width="140" x="-140" y="2970" as="geometry" />
         </mxCell>
-        <mxCell id="-BW4fp_I_4juM39m4AWq-114" parent="1" style="text;fontSize=11;fontColor=#0F172A;align=left;verticalAlign=middle;spacing=0;fontStyle=1;;html=1;" value="二级 · 自检（TODO 重新设计页面）" vertex="1">
+        <mxCell id="-BW4fp_I_4juM39m4AWq-114" parent="1" style="text;fontSize=11;fontColor=#0F172A;align=left;verticalAlign=middle;spacing=0;fontStyle=1;;html=1;" value="二级 · 设备检测&amp;校准（重设计见 system-design §2.7）" vertex="1">
           <mxGeometry height="18" width="240" x="335" y="2559" as="geometry" />
         </mxCell>
-        <mxCell id="-BW4fp_I_4juM39m4AWq-115" parent="1" style="rounded=0;arcSize=12;fillColor=#0F172A;strokeColor=#334155;;html=1;" value="" vertex="1">
+        <mxCell id="-BW4fp_I_4juM39m4AWq-115" parent="1" style="rounded=0;arcSize=12;fillColor=#080D18;strokeColor=#334155;;html=1;" value="" vertex="1">
           <mxGeometry height="320" width="240" x="335" y="2583" as="geometry" />
         </mxCell>
         <mxCell id="-BW4fp_I_4juM39m4AWq-116" parent="1" style="rounded=0;arcSize=0;fillColor=#000000;strokeColor=none;strokeWidth=0;;html=1;" value="" vertex="1">
@@ -1916,7 +1901,7 @@
         <mxCell id="-BW4fp_I_4juM39m4AWq-181" parent="1" style="text;fontSize=11;fontColor=#0F172A;align=left;verticalAlign=middle;spacing=0;fontStyle=1;;html=1;" value="DEBUG" vertex="1">
           <mxGeometry height="18" width="240" x="640" y="36" as="geometry" />
         </mxCell>
-        <mxCell id="-BW4fp_I_4juM39m4AWq-182" parent="1" style="rounded=0;arcSize=12;fillColor=#0F172A;strokeColor=#334155;;html=1;" value="" vertex="1">
+        <mxCell id="-BW4fp_I_4juM39m4AWq-182" parent="1" style="rounded=0;arcSize=12;fillColor=#080D18;strokeColor=#334155;;html=1;" value="" vertex="1">
           <mxGeometry height="320" width="240" x="640" y="60" as="geometry" />
         </mxCell>
         <mxCell id="-BW4fp_I_4juM39m4AWq-183" parent="1" style="rounded=0;arcSize=0;fillColor=#000000;strokeColor=none;strokeWidth=0;;html=1;" value="" vertex="1">

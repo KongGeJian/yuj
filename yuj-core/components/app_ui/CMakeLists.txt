@@ -7,7 +7,7 @@ idf_component_register(
          "src/assets/icons_gen.c"
     INCLUDE_DIRS "include"
     REQUIRES svc_link svc_storage svc_input svc_power svc_model svc_feedback svc_led svc_diag yjc_events
-             hal_display hal_io board lvgl esp_lvgl_port esp_app_format esp_hw_support
+             hal_display hal_io lvgl esp_lvgl_port esp_app_format esp_hw_support
     PRIV_REQUIRES nvs_flash)
 
 set(YJC_STAMP_DIR "${CMAKE_CURRENT_BINARY_DIR}/generated")
