@@ -122,6 +122,7 @@ uint8_t fault_log_count(void);
 const char *fault_log_at(uint8_t idx);
 void cfg_set_u8(const char *key, uint8_t v);
 uint8_t cfg_get_u8(const char *key, uint8_t def);
+uint8_t ui_nav_step(void);
 
 /* ---- pages/page_main.c（A/B 主界面） ---- */
 void page_main_build(lv_obj_t *parent);

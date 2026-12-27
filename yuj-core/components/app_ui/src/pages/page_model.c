@@ -328,7 +328,8 @@ static bool model_settings_key(uint8_t key_id)
     const uint8_t ch = s_ms_ch;
     if (s_ms_edit) {
         if (key_id == YJC_KEY_LEFT_ID || key_id == YJC_KEY_RIGHT_ID) {
-            int dir = (key_id == YJC_KEY_RIGHT_ID) ? 1 : -1;
+            const int dir = (key_id == YJC_KEY_RIGHT_ID) ? 1 : -1;
+            const int step = (int)ui_nav_step(); /* 长按加速：满 2s 后 step=10 */
             if (s_ms_tab == 0u) {
                 switch (s_model_sel) {
                 case 0:
@@ -341,7 +342,7 @@ static bool model_settings_key(uint8_t key_id)
                     m->invert[ch] = m->invert[ch] ? 0 : 1;
                     break;
                 case 3: {
-                    int v = (int)m->min_us[ch] + dir * 50;
+                    int v = (int)m->min_us[ch] + dir * 50 * step;
                     if (v < 1000) {
                         v = 1000;
                     }
@@ -352,7 +353,7 @@ static bool model_settings_key(uint8_t key_id)
                     break;
                 }
                 case 4: {
-                    int v = (int)m->max_us[ch] + dir * 50;
+                    int v = (int)m->max_us[ch] + dir * 50 * step;
                     if (v > 2000) {
                         v = 2000;
                     }
@@ -363,7 +364,7 @@ static bool model_settings_key(uint8_t key_id)
                     break;
                 }
                 case 5: {
-                    int v = (int)m->trim[ch] + dir * 5;
+                    int v = (int)m->trim[ch] + dir * 5 * step;
                     if (v > 100) {
                         v = 100;
                     }
@@ -374,7 +375,7 @@ static bool model_settings_key(uint8_t key_id)
                     break;
                 }
                 default: {
-                    int v = (int)m->expo[ch] + dir * 100;
+                    int v = (int)m->expo[ch] + dir * 100 * step;
                     if (v < 0) {
                         v = 0;
                     }
@@ -389,7 +390,7 @@ static bool model_settings_key(uint8_t key_id)
                 if (s_model_sel == 0u) {
                     s_ms_ch = (uint8_t)((ch + 12u + dir) % 12u);
                 } else {
-                    int v = (int)m->failsafe_us[ch] + dir * 50;
+                    int v = (int)m->failsafe_us[ch] + dir * 50 * step;
                     if (v < 1000) {
                         v = 1000;
                     }

@@ -54,6 +54,14 @@ lv_obj_t *s_page_area;
 lv_obj_t *s_level2;
 lv_obj_t *s_menu;
 ui_indicators_t s_ind;
+
+#define UI_REPEAT_INTERVAL_MS 100u
+#define UI_REPEAT_STEP10_MS   1400u /* LONG(600ms) 起再 1.4s：长按满 2s 后步长 ×10 */
+static lv_timer_t *s_repeat_timer;
+static uint8_t s_repeat_key;
+static bool s_repeat_active;
+static uint16_t s_repeat_ms;
+static uint8_t s_nav_step = 1u;
 /* 仅内容变化才 set_text：避免 10Hz 刷新时无谓 invalidate/布局重算（浪费 core0 CPU） */
 /* 二级页 NavBar：高 24 深色条 + 1px 分割线，左侧面包屑（相对一级页路径，根为 "/"） */
 /* 旋钮指针：0..100 对应 135°..405°（底左起顺时针 270°），中心 (21,21)、半径 17.5 */
@@ -124,6 +132,59 @@ static void level2_build(uint8_t page)
     } else {
         page_stub_build(s_page_area, page);
     }
+}
+
+uint8_t ui_nav_step(void)
+{
+    return s_nav_step;
+}
+
+static void repeat_stop(void)
+{
+    s_repeat_active = false;
+    s_nav_step = 1u;
+    if (s_repeat_timer != NULL) {
+        lv_timer_pause(s_repeat_timer);
+    }
+}
+
+static void repeat_apply(void)
+{
+    if (s_mode != MODE_LEVEL2) {
+        repeat_stop();
+        return;
+    }
+    const ui_page_ops_t *ops = level2_ops(s_level2_page);
+    if (ops->on_key != NULL && ops->on_key(s_repeat_key)) {
+        if (ops->hint != NULL) {
+            ui_hint_show(ops->hint());
+        }
+    }
+}
+
+static void repeat_timer_cb(lv_timer_t *t)
+{
+    (void)t;
+    if (!s_repeat_active) {
+        return;
+    }
+    if (s_repeat_ms < UI_REPEAT_STEP10_MS) {
+        s_repeat_ms += UI_REPEAT_INTERVAL_MS;
+    }
+    s_nav_step = (s_repeat_ms >= UI_REPEAT_STEP10_MS) ? 10u : 1u;
+    repeat_apply();
+}
+
+static void repeat_start(uint8_t key_id)
+{
+    s_repeat_active = true;
+    s_repeat_key = key_id;
+    s_repeat_ms = 0;
+    s_nav_step = 1u;
+    if (s_repeat_timer != NULL) {
+        lv_timer_resume(s_repeat_timer);
+    }
+    repeat_apply();
 }
 
 void log_clear(void)
@@ -237,6 +298,12 @@ void ui_pages_init(void)
     menu_build(s_page_area);
 
     ui_hint_create(scr);
+    if (s_repeat_timer == NULL) {
+        s_repeat_timer = lv_timer_create(repeat_timer_cb, UI_REPEAT_INTERVAL_MS, NULL);
+        if (s_repeat_timer != NULL) {
+            lv_timer_pause(s_repeat_timer);
+        }
+    }
     show_mode(MODE_MAIN_A);
     menu_show_page(0);
     ui_hint_show(UI_HINT_MAIN_A);
@@ -368,6 +435,9 @@ void ui_pages_key(uint8_t key_id, int event_id)
         backlight_activity();
         return;
     }
+    if (event_id == YJC_KEY_UP && s_repeat_active && s_repeat_key == key_id) {
+        repeat_stop();
+    }
     if (event_id == YJC_KEY_DOWN) {
         backlight_activity();
     }
@@ -375,15 +445,25 @@ void ui_pages_key(uint8_t key_id, int event_id)
     if (s_mode == MODE_LEVEL2) {
         const ui_page_ops_t *ops = level2_ops(s_level2_page);
         if (ops->modal_key != NULL && ops->modal_key(key_id, event_id)) {
+            repeat_stop();
             if (ops->hint != NULL) {
                 ui_hint_show(ops->hint());
             }
             return;
         }
     }
+    if (event_id == YJC_KEY_LONG) {
+        /* 方向键长按加速（仅二级页）：LONG 立即推进一步，之后 100ms/次；满 2s 步长 ×10 */
+        if (s_mode == MODE_LEVEL2 && (key_id == YJC_KEY_UP_ID || key_id == YJC_KEY_DOWN_ID ||
+                                      key_id == YJC_KEY_LEFT_ID || key_id == YJC_KEY_RIGHT_ID)) {
+            repeat_start(key_id);
+        }
+        return;
+    }
     if (event_id != YJC_KEY_DOWN) {
         return;
     }
+    repeat_stop();
     backlight_activity();
     switch (key_id) {
     case YJC_KEY_UP_ID:
