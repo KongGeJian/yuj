@@ -8,7 +8,7 @@
 | [architecture.md](architecture.md) | 系统架构总设计（软件分层 / UI 交互 / 全局约束 / 风险） | 了解全貌 |
 | [protocol.md](protocol.md) | 链路协议契约（帧格式/TDMA/FHSS/failsafe/绑定） | 改协议、写软件 |
 | [core-外观布局.drawio](core-外观布局.drawio) | 遥控终端外观布局**草稿示意**（正面/背面/顶面/底面，虚线=投影） | 画板、结构设计 |
-| [yuj-core_PCB_2026-11-24.pdf](../hw/yuj-core_PCB_2026-11-24.pdf) | PCB **实际布局定稿**（6 页） | 结构核对、打样 |
+| [yuj-core_PCB_2026-11-24.pdf](../hw/yuj-core_PCB_2026-11-24.pdf) | PCB 布局快照（6 页；以 hw EDA 为准） | 结构核对、打样 |
 | [yuj-core_SCH_2026-12-26.pdf](../hw/yuj-core_SCH_2026-12-26.pdf) | 原理图快照（三页：主控/电源/外设） | 查电路、核对网络 |
 
 ## 2. 按需
@@ -18,7 +18,7 @@
 | 文档 | 内容 | 场景 |
 |---|---|---|
 | [todo.md](todo.md) | 待办事项 | 每次开工前 |
-| [parts.md](parts.md) | 元器件与成品模块选型库 + 采购/封装核对 | 采购、画封装 |
+| [parts.md](parts.md) | 器件选型库 + 采购/封装核对 | 采购、画封装 |
 | [pcb.md](pcb.md) | PCB 设计要点（布局摆放、参数选型、线宽、散热、干扰等） | 画原理图、画板、硬件设计 |
 | [datasheet/](datasheet/) | 元件数据手册/规格书（pdf/图片/文本，文件名=型号） | 设计校验 |
 | [acceptance-checklist.md](acceptance-checklist.md) | 联调验收清单（单端清单在各子项目 docs） | 烧录后逐项测验、联调 |

@@ -24,7 +24,7 @@ yuj/
 │   ├── prd/             # 阶段 PRD（需求单一真源，防目标偏离）
 │   ├── architecture.md  # 系统架构总设计（软件分层 / UI 交互 / 全局约束）
 │   ├── protocol.md      # 链路协议（两端共同）
-│   ├── parts.md         # 元器件与成品模块选型库
+│   ├── parts.md         # 器件选型库
 │   ├── pcb.md           # PCB 设计要点
 │   ├── acceptance-checklist.md  # 联调验收清单（单端在各子项目 docs）
 │   ├── link-test.md       # 双板链路联调操作手册（步骤/日志判读）
