@@ -95,4 +95,3 @@
 | [architecture.md](../architecture.md) | 系统架构总设计（软件架构 + UI 交互全局约束） |
 | [hw/yuj-core](../../hw/yuj-core/) | 遥控端硬件工程（原理图 / PCB） |
 | [todo.md](../todo.md) | 执行台账 |
-| [acceptance-checklist.md](../acceptance-checklist.md) | 双板验收清单（单端清单在各子项目 docs） |

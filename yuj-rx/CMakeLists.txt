@@ -54,7 +54,7 @@ set(YJR_APP_SRC
     App/Src/nrf24.c
     App/Src/pwm.c
     App/Src/flashcfg.c
-    App/Src/console.c
+    App/Src/cli.c
     App/Src/timebase.c)
 
 target_sources(${CMAKE_PROJECT_NAME} PRIVATE ${YJR_APP_SRC})

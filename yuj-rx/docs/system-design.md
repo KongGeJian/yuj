@@ -21,7 +21,7 @@
 | SysTick 1ms ISR | `HAL_IncTick` + `yjr_ms_now()`；failsafe 超时判定置标志（`yjr_link_tick_1ms`） | 只计数/置标志，不打印不阻塞 |
 | µs 时基 | DWT `CYCCNT`（72 cycles/µs），`yjr_us_now()` | 只做差值比较（32 位回绕安全） |
 | nRF24 IRQ | 原型未接，轮询 STATUS；整机板可接 | 若启用：ISR 只置标志 |
-| USART1 RX ISR | 控制台接收：读 SR/DR 入 128B 环形缓冲（顺带清 ORE） | ISR 不打印、不阻塞；主循环取字符与回显 |
+| USART1 RX ISR | CLI 接收：读 SR/DR 入 128B 环形缓冲（顺带清 ORE） | ISR 不打印、不阻塞；主循环取字符与回显 |
 
 - PWM 在收到控制帧时立即写入 CCR，预装载保证下个周期边界同帧生效；**SysTick 1ms 置 failsafe 标志，主循环应用预设**。
 - 现状：P2–P5 已实现；4ms 拍由主循环轮询 + 追信道/扫频维持（非定时器 ISR），待 joint 实测。
@@ -43,7 +43,7 @@
 | flash 配置 | 绑定地址+跳频种子+failsafe 配置持久化 | **P5 实现** |
 | 链路 LED（LINK） | 接收机侧 failsafe 映射：LINKED=常亮、FAILSAFE=双闪（颜色/频率语义见 [pcb §3.2](../../docs/pcb.md)） | 原型**无 LINK LED**（PC13 1s 心跳代替）；LINK 属整机板，P3–P5 不落地 |
 | 绑定键 | 上电 5s 内按住进配对（law §6 术语）；**绑定模式 30s 无 REQUEST 自动退出**（回正常链路，沿用 flashcfg 现有绑定） | PB11 已预留（按下接地，内部上拉），P5 起使用；整机板独立按键见 pcb.md §3.2，随 rx 整机板落地 |
-| 串口×2 | 原型 UART1 调试控制台（PA9/PA10）；整机板 UART1 飞控、UART2 GPS/遥测扩展（[pcb §3.3](../../docs/pcb.md)） | UART1 已实现；UART2 属整机板，P3–P5 原型不启用（PA2/PA3 原型为 PWM CH3/CH4） |
+| 串口×2 | 原型 UART1 串口调试 CLI（PA9/PA10）；整机板 UART1 飞控、UART2 GPS/遥测扩展（[pcb §3.3](../../docs/pcb.md)） | UART1 已实现；UART2 属整机板，P3–P5 原型不启用（PA2/PA3 原型为 PWM CH3/CH4） |
 
 > **原型 vs 整机板**：P3–P5 链路验证在面包板原型（Blue Pill + E01）上完成，只有 **UART1 调试口、PC13 心跳 LED、PB11 绑定键（预留）**。PWR/LINK LED、整机板独立按键、UART2 均属[接收机整机板](../../docs/pcb.md)设计；阶段一仅面包板原型（[PRD §3](../../docs/prd/PRD-stage-1.md)），这些随 rx 整机板开发落地。
 
@@ -82,7 +82,7 @@ INIT ──有效帧──▶ LINKED ──500ms 无有效帧──▶ FAILSAFE
 | 协议逻辑（帧编解码/跳频/LQ/failsafe 参数） | 全部在 yuj-common，Host + CTest；rx 只调用，不重复实现 |
 | 硬件 IO（PWM/SPI/UART/IWDG） | 裸机无 Host 单测，靠上板冒烟 |
 
-上板冒烟清单（命令语义见 [console-commands.md](console-commands.md)）：
+上板冒烟清单（命令语义见 [cli.md](cli.md)）：
 
 | # | 操作 | 期望 |
 |---|---|---|

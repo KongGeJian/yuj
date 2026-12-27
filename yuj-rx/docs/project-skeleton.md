@@ -40,7 +40,7 @@ yuj-rx/
 │                           # stm32f1xx_it.c、stm32f1xx_hal_msp.c、sysmem.c、syscalls.c、
 │                           # system_stm32f1xx.c
 ├── App/                    # 手写业务与器件驱动（不参与 CubeMX 生成）
-│   ├── Inc/                # app/timebase/link/nrf24/pwm/flashcfg/console/yjr_irq
+│   ├── Inc/                # app/timebase/link/nrf24/pwm/flashcfg/cli/yjr_irq
 │   └── Src/
 ├── Drivers/                # vendored STM32CubeF1：CMSIS + STM32F1xx_HAL_Driver（仅用到的模块）
 ├── docs/                   # 本目录文档 + ai-coding/law.md

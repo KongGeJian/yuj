@@ -1,29 +1,26 @@
 # 联调验收清单 - acceptance-checklist.md（joint）
 
-> 现状（2026-12-11）：core 服务层/UI/设备检测&校准与 core↔rx 链路 P3–P5、rx P2–P5 均已实现。待双板 joint 按本清单逐项验证。
-
-> 作用域：**双板联调**（yuj-core ↔ yuj-rx）与跨模块验收；单端项见 [yuj-core](../yuj-core/docs/acceptance-checklist.md) / [yuj-rx](../yuj-rx/docs/acceptance-checklist.md) 清单。
+> **临时态文档**：归 [todo.md](todo.md) 管理，不属于主文档体系；通过项回写设计文档并删除，全部验收完成交付后删除本文件。
+> 作用域：**双板联调**（yuj-core ↔ yuj-rx）与跨模块验收。单端已通过项按生命周期清理（yuj-core 2026-12-27 清零；yuj-rx 的烧录启动 / PWM / nRF24 自检 / PWM 门控 / 绑定模式已通过清理），原 rx 清单中依赖 core 激励或双端结果的项已并入本清单。
 > 生命周期与 [todo.md](todo.md) 一致：通过后回写 PRD/protocol/system-design，完成项按 todo 生命周期删除。
 
 ## 0. 进入条件与顺序
 
-1. [core 单端清单](../yuj-core/docs/acceptance-checklist.md) 全绿；
-2. [rx 单端清单](../yuj-rx/docs/acceptance-checklist.md) 全绿；
-3. 进入本清单：**先链路联调（§1），再整机交互（§2）**。
+1. 单端验收完成（yuj-core / yuj-rx 均已清零）；
+2. 进入本清单：**先链路联调（§1），再整机交互（§2）**；操作步骤与日志判读见 [link-test.md](link-test.md)。
 
 ## 1. 链路（PRD §4 验收 #1/#2/#3）
 
 | # | 测点 | 预期 | 实测 |
 |---|---|---|---|
-| J-1 | 250Hz 稳定 | core `tx` 每秒 +250；rx `frames` 每秒 ≈250（2s 打印≈500）；LQ 双向 ≥98%（打印遮挡下 ≈99） | |
+| J-1 | 250Hz 稳定 | core `tx` 每秒 +250；rx `frames` 每 2s 增量 ≈500；rx `hb_tx` 每 2s 增量 ≈500、`hb_fail=0`；LQ 双向 ≥98%（打印遮挡下 ≈99，rx `lq_up≈99`） | |
 | J-2 | 跳频 | 两端 `ch` 均在 2–121 按序列变化（不要求同刻相等）；hop 递增 | |
-| J-3 | 失步自愈 | 拔 core ≥20ms 再恢复：rx 扫频恢复 ≤2.3s；`echo_mismatch` 保持 0 | |
-| J-4 | failsafe | 关/断 core ≥500ms：rx 各通道回预设（油门 1000），PC13 250ms 翻转（2Hz）；恢复后跟随 | |
-| J-5 | 绑定 | rx 上电按 PB11 5s → core 主界面 A 页按 A 发起绑定（`bind=1→2 valid=1`，最多 5 轮）→ 双方保存；双端重启保持；换 core 重绑 | |
-| J-6 | CFG 下发 | 首次链路 up 后 rx 收到预设（`cfg_fail=0`）；掉链 >2s 后重新 up 再下发 | |
+| J-3 | 失步自愈 | 拔 core ≥20ms 再恢复：rx 逐拍追帧/长断（>400ms）扫频，≤2.3s 恢复；`ch` 轮转、`frames` 恢复；`echo_mismatch` 保持 0 | |
+| J-4 | failsafe（接收机执行） | 关/断 core ≥500ms：rx 各通道回预设（PA0=1000µs、其余 1500µs）、`fs=1`；PC13 250ms 翻转（2Hz）；恢复后立即跟随控制量 | |
+| J-5 | 绑定与持久化 | rx 上电按 PB11 5s（PC13 4Hz）→ core 主界面 A 页按 A 发起绑定（`bind=1→2 valid=1`，最多 5 轮）→ 双方保存；双端重启后仍使用新地址/种子；换 core 需重绑 | |
+| J-6 | CFG 预设下发与落盘 | 首次链路 up 后 rx 收到预设（`cfg_fail=0`）；掉链 >2s 后重新 up 再下发；rx 断电重启后预设保持 | |
 | J-7 | 观测一致性 | 文档中的日志字段与两端实际输出逐字一致（[link-test.md](link-test.md) §3） | |
-
-> **与单端清单的分工**：J-4~J-6 判**双端结果**（对端恢复、双端落盘/重启保持）；对应的 rx 本端行为（日志字段/示波器/落盘）在 [rx 清单](../yuj-rx/docs/acceptance-checklist.md) R-5/R-9/R-10，按此分工避免重复测试。
+| J-14 | failsafe 极端 | core / IP 重启期间 rx 输出不过冲、不失控（保持预设/安全值） | |
 
 ## 2. 整机交互
 

@@ -1,6 +1,6 @@
 # 双板链路联调 - link-test.md
 
-> **定位**：双板联调**操作手册**（跨模块）——怎么测、日志怎么判读；验收结论与数据记录在 [验收清单](acceptance-checklist.md)（joint）与 [rx 清单](../yuj-rx/docs/acceptance-checklist.md)。
+> **定位**：双板联调**操作手册**（跨模块）——怎么测、日志怎么判读；验收结论与数据记录在 [验收清单](acceptance-checklist.md)（joint）；rx 单端已通过项已清理，剩余跨端项已并入 joint 清单。
 > **目标**：core 主站单向 **250Hz** 控制下发 + rx 心跳回传 + 跳频联调 + failsafe 与绑定。
 > 信道/地址/帧宽见 [yj_link.h](../yuj-common/include/yj_link.h)；跳频序列见 [yj_fhss.h](../yuj-common/include/yj_fhss.h) / [protocol.md](protocol.md) §3；空口速率/周期见 protocol.md；rx 接线：[prototype-wiring.md](../yuj-rx/docs/prototype-wiring.md)。
 

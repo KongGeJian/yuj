@@ -4,7 +4,7 @@
 #include <stdio.h>
 #include <string.h>
 
-#include "console.h"
+#include "cli.h"
 #include "flashcfg.h"
 #include "link.h"
 #include "iwdg.h"
@@ -94,7 +94,7 @@ static void handle_line(char *line)
 static void poll_uart(void)
 {
     int c;
-    while ((c = yjr_console_getc()) >= 0) {
+    while ((c = yjr_cli_getc()) >= 0) {
         if (c == '\r' || c == '\n') {
             if (s_len > 0u) {
                 s_line[s_len] = '\0';
@@ -103,7 +103,7 @@ static void poll_uart(void)
             }
         } else if (s_len < sizeof(s_line) - 1u) {
             s_line[s_len++] = (char)c;
-            yjr_console_putc((char)c); /* 回显 */
+            yjr_cli_putc((char)c); /* 回显 */
         }
     }
 }
@@ -111,7 +111,7 @@ static void poll_uart(void)
 void app_init(void)
 {
     yjr_timebase_init();
-    yjr_console_init();
+    yjr_cli_init();
     yjr_pwm_init(); /* 计数器统一起动，输出门控关闭（INIT 不输出） */
 
     setvbuf(stdout, NULL, _IONBF, 0); /* newlib-nano 默认全缓冲 */

@@ -1,6 +1,6 @@
 # 快速上手 - getting-started.md
 
-> 目标：从零复现 yuj-rx 原型（Blue Pill + E01），跑通构建、烧录、调试与串口命令。
+> 目标：从零复现 yuj-rx 原型（Blue Pill + E01），跑通构建、烧录、调试与串口调试 CLI。
 > 适用范围：**macOS 与 Windows 10/11 同一套方案**——VS Code（前端）+ 命令行工具链 + ST-Link；两平台命令与 VS Code 配置完全一致，仅安装方式不同。
 > STM32F103 官方文档：https://www.st.com.cn/zh/microcontrollers-microprocessors/stm32f103.html
 
@@ -156,7 +156,7 @@ USB-TTL 接 USART1，**115200 8N1**（Blue Pill 自带 USB 口不连 USART1，�
 
 上电打印 boot banner；运行中 PC13 每 1s 翻转（2s 周期；failsafe 250ms、绑定 125ms），状态行每 2s 输出一次 `rx alive ...`。
 
-完整命令清单、`pwmstat` 判读与台架门控说明见 **[console-commands.md](console-commands.md)**。
+完整命令清单、`pwmstat` 判读与台架门控说明见 **[cli.md](cli.md)**。
 
 ## 8. 调试（可选）
 
