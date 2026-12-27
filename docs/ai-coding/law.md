@@ -74,7 +74,7 @@
 - [ ] 单测全绿，`-Werror` 无警告
 - [ ] 动 `yuj-common/` → core + rx 双端构建通过（CI 强制）
 - [ ] 动帧格式 → 双端同改 + `YJ_PROTOCOL_VERSION` bump
-- [ ] 动硬件设计 → `docs/parts.md` / `docs/pcb.md` / 模块文档同步
+- [ ] 动硬件设计（`hw/`）→ `docs/parts.md` / `docs/pcb.md` / 模块文档同步
 - [ ] 新公共符号带 `yj_` 前缀且头文件有注释契约
 - [ ] 无铁律违规（依赖方向 / HAL 穿透）
 - [ ] 文档一致性：父子/同层文档无矛盾，旧命名/旧版本号已清零（§5.3 自检）
@@ -104,7 +104,7 @@
 |---|---|
 | 标题编号 | 数字分级：`1.` → `1.1` → `1.1.1`（H2 起） |
 | 防冗余 | **一个事实只在一处定义（单一真源）**，他处链接指向；README/index 等总领导航文档例外 |
-| **硬件文档禁位号** | `parts.md` / `pcb.md` **不记元件位号**（EDA 随机分配，写入即漂移）——只记：关键连接点、连接拓扑（链路/电源树图）、器件选型与参数。位号归属原理图/PCB 本体 |
+| **硬件文档禁位号** | `parts.md` / `pcb.md` **不记元件位号**（EDA 随机分配，写入即漂移）——只记：关键连接点、连接拓扑（链路/电源树图）、器件选型与参数。位号归属 hw 原理图/PCB 本体 |
 
 ### 5.3 文档结构与变更同步
 
@@ -113,7 +113,8 @@
 | 根 `README.md` | 人 | 项目/模块介绍与使用指引，可引导人查阅 docs |
 | `CLAUDE.md` | Agent | 统筹入口（总领例外） |
 | `docs/prd/` | 人 + Agent | 阶段 PRD（需求单一真源：目标/范围/验收/边界） |
-| `docs/` | 人 + Agent | 跨模块：架构/UI、协议、选型、PCB、todo、datasheet、联调手册/验收清单、总规范 |
+| `docs/` | 人 + Agent | 跨模块：架构/UI、协议、选型、PCB 设计要点、todo、datasheet、联调手册/验收清单、总规范 |
+| `hw/` | 人 + Agent | **硬件单一真源**：嘉立创EDA 工程（原理图 / PCB / panel） |
 | `yuj-<x>/docs/` | 人 + Agent | 模块独有设计 + `ai-coding/law.md` 增补规范 |
 | `docs/ai-coding/` | Agent | 面向 Agent 的规范（项目总规范 + 模块增补） |
 
@@ -124,7 +125,7 @@
 | 阶段需求 | `docs/prd/PRD-stage-<N>.md`（先改 PRD 再动工） |
 | 协议帧格式 | `docs/protocol.md` + 双端代码 + 版本 bump（按 [yuj-common 规范 §2](../../yuj-common/docs/ai-coding/law.md)，同一 PR） |
 | 元件/模块选型 | `docs/parts.md`（数据手册入 `docs/datasheet/`） |
-| PCB 决策 | `docs/pcb.md`（单一真源，含两板详设） |
+| PCB 决策 / 硬件设计 | 硬件真源 `hw/`（原理图/PCB，工程改动本身）；设计要点/约束写入 `docs/pcb.md`（指导 hw 落地） |
 | 新增待办 | `docs/todo.md`（按 §5.4 生命周期管理） |
 
 **一致性自检（改动后按层回扫）**：

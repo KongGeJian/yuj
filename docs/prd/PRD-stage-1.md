@@ -90,8 +90,9 @@
 | 文档 | 对本 PRD 的角色 |
 |---|---|
 | [parts.md](../parts.md) | 选型结果（硬件需求的落实清单） |
-| [pcb.md](../pcb.md) | 遥控端硬件详设（引脚/电源/布局） |
+| [pcb.md](../pcb.md) | PCB 设计要点/约束 |
 | [protocol.md](../protocol.md) | 链路需求的技术契约 |
-| [architecture.md](../architecture.md) | 软件架构 + UI 需求详设 |
+| [architecture.md](../architecture.md) | 系统架构总设计（软件架构 + UI 交互全局约束） |
+| [hw/yuj-core](../../hw/yuj-core/) | 遥控端硬件工程（原理图 / PCB） |
 | [todo.md](../todo.md) | 执行台账 |
 | [acceptance-checklist.md](../acceptance-checklist.md) | 双板验收清单（单端清单在各子项目 docs） |

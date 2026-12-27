@@ -1,6 +1,7 @@
-# 系统架构与 UI 设计 - architecture.md
+# 系统架构总设计 - architecture.md
 
-> 硬件/PCB 详设单一真源在 [pcb.md](pcb.md)；协议见 [protocol.md](protocol.md)；选型见 [parts.md](parts.md)。
+> 以 `./prd/` 需求为准，进行拆解和架构设计。
+> 协议见 [protocol.md](protocol.md)。
 
 ## 1. 系统总览
 

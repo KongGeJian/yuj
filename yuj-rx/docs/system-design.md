@@ -9,7 +9,7 @@
 |---|---|
 | [PRD-stage-1.md §2.1 / §4](../../docs/prd/PRD-stage-1.md) | 链路范围、failsafe/绑定验收口径 |
 | [protocol.md](../../docs/protocol.md) | 帧格式、4ms TDMA、FHSS、LQ、failsafe 参数、绑定流程 |
-| [pcb.md §3](../../docs/pcb.md) | 接收机整机板：双模供电、PWR/LINK LED 语义、8 路输出接口、串口×2 |
+| [pcb.md §3](../../docs/pcb.md) | 接收机整机板设计要点：双模供电、PWR/LINK LED 语义、8 路输出接口、串口×2 |
 | [ai-coding/law.md](ai-coding/law.md) | 裸机/中断/PWM/flash 增补与术语 |
 | [prototype-wiring.md](prototype-wiring.md) | 原型引脚单一真源 |
 

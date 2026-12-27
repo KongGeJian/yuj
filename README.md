@@ -25,7 +25,7 @@ yuj/
 │   ├── ai-coding/        # 项目总规范（代码/架构铁律/Git/文档）
 │   ├── index.md          # 文档地图
 │   ├── prd/              # 阶段 PRD
-│   ├── architecture.md   # 系统架构、软件分层、UI/交互设计
+│   ├── architecture.md   # 系统架构总设计
 │   ├── protocol.md       # 链路协议
 │   ├── parts.md          # 元器件与成品模块选型库
 │   ├── pcb.md            # PCB 设计要点
@@ -51,8 +51,8 @@ yuj-rx（接收机）───────┘         空中 2.4GHz TDMA 跳频�
 
 ### 项目文档 - `docs/`
 
-- 跨模块内容（`docs/`）：系统架构与 UI 设计、链路协议契约、PCB 设计要点（含两板硬件详设）、元器件选型库、总规范、待办事项
-- 模块独有内容（`yuj-<x>/docs/`）：各模块增补规范（`ai-coding/law.md`）
+- 跨模块内容（`docs/`）：系统架构总设计、链路协议契约、PCB 设计要点、元器件选型库、总规范、待办事项
+- 模块独有内容（`yuj-<x>/docs/`）：各模块详设与增补规范（`ai-coding/law.md`）
 - 硬件工程（`hw/`）：嘉立创EDA 文件夹化工程，原理图、PCB等
 
 阅读入口：[docs/index.md](./docs/index.md)
@@ -64,8 +64,8 @@ ESP32-S3（N16R8）+ ESP-IDF + LVGL。**链路主站**（TDMA 节拍发起方）
 - 硬件：2S 18650 + PD 诱骗充电、2.4" SPI IPS 屏（240×320）、双摇杆+旋钮（ADS7828 外置 ADC 采集）、14 按键 + 4 拨杆（TCA9555 扩展）、震动马达 + I2S 音频反馈、MPU6050 整模块焊接
 - 外观布局见 [docs/core-外观布局.drawio](./docs/core-外观布局.drawio)
 - 软件：应用/服务/HAL 三层架构、A/B 双模式主界面、模型管理（模板→实例两级抽象）、设备检测&校准（原硬件自检能力并入，配套最小串口 CLI）；双分区 OTA 分区已预留（未实现）
-- 硬件详设：[docs/pcb.md](./docs/pcb.md) §2
-- 架构与 UI：[docs/architecture.md](./docs/architecture.md)
+- 系统架构总设计：[docs/architecture.md](./docs/architecture.md)
+- 硬件设计：工程见 [hw/yuj-core](./hw/yuj-core)；要点见 [docs/pcb.md](./docs/pcb.md) §2
 
 #### 充电
 
@@ -88,7 +88,7 @@ USB-C ── CH224K（PD 协商）──┬─ 9V/12V ─▶ TP5100 降压 2A �
 - 充电支路在电源开关前——**关机也能充电**；电池分压采样在开关后——关机零漏电。
 - 慢充时 IP2326 自动执行 2S 均衡，建议**每月用 5V 慢充一次**。
 
-> 细节见 [docs/pcb.md](./docs/pcb.md) §2.3。
+> 细节见 [hw/yuj-core](./hw/yuj-core) 原理图与 [docs/pcb.md](./docs/pcb.md) §2.3。
 
 ### 接收机 - `yuj-rx/`
 
@@ -97,7 +97,7 @@ STM32F103C8T6 裸机固件（CMake + arm-none-eabi-gcc）。**链路从站**（T
 - 8 通道 PWM 输出（50/333Hz 可配）、串口×2（飞控 / GPS 遥测回传）
 - 双模供电（舵机轨取电 / 2S 直供）、LED 状态灯 + 独立绑定键、failsafe 失控保护
 - 原型：Blue Pill + E01 模块，先于整机板验证链路
-- 硬件详设：[docs/pcb.md](./docs/pcb.md) §3
+- 硬件设计：整机板工程待建（`hw/yuj-rx`）；要点见 [docs/pcb.md](./docs/pcb.md) §3
 
 ## 环境与编译
 

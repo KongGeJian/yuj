@@ -22,7 +22,7 @@
 
 ## 3. 总线归属
 
-> 分配表（SPI2=LCD / SPI3=nRF24 / I2C0=采样 / I2C1=IO）以 [pcb.md 2.2](../../../docs/pcb.md) 为真源，本文只定约束。
+> 分配表（SPI2=LCD / SPI3=nRF24 / I2C0=采样 / I2C1=IO）的设计要点见 [pcb.md §2.2](../../../docs/pcb.md)，最终以 `hw/yuj-core` 原理图为准；本文只定约束。
 
 | 规定 | 说明 |
 |---|---|

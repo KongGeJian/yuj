@@ -5,7 +5,7 @@
 | 文档 | 内容 | 场景 |
 |---|---|---|
 | [prd/PRD-stage-1.md](prd/PRD-stage-1.md) | 阶段一需求单一真源（目标/范围/验收/边界） | 开工前对齐目标、需求变更 |
-| [architecture.md](architecture.md) | 系统架构、软件分层、UI/交互设计、风险 | 了解全貌 |
+| [architecture.md](architecture.md) | 系统架构总设计（软件分层 / UI 交互 / 全局约束 / 风险） | 了解全貌 |
 | [protocol.md](protocol.md) | 链路协议契约（帧格式/TDMA/FHSS/failsafe/绑定） | 改协议、写软件 |
 | [core-外观布局.drawio](core-外观布局.drawio) | 遥控终端外观布局**草稿示意**（正面/背面/顶面/底面，虚线=投影） | 画板、结构设计 |
 | [yuj-core_PCB_2026-11-24.pdf](../hw/yuj-core_PCB_2026-11-24.pdf) | PCB **实际布局定稿**（6 页） | 结构核对、打样 |
@@ -19,7 +19,7 @@
 |---|---|---|
 | [todo.md](todo.md) | 待办事项 | 每次开工前 |
 | [parts.md](parts.md) | 元器件与成品模块选型库 + 采购/封装核对 | 采购、画封装 |
-| [pcb.md](pcb.md) | PCB 设计要点（指导hw落地），比如关键器件布局摆放、参数选型、线宽、散热、干扰、等 | 画原理图、画板、硬件设计 |
+| [pcb.md](pcb.md) | PCB 设计要点（布局摆放、参数选型、线宽、散热、干扰等） | 画原理图、画板、硬件设计 |
 | [datasheet/](datasheet/) | 元件数据手册/规格书（pdf/图片/文本，文件名=型号） | 设计校验 |
 | [acceptance-checklist.md](acceptance-checklist.md) | 联调验收清单（单端清单在各子项目 docs） | 烧录后逐项测验、联调 |
 | [link-test.md](link-test.md) | 双板链路联调操作手册（步骤/日志判读/排障） | joint 联调执行 |
@@ -53,13 +53,13 @@ flowchart TB
     end
 
     subgraph ARCH[需求与架构]
-        PRD["PRD-stage-N<br/>需求单一真源"] --> ARCHD["architecture<br/>系统架构 / UI 大局"]
+        PRD["PRD-stage-N<br/>需求单一真源"] --> ARCHD["architecture<br/>系统架构总设计"]
         ARCHD <--> PROTO["protocol<br/>链路契约"]
     end
 
     subgraph HW[硬件]
-        PCB["pcb<br/>硬件详设"] --> SCH["原理图<br/>EasyEDA"]
-        SCH --> PCBLAY["PCB 布局<br/>EasyEDA"]
+        PCB["pcb<br/>设计要点/约束"] -. 指导落地 .-> SCH["hw 原理图<br/>EasyEDA"]
+        SCH --> PCBLAY["hw PCB 布局<br/>EasyEDA"]
         SEL --> PCB
     end
 
@@ -76,7 +76,7 @@ flowchart TB
     ARCHD --> PCB
     ARCHD --> DES
     PROTO --> DES
-    SCH --> DES
+    SCH -->|导出软件可见硬件能力| DES
     CORESD --> COREAC
     RXSD --> RXAC
 
