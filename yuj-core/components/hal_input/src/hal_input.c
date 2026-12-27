@@ -143,6 +143,21 @@ esp_err_t input_probe_addr(uint8_t addr, bool *ack)
     return ESP_OK;
 }
 
+esp_err_t input_probe_devices(bool *ads7828_ack, bool *mpu6050_ack)
+{
+    bool a0 = false;
+    bool a1 = false;
+    esp_err_t err0 = input_probe_addr(BOARD_ADS7828_ADDR, &a0);
+    esp_err_t err1 = input_probe_addr(BOARD_MPU6050_ADDR, &a1);
+    if (ads7828_ack != NULL) {
+        *ads7828_ack = a0;
+    }
+    if (mpu6050_ack != NULL) {
+        *mpu6050_ack = a1;
+    }
+    return (err0 == ESP_OK || err1 == ESP_OK) ? ESP_OK : ESP_ERR_INVALID_STATE;
+}
+
 static esp_err_t mpu_add_device(void)
 {
     if (s_mpu) {

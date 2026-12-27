@@ -37,6 +37,20 @@ esp_err_t io_read_direct_keys(uint8_t *key_bits);
 /** I2C1 地址探测（只做 ACK，不读写寄存器）；总线未初始化返回错误。 */
 esp_err_t io_probe_addr(uint8_t addr, bool *ack);
 
+/** 探测 I2C1 上的板级器件（TCA9555 #1/#2，地址见 board.h）；只做 ACK，指针可 NULL。 */
+esp_err_t io_probe_devices(bool *tca1_ack, bool *tca2_ack);
+
+/** 充电状态位语义化视图（低有效位已在 HAL 内取反，bit 位置归属 board.h）。 */
+typedef struct {
+    uint8_t raw;     /* TCA9555 #2 P1 原始位（诊断用） */
+    bool chrg_low;   /* TP5100 CHRG 有效（低） */
+    bool ip_led_low; /* IP2326 LED 有效（亮，低） */
+    bool pg_low;     /* CH224K PG 有效（低） */
+} io_charge_bits_t;
+
+/** 读充电状态并解析为语义位。 */
+esp_err_t io_read_charge_bits(io_charge_bits_t *out);
+
 #ifdef __cplusplus
 }
 #endif

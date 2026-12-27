@@ -235,3 +235,99 @@ void ui_hint_set_persistent(bool persistent)
 {
     s_hint_persistent = persistent;
 }
+
+/* ---- 通用页面控件（供各页面共用） ---- */
+lv_obj_t *ui_plain(lv_obj_t *parent, uint32_t color, uint32_t radius)
+{
+    lv_obj_t *o = lv_obj_create(parent);
+    lv_obj_remove_style_all(o);
+    lv_obj_set_style_bg_color(o, ui_color(color), 0);
+    lv_obj_set_style_bg_opa(o, LV_OPA_COVER, 0);
+    lv_obj_set_style_radius(o, radius, 0);
+    lv_obj_set_scrollable(o, false);
+    return o;
+}
+
+lv_obj_t *ui_text(lv_obj_t *parent, const char *s, uint32_t color)
+{
+    lv_obj_t *l = lv_label_create(parent);
+    lv_label_set_text(l, s);
+    lv_obj_set_style_text_color(l, ui_color(color), 0);
+    lv_obj_set_style_text_font(l, UI_FONT_BODY, 0);
+    return l;
+}
+
+void ui_text_update(lv_obj_t *l, const char *s)
+{
+    const char *cur = lv_label_get_text(l);
+    if (cur == NULL || strcmp(cur, s) != 0) {
+        lv_label_set_text(l, s);
+    }
+}
+
+void ui_navbar(lv_obj_t *parent, const char *path)
+{
+    lv_obj_t *bar = ui_plain(parent, UI_COLOR_BG, 0);
+    lv_obj_set_size(bar, 240, UI_NAVBAR_H);
+    lv_obj_set_pos(bar, 0, 0);
+    lv_obj_t *l = ui_text(bar, path, UI_COLOR_TEXT);
+    lv_obj_set_style_text_font(l, UI_FONT_NAV, 0);
+    lv_obj_align(l, LV_ALIGN_LEFT_MID, 4, 0);
+    /* 完整层级路径较长时降一档字号并收紧字距，保证不截断 */
+    lv_obj_update_layout(l);
+    if (lv_obj_get_width(l) > 232) {
+        lv_obj_set_style_text_font(l, UI_FONT_BODY, 0);
+        lv_obj_set_style_text_letter_space(l, -1, 0);
+        lv_obj_align(l, LV_ALIGN_LEFT_MID, 4, 0);
+    }
+    lv_obj_t *div = ui_plain(bar, UI_COLOR_CARD, 0);
+    lv_obj_set_size(div, 240, 1);
+    lv_obj_set_pos(div, 0, UI_NAVBAR_H - 1);
+}
+
+void ui_row_set_selected(lv_obj_t *row, bool sel)
+{
+    if (row != NULL) {
+        lv_obj_set_style_bg_color(row, ui_color(sel ? UI_COLOR_SEL : UI_COLOR_CARD), 0);
+    }
+}
+
+void ui_row_set_value(lv_obj_t *row, const char *value)
+{
+    if (row != NULL && lv_obj_get_child_count(row) > 1u) {
+        lv_label_set_text(lv_obj_get_child(row, 1), value);
+    }
+}
+
+void ui_row_set_value_color(lv_obj_t *row, uint32_t color)
+{
+    if (row != NULL && lv_obj_get_child_count(row) > 1u) {
+        lv_obj_set_style_text_color(lv_obj_get_child(row, 1), ui_color(color), 0);
+    }
+}
+
+lv_obj_t *ui_page_row_sized(lv_obj_t *parent, int y, const char *label, const char *value, bool sel, int h)
+{
+    lv_obj_t *row = ui_plain(parent, sel ? UI_COLOR_SEL : UI_COLOR_CARD, UI_RADIUS_ROW);
+    lv_obj_set_size(row, 216, h);
+    lv_obj_set_pos(row, 12, y);
+    lv_obj_set_style_border_width(row, 1, 0);
+    lv_obj_set_style_border_color(row, ui_color(UI_COLOR_BORDER), 0);
+    lv_obj_t *rl = ui_text(row, label, UI_COLOR_TEXT);
+    lv_obj_align(rl, LV_ALIGN_LEFT_MID, 8, 0);
+    if (value != NULL && value[0] != '\0') {
+        lv_obj_t *vl = ui_text(row, value, UI_COLOR_TEXT2);
+        lv_obj_align(vl, LV_ALIGN_RIGHT_MID, -8, 0);
+    }
+    return row;
+}
+
+lv_obj_t *ui_page_row_at(lv_obj_t *parent, int y, const char *label, const char *value, bool sel)
+{
+    return ui_page_row_sized(parent, y, label, value, sel, 30);
+}
+
+lv_obj_t *ui_page_row(lv_obj_t *parent, uint8_t idx, const char *label, const char *value, bool sel, int top)
+{
+    return ui_page_row_at(parent, top + idx * 34, label, value, sel);
+}

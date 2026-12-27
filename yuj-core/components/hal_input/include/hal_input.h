@@ -42,6 +42,9 @@ esp_err_t input_mpu6050_read_accel(int16_t accel[3]);
 /** I2C0 地址探测（只做 ACK，不读写寄存器）；总线未初始化返回错误。 */
 esp_err_t input_probe_addr(uint8_t addr, bool *ack);
 
+/** 探测 I2C0 上的板级器件（ADS7828 / MPU6050，地址见 board.h）；只做 ACK，指针可 NULL。 */
+esp_err_t input_probe_devices(bool *ads7828_ack, bool *mpu6050_ack);
+
 #ifdef __cplusplus
 }
 #endif

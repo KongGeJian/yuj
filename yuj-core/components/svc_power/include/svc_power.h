@@ -41,6 +41,9 @@ typedef struct {
     bool low;           /* ≤6.4V（0.1V 回差） */
     bool critical;      /* ≤6.1V（0.1V 回差） */
     uint8_t raw_status; /* 最近一次 TCA2 P1 原始位（诊断：bit1=CHRG bit2=IP LED bit3=PG） */
+    bool chrg_low;      /* TP5100 CHRG 有效（低） */
+    bool ip_led_low;    /* IP2326 LED 亮（低） */
+    bool pg_low;        /* CH224K PG 有效（低） */
     uint32_t seq;
 } yjc_power_snapshot_t;
 

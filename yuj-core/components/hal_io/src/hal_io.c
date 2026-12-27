@@ -192,6 +192,38 @@ esp_err_t io_probe_addr(uint8_t addr, bool *ack)
     return ESP_OK;
 }
 
+esp_err_t io_probe_devices(bool *tca1_ack, bool *tca2_ack)
+{
+    bool a0 = false;
+    bool a1 = false;
+    esp_err_t err0 = io_probe_addr(BOARD_TCA1_ADDR, &a0);
+    esp_err_t err1 = io_probe_addr(BOARD_TCA2_ADDR, &a1);
+    if (tca1_ack != NULL) {
+        *tca1_ack = a0;
+    }
+    if (tca2_ack != NULL) {
+        *tca2_ack = a1;
+    }
+    return (err0 == ESP_OK || err1 == ESP_OK) ? ESP_OK : ESP_ERR_INVALID_STATE;
+}
+
+esp_err_t io_read_charge_bits(io_charge_bits_t *out)
+{
+    if (out == NULL) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    uint8_t raw = 0;
+    esp_err_t err = io_read_charge_status(&raw);
+    if (err != ESP_OK) {
+        return err;
+    }
+    out->raw = raw;
+    out->chrg_low = ((raw >> BOARD_TCA2_P1_TP5100_CHRG) & 1u) == 0u;
+    out->ip_led_low = ((raw >> BOARD_TCA2_P1_IP2326_LED) & 1u) == 0u;
+    out->pg_low = ((raw >> BOARD_TCA2_P1_CH224_PG) & 1u) == 0u;
+    return ESP_OK;
+}
+
 esp_err_t io_read_direct_keys(uint8_t *key_bits)
 {
     uint8_t bits = 0;

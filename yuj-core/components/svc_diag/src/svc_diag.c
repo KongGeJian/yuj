@@ -2,7 +2,6 @@
 
 #include <string.h>
 
-#include "board.h"
 #include "hal_input.h"
 #include "hal_io.h"
 #include "hal_radio.h"
@@ -18,13 +17,8 @@ esp_err_t yjc_diag_i2c_probe(yjc_diag_i2c_t *out)
     }
     memset(out, 0, sizeof(*out));
 
-    esp_err_t err0 = input_probe_addr(BOARD_ADS7828_ADDR, &out->ads7828_ack);
-    esp_err_t err1 = input_probe_addr(BOARD_MPU6050_ADDR, &out->mpu6050_ack);
-    out->i2c0_ok = (err0 == ESP_OK || err1 == ESP_OK);
-
-    esp_err_t err2 = io_probe_addr(BOARD_TCA1_ADDR, &out->tca1_ack);
-    esp_err_t err3 = io_probe_addr(BOARD_TCA2_ADDR, &out->tca2_ack);
-    out->i2c1_ok = (err2 == ESP_OK || err3 == ESP_OK);
+    out->i2c0_ok = (input_probe_devices(&out->ads7828_ack, &out->mpu6050_ack) == ESP_OK);
+    out->i2c1_ok = (io_probe_devices(&out->tca1_ack, &out->tca2_ack) == ESP_OK);
 
     return (out->i2c0_ok || out->i2c1_ok) ? ESP_OK : ESP_ERR_INVALID_STATE;
 }

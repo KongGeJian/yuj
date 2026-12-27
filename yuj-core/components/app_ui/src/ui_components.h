@@ -42,3 +42,15 @@ void ui_indicators_update(ui_indicators_t *ind, uint8_t selected);
 void ui_hint_create(lv_obj_t *parent);
 void ui_hint_show(const char *text);
 void ui_hint_set_persistent(bool persistent);
+
+/* 通用页面控件封装（页面内部共用） */
+lv_obj_t *ui_plain(lv_obj_t *parent, uint32_t color, uint32_t radius);
+lv_obj_t *ui_text(lv_obj_t *parent, const char *s, uint32_t color);
+void ui_text_update(lv_obj_t *l, const char *s);
+void ui_navbar(lv_obj_t *parent, const char *path);
+void ui_row_set_selected(lv_obj_t *row, bool sel);
+void ui_row_set_value(lv_obj_t *row, const char *value);
+void ui_row_set_value_color(lv_obj_t *row, uint32_t color);
+lv_obj_t *ui_page_row_sized(lv_obj_t *parent, int y, const char *label, const char *value, bool sel, int h);
+lv_obj_t *ui_page_row_at(lv_obj_t *parent, int y, const char *label, const char *value, bool sel);
+lv_obj_t *ui_page_row(lv_obj_t *parent, uint8_t idx, const char *label, const char *value, bool sel, int top);

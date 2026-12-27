@@ -3,7 +3,6 @@
 #include <stdatomic.h>
 #include <string.h>
 
-#include "board.h"
 #include "esp_event.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
@@ -88,6 +87,9 @@ static bool s_critical;
 static uint32_t s_tick;
 static uint32_t s_seq;
 static uint8_t s_raw_status;
+static bool s_chrg_low;
+static bool s_ip_led_low;
+static bool s_pg_low;
 
 /* ---- 快照双缓冲 ---- */
 static yjc_power_snapshot_t s_buf[2];
@@ -102,11 +104,10 @@ static TaskHandle_t s_task;
  *   NONE  = PG 高 && CHRG 高 && IP LED 稳定高 —— 无充电
  *   FAULT = 其余（IP LED 闪烁既非稳定低也非稳定高；含 IP2326 故障闪烁、PD 9V 未充电等）
  * 满电 FULL 由 battery_tick 独立按停充态实测电压 + 滞回判定，不在此处。 */
-static yjc_charge_state_t decode_path(uint8_t p1, bool chrg_low, bool led_low, bool led_stable)
+static yjc_charge_state_t decode_path(bool pg_low, bool chrg_low, bool led_low, bool led_stable)
 {
     bool led_steady_low = led_low && led_stable;
     bool led_steady_high = !led_low && led_stable;
-    bool pg_low = ((p1 >> BOARD_TCA2_P1_CH224_PG) & 1u) == 0u;
     if (pg_low && chrg_low) {
         return YJC_CHARGE_FAST;
     }
@@ -121,14 +122,17 @@ static yjc_charge_state_t decode_path(uint8_t p1, bool chrg_low, bool led_low, b
 
 static void charge_path_tick(void)
 {
-    uint8_t p1 = 0;
-    if (io_read_charge_status(&p1) != ESP_OK) {
+    io_charge_bits_t bits;
+    if (io_read_charge_bits(&bits) != ESP_OK) {
         return; /* I2C 失败：保持上一稳定态 */
     }
-    s_raw_status = p1;
+    s_raw_status = bits.raw;
+    s_chrg_low = bits.chrg_low;
+    s_ip_led_low = bits.ip_led_low;
+    s_pg_low = bits.pg_low;
 
-    bool chrg_low = ((p1 >> BOARD_TCA2_P1_TP5100_CHRG) & 1u) == 0u;
-    bool led_low = ((p1 >> BOARD_TCA2_P1_IP2326_LED) & 1u) == 0u;
+    bool chrg_low = bits.chrg_low;
+    bool led_low = bits.ip_led_low;
 
     /* IP LED 稳定计时：首次上电视为已稳定，翻转清零，持续 1.5s 不变才算稳定 */
     if (!s_led_seen) {
@@ -143,7 +147,7 @@ static void charge_path_tick(void)
     }
     bool led_stable = s_led_stable_ms >= POWER_LED_STABLE_MS;
 
-    yjc_charge_state_t raw = decode_path(p1, chrg_low, led_low, led_stable);
+    yjc_charge_state_t raw = decode_path(bits.pg_low, chrg_low, led_low, led_stable);
     if (raw == YJC_CHARGE_FAST && s_raw_path != YJC_CHARGE_FAST) {
         s_fast_base_mv = (s_rest_mv >= 4000u) ? s_rest_mv : 0u; /* 插前静置基线 */
     }
@@ -320,6 +324,9 @@ static void publish_snapshot(void)
     snap->low = s_low;
     snap->critical = s_critical;
     snap->raw_status = s_raw_status;
+    snap->chrg_low = s_chrg_low;
+    snap->ip_led_low = s_ip_led_low;
+    snap->pg_low = s_pg_low;
     snap->seq = ++s_seq;
 
     atomic_store_explicit(&s_snap_idx, next, memory_order_release);
@@ -397,6 +404,9 @@ esp_err_t yjc_power_service_init(void)
 
     s_charge = YJC_CHARGE_NONE;
     s_raw_status = 0u;
+    s_chrg_low = false;
+    s_ip_led_low = false;
+    s_pg_low = false;
     s_path = YJC_CHARGE_NONE;
     s_cand = YJC_CHARGE_NONE;
     s_cand_n = 0;
