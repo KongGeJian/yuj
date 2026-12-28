@@ -23,6 +23,8 @@
 
 static volatile bool s_ui_ready;
 static bool s_started;
+static bool s_link_watch;
+static int64_t s_link_watch_next_us;
 
 void yjc_cli_set_ui_ready(bool ready)
 {
@@ -33,6 +35,8 @@ static void cli_help(void)
 {
     printf("help                          show this help\r\n");
     printf("status                        boot/firmware/service summary\r\n");
+    printf("link                          link snapshot\r\n");
+    printf("link watch                    continuous link snapshot (1s, Ctrl+X/C to stop)\r\n");
     printf("i2c                           probe I2C addresses (0x20/0x21/0x48/0x68)\r\n");
     printf("disp fill <rrggbb>            fill LCD (UI not running only)\r\n");
     printf("disp bars                     color bars (UI not running only)\r\n");
@@ -61,6 +65,37 @@ static void cli_status(void)
         printf("link:    tx=%lu rx=%lu fail=%lu up=%d bind=%u\r\n", (unsigned long)lk.tx, (unsigned long)lk.rx,
                (unsigned long)lk.tx_fail, lk.up ? 1 : 0, (unsigned)lk.bind);
     }
+}
+
+static bool cli_link_print(void)
+{
+    yjc_link_status_t lk = {0};
+    if (yjc_link_status(&lk) != ESP_OK) {
+        printf("link status unavailable\r\n");
+        return false;
+    }
+    printf("yjc link tx=%lu tx_fail=%lu rx=%lu hop=%u ch=%u echo_mismatch=%lu lq_down=%u lq_up=%u batt=%u.%02uV "
+           "link=%u bind=%u round=%u valid=%u stored=%u\r\n",
+           (unsigned long)lk.tx, (unsigned long)lk.tx_fail, (unsigned long)lk.rx, (unsigned)lk.hop,
+           (unsigned)lk.channel, (unsigned long)lk.echo_mismatch, (unsigned)lk.lq_down, (unsigned)lk.lq_up,
+           (unsigned)(lk.batt_cv / 100u), (unsigned)(lk.batt_cv % 100u), lk.up ? 1u : 0u, (unsigned)lk.bind,
+           (unsigned)lk.bind_round, lk.bind_valid ? 1u : 0u, lk.bind_stored ? 1u : 0u);
+    return true;
+}
+
+static void cli_link(int argc, char **argv)
+{
+    if (argc == 1) {
+        cli_link_print();
+        return;
+    }
+    if (argc == 2 && strcmp(argv[1], "watch") == 0) {
+        s_link_watch = true;
+        s_link_watch_next_us = esp_timer_get_time() + 1000000;
+        cli_link_print();
+        return;
+    }
+    printf("usage: link | link watch\r\n");
 }
 
 static void cli_i2c(void)
@@ -177,6 +212,8 @@ static void cli_exec(char *line)
         cli_help();
     } else if (strcmp(argv[0], "status") == 0) {
         cli_status();
+    } else if (strcmp(argv[0], "link") == 0) {
+        cli_link(argc, argv);
     } else if (strcmp(argv[0], "i2c") == 0) {
         cli_i2c();
     } else if (strcmp(argv[0], "disp") == 0) {
@@ -203,40 +240,87 @@ static void cli_write_raw(const char *s)
     (void)fsync(STDOUT_FILENO);
 }
 
+/* Ctrl+X（0x18）为主快捷键，Ctrl+C（0x03）为备选；用于取消当前输入行或停止 link watch。 */
+static bool is_cancel_key(int c)
+{
+    return (c == 0x18 || c == 0x03);
+}
+
+static void cli_watch_tick(void)
+{
+    if (!s_link_watch) {
+        return;
+    }
+    int64_t now = esp_timer_get_time();
+    if (now < s_link_watch_next_us) {
+        return;
+    }
+    s_link_watch_next_us = now + 1000000;
+    cli_link_print();
+}
+
 static void cli_task(void *arg)
 {
     (void)arg;
     char line[128];
     size_t len = 0;
+    bool prev_cr = false;
     /* 等 splash 移除日志输出后再打印提示符，避免提示符被 LVGL 任务的日志顶到上一行 */
     for (int i = 0; i < 60 && !yjc_ui_splash_done(); i++) {
         vTaskDelay(pdMS_TO_TICKS(50));
     }
     cli_write_raw("\r\nyjc> ");
     for (;;) {
+        cli_watch_tick();
         char c = 0;
         ssize_t n = read(STDIN_FILENO, &c, 1);
         if (n <= 0) {
             vTaskDelay(pdMS_TO_TICKS(20));
             continue;
         }
+        if (s_link_watch) {
+            if (is_cancel_key((int)(unsigned char)c)) { /* 停止 link watch 并回到提示符 */
+                s_link_watch = false;
+                prev_cr = false;
+                len = 0;
+                cli_write_raw("\r\nyjc> ");
+            }
+            continue; /* 监视中忽略其他输入 */
+        }
         if (c == '\r' || c == '\n') {
+            /* CRLF 作为一次换行处理 */
+            if (c == '\n' && prev_cr) {
+                prev_cr = false;
+                continue;
+            }
+            prev_cr = (c == '\r');
             cli_write_raw("\r\n");
             line[len] = '\0';
             if (len > 0) {
                 cli_exec(line);
+                if (!s_link_watch) {
+                    cli_write_raw("\r\n"); /* 命令输出后空一行再显示提示符 */
+                }
             }
             len = 0;
-            cli_write_raw("yjc> ");
-        } else if (c == 0x7F || c == '\b') {
-            if (len > 0) {
-                len--;
-                cli_write_raw("\b \b");
+            if (!s_link_watch) {
+                cli_write_raw("yjc> ");
             }
-        } else if (c >= 32 && c < 127 && len < sizeof(line) - 1) {
-            line[len++] = c;
-            char echo[2] = {c, '\0'};
-            cli_write_raw(echo);
+        } else {
+            prev_cr = false;
+            if (is_cancel_key(c)) { /* Ctrl+X/Ctrl+C：取消当前输入行 */
+                len = 0;
+                cli_write_raw("\r\nyjc> ");
+            } else if (c == 0x7F || c == '\b') {
+                if (len > 0) {
+                    len--;
+                    cli_write_raw("\b \b");
+                }
+            } else if (c >= 32 && c < 127 && len < sizeof(line) - 1) {
+                line[len++] = c;
+                char echo[2] = {c, '\0'};
+                cli_write_raw(echo);
+            }
         }
     }
 }

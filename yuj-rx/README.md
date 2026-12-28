@@ -53,7 +53,7 @@ STM32_Programmer_CLI -c port=SWD -w build/Debug/yuj-rx.hex -rst
 
 串口 115200 8N1：VS Code Serial Monitor（macOS `/dev/cu.usbserial-*`，Windows `COMx`）或终端工具，详见 getting-started §7。
 
-串口调试 CLI（USART1 115200 8N1）：命令清单与判读见 **[docs/cli.md](docs/cli.md)**（`stat` / `radio` / `pwm` / `pwmstat` / `pwm gate`）。
+串口调试 CLI（USART1 115200 8N1）：命令清单与判读见 **[docs/cli.md](docs/cli.md)**（`status` / `link` / `radio` / `pwm`）。
 
 ## 4. 系统详设
 

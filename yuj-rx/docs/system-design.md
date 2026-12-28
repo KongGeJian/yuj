@@ -17,7 +17,7 @@
 
 | 上下文 | 职责 | 纪律 |
 |---|---|---|
-| 主循环 `app_loop()`（后台，`App/Src/app.c`） | 喂 IWDG、PC13 1s 翻转、串口状态行（2s）、UART 命令解析/回显、链路轮询（收帧/追信道/扫频） | 只做非实时任务；**failsafe 判定不依赖主循环健康** |
+| 主循环 `app_loop()`（后台，`App/Src/app.c`） | 喂 IWDG、PC13 1s 翻转、链路轮询（收帧/追信道/扫频）、调用 `yjr_cli_poll()` | 只做非实时任务；**failsafe 判定不依赖主循环健康** |
 | SysTick 1ms ISR | `HAL_IncTick` + `yjr_ms_now()`；failsafe 超时判定置标志（`yjr_link_tick_1ms`） | 只计数/置标志，不打印不阻塞 |
 | µs 时基 | DWT `CYCCNT`（72 cycles/µs），`yjr_us_now()` | 只做差值比较（32 位回绕安全） |
 | nRF24 IRQ | 原型未接，轮询 STATUS；整机板可接 | 若启用：ISR 只置标志 |
@@ -39,6 +39,7 @@
 |---|---|---|
 | radio 从机 | 4ms 拍内收上行控制帧/发下行遥测；绑定交换地址+跳频种子；统计上行 LQ | **P3–P5 已实现**（`yjr_link_*`），待 joint 实测 |
 | pwm 输出 | 8 路独立硬件 PWM，1000–2000µs，影子寄存器同帧生效；输出模式 50/333Hz 为配置项 | 已实现（`yjr_pwm_*`）；当前固定 50Hz，333Hz 随配置落地 |
+| 串口调试 CLI / 日志 | `log`：USART1 收发（TX/RX 中断环形缓冲）与 `LOGI` 日志宏；`cli`：终端交互、命令分发与实现、`link watch` 周期打印 | 已实现（`yjr_log_*` / `yjr_cli_*`），与硬件解耦由 `app.c` 调度 |
 | failsafe 执行（接收机侧） | 500ms（可配）无有效帧 → 逐通道预设值；**SysTick 1ms 置 failsafe 标志，主循环应用预设** | **P5 实现** |
 | flash 配置 | 绑定地址+跳频种子+failsafe 配置持久化 | **P5 实现** |
 | 链路 LED（LINK） | 接收机侧 failsafe 映射：LINKED=常亮、FAILSAFE=双闪（颜色/频率语义见 [pcb §3.2](../../docs/pcb.md)） | 原型**无 LINK LED**（PC13 1s 心跳代替）；LINK 属整机板，P3–P5 不落地 |
@@ -86,12 +87,12 @@ INIT ──有效帧──▶ LINKED ──500ms 无有效帧──▶ FAILSAFE
 
 | # | 操作 | 期望 |
 |---|---|---|
-| 1 | 上电 | 串口 boot banner；PC13 1s 翻转；`rx alive` 心跳 |
-| 2 | `stat` | 返回递增 uptime |
+| 1 | 上电 | 串口 boot banner；PC13 1s 翻转；无默认周期打印 |
+| 2 | `status` | 返回 uptime 与运行摘要（递增） |
 | 3 | `radio` | STATUS=0x0E、CONFIG=0x0F（PRX）、RF_CH 在 2–121（链路已初始化后的当前信道） |
-| 4 | `pwm all 1000` / `pwm 5 2000` | 8 路 / 单路输出对应脉宽，无半新半旧 |
+| 4 | `pwm ch all 1000` / `pwm ch 5 2000` | 8 路 / 单路输出对应脉宽，无半新半旧 |
 | 5 | （P5）关闭主站 | 500ms 后各路进预设值；重启主站恢复（原型无 LINK LED，双闪指示随整机板落地；failsafe 属 P5 实现） |
-| 6 | `pwmstat` | PSC=71、ARR=19999；CCR 随 `pwm` 命令变化；INIT 时 CCER=0（门控关） |
+| 6 | `pwm` | PSC=71、ARR=19999；CCR 随 `pwm ch` 命令变化；INIT 时 CCER=0（门控关） |
 | 7 | `pwm gate on/off`（台架） | 开：8 路输出 50Hz/当前 CCR；关：恢复 INIT 不输出。**勿接电调/舵机** |
 
 ## 8. 扩展点

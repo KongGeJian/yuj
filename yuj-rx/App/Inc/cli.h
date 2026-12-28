@@ -1,8 +1,10 @@
 #pragma once
 
-/** 串口调试 CLI（USART1 115200 8N1）：TX 阻塞发送；RX 走中断 + 128B 环形缓冲，主循环取用。 */
+/** 串口调试 CLI（App 层展示/交互模块）：
+ *  终端式输入（提示符/回显/退格）、命令分发与各命令实现、link watch 周期输出。
+ *  底层串口收发见 log.h。
+ */
 
-void yjr_cli_init(void); /* 使能 USART1 RX 中断（环形缓冲） */
-void yjr_cli_rx_isr(void);
-void yjr_cli_putc(char c);
-int yjr_cli_getc(void); /* 无数据返回 -1 */
+void yjr_cli_init(void);   /* 初始化串口收发与终端状态 */
+void yjr_cli_prompt(void); /* 启动日志输出完成后显示提示符 */
+void yjr_cli_poll(void);   /* 主循环调用：处理输入与 link watch 周期打印 */

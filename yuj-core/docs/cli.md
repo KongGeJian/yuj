@@ -10,20 +10,20 @@
 > **通道**：原生 USB Serial/JTAG（`CONFIG_ESP_CONSOLE_USB_SERIAL_JTAG=y`），与日志同一串口。
 
 - 打开：`idf.py -p /dev/cu.usbmodem* monitor`；
-- 出现 `yjc>` 提示符后直接输入命令回车，`Ctrl+]` 退出。
+- 出现 `yjc> ` 提示符后直接输入命令回车，`Ctrl+]` 退出；
+- 类终端交互：输入逐字符回显，支持退格；CR/LF 回车执行（CRLF 只处理一次），命令输出结束后空一行再显示 `yjc> `；`link watch` 监视期间隐藏提示符、忽略其他输入，按 Ctrl+X（0x18，备选 Ctrl+C）停止并空一行回到 `yjc> `。
 
 ## 2. 命令一览
 
 | 命令 | 作用 |
 |---|---|
 | `help` | 显示命令列表 |
-| `status` | 启动摘要 |
-| `i2c` | I2C 地址 ACK 探测 |
-| `disp fill <rrggbb>` | 整屏填充颜色（仅 UI 未启动时） |
-| `disp bars` | 8 色竖条（仅 UI 未启动时） |
-| `disp bl on\|off` | 背光开关 |
-| `input` | 输入快照 |
+| `status` | 启动/运行摘要 |
 | `reboot` | 软件复位 |
+| `link` | 链路快照与周期打印 |
+| `i2c` | I2C 地址 ACK 探测 |
+| `disp` | 屏显相关命令 |
+| `input` | 输入快照 |
 
 ## 3. 命令详解
 
@@ -35,14 +35,46 @@
 
 打印启动摘要：固件版本、构建时间、IDF 版本、芯片信息、运行时间、输入健康、UI 状态、链路摘要。
 
-### 3.3 `i2c`
+### 3.3 `reboot`
+
+立即软件复位；不等同于恢复出厂（清除配置请用 系统设置 → 恢复出厂）。
+
+### 3.4 `link`
+
+#### `link`
+
+打印一次链路快照（单行）：
+```text
+yjc link tx=<n> tx_fail=<n> rx=<n> hop=<n> ch=<n> echo_mismatch=<n> lq_down=<n> lq_up=<n> batt=<n>.<nn>V link=<0|1> bind=<0..4> round=<0..5> valid=<0|1> stored=<0|1>
+```
+
+#### `link watch`
+
+进入持续监视：立即打印一行，之后每秒一行，格式同 `link`；监视期间隐藏提示符、忽略其他输入，按 **Ctrl+X**（0x18，备选 Ctrl+C）停止并空一行回到 `yjc> `。
+
+字段说明（对应 `yjc_link_status_t`）：
+
+| 字段 | 含义 |
+|---|---|
+| `tx` / `tx_fail` | 已发控制帧数（含 CFG）/ 发送失败数 |
+| `rx` | 已解码心跳帧数 |
+| `hop` / `ch` | 当前发送 hop / 实际信道（2–121） |
+| `echo_mismatch` | 诊断量（rx 回传 hop 与当前不符次数，正常恒 0） |
+| `lq_down` / `lq_up` | 下行 / 上行 LQ（%，1s 窗口） |
+| `batt` | 接收机回传电压（V，0.01V 精度；原型 rx 无分压恒 0.00V） |
+| `link` | 链路在线（1s 内收到心跳） |
+| `bind` | 绑定状态：0 idle / 1 running / 2 ok / 3 timeout / 4 error |
+| `round` | 绑定进行中当前轮次 1–5，否则 0 |
+| `valid` / `stored` | 本次上电已应用绑定 / NVS 已持久化绑定 |
+
+### 3.5 `i2c`
 
 I2C 地址 ACK 探测（只读）：
 
 - I2C0：`0x48` ADS7828 / `0x68` MPU6050；
 - I2C1：`0x20` TCA9555 #1 / `0x21` TCA9555 #2。
 
-### 3.4 `disp`
+### 3.6 `disp`
 
 - `disp fill <rrggbb>`：整屏填充指定颜色；
 - `disp bars`：8 色竖条；
@@ -50,16 +82,13 @@ I2C 地址 ACK 探测（只读）：
 
 `disp fill/bars` 绕过 LVGL 直接调用显示 HAL，**仅 UI/LVGL 未启动时可用**；若 `yjc_ui_init()` 成功，CLI 标记 UI ready 并拒绝该命令，请改用设备检测页的显示屏测试。
 
-### 3.5 `input`
+### 3.7 `input`
 
 打印输入快照：轴/旋钮/拨杆/按键位图（归一化值）。
-
-### 3.6 `reboot`
-
-立即软件复位；不等同于恢复出厂（清除配置请用 系统设置 → 恢复出厂）。
 
 ## 4. 安全约束
 
 - `disp fill/bars` 与 UI 互斥：只在 UI 未接管面板时允许，避免与 LVGL 抢面板；
 - CLI 与 UI/服务并发访问外设时复用现有 HAL 驱动锁；
-- `i2c`、`input` 为只读探测，不修改业务配置。
+- `i2c`、`input` 为只读探测，不修改业务配置；
+- `link` / `link watch` 只读快照，不改变链路/绑定状态。

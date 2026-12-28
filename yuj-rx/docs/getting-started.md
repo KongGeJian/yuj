@@ -151,12 +151,12 @@ STM32_Programmer_CLI -c port=SWD -w build/Debug/yuj-rx.bin 0x08000000 -rst
 
 USB-TTL 接 USART1，**115200 8N1**（Blue Pill 自带 USB 口不连 USART1，必须用 USB-TTL）。
 
-- **VS Code**：Serial Monitor 扩展 → 选端口（macOS `/dev/cu.usbserial-*`，Windows `COMx`）→ 115200。
+- **VS Code**：Serial Monitor 扩展 → 选端口（macOS `/dev/cu.usbserial-*`，Windows `COMx`）→ 115200；用**终端模式**输入并回车（发送消息模式默认不带换行符，需开启附加换行，否则命令不会执行）。
 - 终端备选：macOS `screen /dev/cu.usbserial-XXXX 115200`（退出 Ctrl-A 再 K）；Windows 用 PuTTY/Tera Term 打开 `COMx`。
 
-上电打印 boot banner；运行中 PC13 每 1s 翻转（2s 周期；failsafe 250ms、绑定 125ms），状态行每 2s 输出一次 `rx alive ...`。
+上电打印 boot banner；运行中 PC13 每 1s 翻转（2s 周期；failsafe 250ms、绑定 125ms），不做默认周期打印，观测用 `status` / `link` 命令（持续监视用 `link watch`，Ctrl+X 退出）。
 
-完整命令清单、`pwmstat` 判读与台架门控说明见 **[cli.md](cli.md)**。
+完整命令清单、`link` 判读与台架门控说明见 **[cli.md](cli.md)**。
 
 ## 8. 调试（可选）
 
@@ -194,5 +194,81 @@ Cortex-Debug + ST-LINK GDB Server（CubeCLT / CubeProgrammer 自带）。在 `yu
 | `STM32_Programmer_CLI` 找不到 | 把 CubeCLT/Programmer 的 `bin` 加入 PATH，或用全路径调用 |
 | ST-Link 连接失败 | SWD 四线、目标板供电、BOOT0=0；Windows 装 ST-Link 驱动、换 USB 口/线；macOS 看系统报告是否枚举到 ST-Link |
 | 串口无输出 | PA9/PA10 是否交叉（PA9 TX→TTL RXD，PA10 RX←TTL TXD）；115200 8N1；USB-TTL 是否 3.3V 电平；Windows 确认 COM 口号与驱动 |
-| 能看输出但输入无响应/丢字符 | 先确认 `rx alive` 是否仍在打印（在打印=MCU 活着）；固件 RX 已改为中断+128B 环形缓冲（v2026-12-16 后）；仍无输入则查 USB-TTL RX 线、换终端/重插 USB-TTL（TX↔RX 短接回环自测） |
+| 能看输出但输入无响应/丢字符 | 先发 `status` 看是否返回（有返回=MCU 活着）；固件 RX 已改为中断+128B 环形缓冲（v2026-12-16 后）；仍无输入则查 USB-TTL RX 线、换终端/重插 USB-TTL（TX↔RX 短接回环自测） |
 | `radio` 读到全 `0x00` / `0xFF` | E01 供电（**只接 3.3V**、共地）、SPI1 接线（PA5/PA6/PA7）、CSN(PA4)/CE(PB0)；正常应为 STATUS=0x0E、CONFIG=0x0F（PRX）、RF_CH 在 2–121（链路已初始化，非复位默认） |
+
+## 10. 使用 DAP-Link
+
+上面选的是ST-Link，如果使用串口调试就要多接一个USB-TTL模块，并多占用一个主机USB接口。
+
+使用 DAP-Link 一个模块，可以实现 SWD下载+串口
+
+DAP-Link 免驱，整体步骤和上面一致，这里说一下差异。
+
+### 接线
+
+PA9-PA10 + SWD <==杜邦线==> DAP-Link模块 <==USB线==> PC主机 
+
+注意：
+- PC主机USB接口选择：有时用USB3.2或USB分线器，握手不相应，换USB2.0或其他接口
+
+### 安装 OpenOCD & 配置
+
+> https://github.com/xpack-dev-tools/openocd-xpack/releases
+
+上面debug使用 STLink-gdb-server，DAP-Link 要用 OpenOCD
+
+解压后，将包安装到某个位置。我是 `C:\Users\<name>\AppData\Roaming\xPacks\openocd\xpack-openocd-0.12.0-7\bin\openocd.exe`
+
+将 `C:\Users\<name>\AppData\Roaming\xPacks\openocd\xpack-openocd-0.12.0-7\bin` 加入到换机变量
+
+控制台验证：
+```sh
+> openocd --version
+xPack Open On-Chip Debugger 0.12.0+dev-02228-ge5888bda3-dirty (2025-10-04-22:44)
+Licensed under GNU GPL v2
+For bug reports, read
+        http://openocd.org/doc/doxygen/bugs.html
+```
+
+### 调试
+
+launch.json 配置
+```json
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Debug yuj-rx (DAP-Link)",
+      "type": "cortex-debug",
+      "request": "launch",
+      "servertype": "openocd",
+      "device": "STM32F103C8",
+      "interface": "swd",
+      "executable": "${workspaceFolder}/build/Debug/yuj-rx.elf",
+      "configFiles": [
+        "interface/cmsis-dap.cfg",
+        "target/stm32f1x.cfg"
+      ],
+      "searchDir": [],
+      "runToEntryPoint": "main",
+      "cwd": "${workspaceFolder}"
+    }
+  ]
+}
+```
+
+注意：
+- serverpath：这个不用配置，因为已经加入到环境变量了
+- stm32cubeprogrammer：不用配置，因为这个只支持ST-Link
+
+### 烧录
+
+```bash
+# 推荐：hex（地址内嵌，无需给 0x08000000）
+openocd -f interface/cmsis-dap.cfg -f target/stm32f1x.cfg -c "program build/Debug/yuj-rx.hex verify reset exit"
+
+# 或：bin（需显式地址）
+openocd -f interface/cmsis-dap.cfg -f target/stm32f1x.cfg -c "program build/Debug/yuj-rx.bin 0x08000000 verify reset exit"
+```
+

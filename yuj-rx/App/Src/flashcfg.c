@@ -24,6 +24,7 @@ _Static_assert(offsetof(yjr_cfg_t, failsafe_us) % 2u == 0u, "半字编程要求�
 _Static_assert(sizeof(yjr_cfg_t) <= YJR_FLASHCFG_PAGE_SIZE, "配置不得超出末页");
 
 static yjr_cfg_t s_cfg;
+static bool s_from_flash;
 
 /* CRC-32（反射多项式 0xEDB88320，初值/终值异或 0xFFFFFFFF，与 zlib 一致） */
 static uint32_t crc32(const void *data, size_t len)
@@ -81,15 +82,22 @@ bool yjr_flashcfg_load(void)
         p->crc == crc32(p, offsetof(yjr_cfg_t, crc)) && cfg_in_range(p)) {
         /* 校验通过后再整体拷入，避免 RAM 出现半新半旧 */
         memcpy(&s_cfg, p, sizeof s_cfg);
+        s_from_flash = true;
         return true;
     }
     fill_defaults();
+    s_from_flash = false;
     return false;
 }
 
 yjr_cfg_t *yjr_flashcfg(void)
 {
     return &s_cfg;
+}
+
+bool yjr_flashcfg_from_flash(void)
+{
+    return s_from_flash;
 }
 
 static bool flash_erase_page(uint32_t addr)

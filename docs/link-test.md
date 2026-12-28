@@ -8,8 +8,8 @@
 
 | 板卡 | 烧录/供电 | 观测 |
 |---|---|---|
-| core 整机板 | USB 供电；`idf.py -p /dev/cu.usbmodem* flash monitor` | USB 串口日志，每秒一行 `yjc` link 状态 |
-| rx Blue Pill | ST-Link：`STM32_Programmer_CLI -c port=SWD -w build/Debug/yuj-rx.hex -rst`；**3.3V 供电** | USB-TTL（USART1，**115200 8N1**）打印；PC13 心跳、PA0 PWM |
+| core 整机板 | USB 供电；`idf.py -p /dev/cu.usbmodem* flash monitor` | USB 串口 CLI（`link` / `link watch`） |
+| rx Blue Pill | ST-Link：`STM32_Programmer_CLI -c port=SWD -w build/Debug/yuj-rx.hex -rst`；**3.3V 供电** | USB-TTL（USART1，**115200 8N1**）CLI（`link` / `link watch`）；PC13 心跳、PA0 PWM |
 | E01 ×2 | **仅 3.3V**，共地，天线远离金属 | — |
 
 > 构建/烧录见 [getting-started.md](../yuj-rx/docs/getting-started.md)（cwd=yuj-rx）。
@@ -26,10 +26,12 @@
 
 ## 3. 观测口径
 
-### 3.1 core（每秒一行）
+两端默认不周期打印；在各自串口 CLI 输入 `link watch` 进入持续监视（立即先打一行，之后 1s 一行），按 Ctrl+X（备选 Ctrl+C）退出。单次快照输入 `link`，格式与监视行一致。
+
+### 3.1 core（`link` / `link watch`，1s 一行）
 
 ```text
-link tx=<n> tx_fail=<n> rx=<n> hop=<n> ch=<n> echo_mismatch=<n> lq_down=<n> lq_up=<n> batt=<n>.<nn>V link=<0|1> bind=<0..4> valid=<0|1> stored=<0|1>
+yjc link tx=<n> tx_fail=<n> rx=<n> hop=<n> ch=<n> echo_mismatch=<n> lq_down=<n> lq_up=<n> batt=<n>.<nn>V link=<0|1> bind=<0..4> round=<0..5> valid=<0|1> stored=<0|1>
 ```
 
 | 字段 | 正常表现 |
@@ -43,24 +45,25 @@ link tx=<n> tx_fail=<n> rx=<n> hop=<n> ch=<n> echo_mismatch=<n> lq_down=<n> lq_u
 | lq_down / lq_up | ≈100（下行/上行实收率 %）；lq_down 启动后首个完整窗口前为 0 |
 | link | **1**（1s 内有心跳） |
 | bind | 绑定状态：0 idle / 1 running / 2 ok / 3 timeout / 4 error；稳态为 **0**（沿用 NVS）或 **2**（本次上电绑定成功） |
+| round | 绑定进行中当前轮次 1–5，否则 0 |
 | valid | 本次上电已应用绑定（1）；首次 NVS 无记录时为 0，需在主界面 A 页按 A（或模型设置→绑定）手动发起绑定 |
 | stored | NVS 中确有绑定记录（1）；与 valid 一起看：valid=1/stored=0 表示保存失败 |
 | batt | 原型 rx 无电池采样（回传 0），显示 `0.00V` 属正常 |
 
-### 3.2 rx（每 2s 一行）
+### 3.2 rx（`link` / `link watch`，1s 一行）
 
 ```text
-rx alive <ms> ms, frames=<n> bad=<n> hop=<n> ch=<n> lq_up=<n>% hb_tx=<n> hb_fail=<n> cfg_fail=<n> fs=<0|1> bind=<0|1>
+yjr link frames=<n> bad=<n> hop=<n> ch=<n> lq_up=<n> hb_tx=<n> hb_fail=<n> cfg_fail=<n> fs=<0|1> bind=<0|1>
 ```
 
 | 字段 | 正常表现 |
 |---|---|
-| frames | **每 2s 增量 ≈500**（即 ≈250/s；累计值） |
+| frames | **每秒增量 ≈250**（累计值） |
 | bad | 0（累计值） |
 | hop | 每帧 +1；与 core `hop` 相差 ≤1（见 §4） |
 | ch | 当前信道，在 2–121 内按跳频序列变化（xorshift 序列，非顺序轮转）（见 §4） |
 | lq_up | ≈99（打印期间不轮询，非射频丢包） |
-| hb_tx | **每 2s 增量 ≈500**（即 ≈250/s；累计值） |
+| hb_tx | **每秒增量 ≈250**（累计值） |
 | hb_fail | 0（仅 800µs 发送超时；EN_AA=0，无 ACK 机制） |
 | cfg_fail | **0**（CFG/绑定保存失败计数；>0 = 预设已变但擦写失败） |
 | fs | **0** 正常；**1** = failsafe 生效（≥500ms 无控制帧），恢复后回 0 |
@@ -73,7 +76,7 @@ rx alive <ms> ms, frames=<n> bad=<n> hop=<n> ch=<n> lq_up=<n>% hb_tx=<n> hb_fail
 | 项 | 内容 |
 |---|---|
 | 信道序列 | `yj_hop_channel(seed, hop)`，**120 信道（2–121）**，seed = `YJ_LINK_SEED_DEFAULT`（[yj_link.h](../yuj-common/include/yj_link.h)），公式见 [protocol.md](protocol.md) §3 |
-| 观测 | rx `hop` 每帧 +1、`ch` 在 2–121 内按跳频序列变化（xorshift 序列，非顺序轮转）；两端 `ch` 均落在 2–121 跳频表（rx 收到帧后提前一跳守听，且各自 1s/2s 采样，**打印值不要求相等**）；core 状态行含 `tx_fail` |
+| 观测 | rx `hop` 每帧 +1、`ch` 在 2–121 内按跳频序列变化（xorshift 序列，非顺序轮转）；两端 `ch` 均落在 2–121 跳频表（rx 收到帧后提前一跳守听，且各自 1s 采样，**打印值不要求相等**）；core `link` 含 `tx_fail` |
 | 失步自愈 | 拔 core **≥4.5ms** 再恢复：rx 先逐拍追信道（覆盖 ≤400ms 预测静默）；超过 **400ms** 无帧转扫频，每信道驻留 **1550µs**（一轮 ≈186ms）；重同步阈值通常 **~1s、最坏 ≤2.3s**；core `echo_mismatch` 仅检出 rx 过期应答（诊断量，正常恒 0），主站是 hop 权威，不回退 |
 | 已知 | 扫频非阻塞：每轮 120×**1550µs**≈**186ms**，期间主循环持续喂狗/刷状态；驻留与 4ms 节拍非整除（186/4=46.5），避免每轮同相位锁定；P5 结合 failsafe 评估 |
 
@@ -81,10 +84,10 @@ rx alive <ms> ms, frames=<n> bad=<n> hop=<n> ch=<n> lq_up=<n>% hb_tx=<n> hb_fail
 
 | 项 | 操作 | 预期 |
 |---|---|---|
-| failsafe | 断开 core ≥500ms | rx PA0=1000µs（其余 1500），PC13 250ms 翻转（2Hz，500ms 周期）；串口 `fs=1`（状态行字段 `fs=%u`）；恢复后跟随控制帧 |
+| failsafe | 断开 core ≥500ms | rx PA0=1000µs（其余 1500），PC13 250ms 翻转（2Hz，500ms 周期）；`link` 字段 `fs=1`；恢复后跟随控制帧 |
 | INIT 不输出 | rx 上电但 core 未开 | PA0 无脉冲（输出门控关闭），直到收到首个有效控制帧 |
-| CFG 下发 | core 链路 UP 后自动一次 | rx 串口 `cfg_fail=0`；预设 = ch0 1000µs、其余 1500µs，写入 Flash（断电保持） |
-| 绑定 | rx 上电 5s 内按住 PB11（PC13 4Hz；30s 无 REQUEST 自动退出）→ core 主界面 A 页按 A 发起绑定（或模型设置→绑定页 A 执行；开机不再自动绑定） | core 日志 `bind=1`（进行中，最多 5 轮）→ `bind=2 valid=1`；rx 串口 `bind=1`，ACCEPT 后回 0；双方重启后保持绑定 |
+| CFG 下发 | core 链路 UP 后自动一次 | rx `link` 字段 `cfg_fail=0`；预设 = ch0 1000µs、其余 1500µs，写入 Flash（断电保持） |
+| 绑定 | rx 上电 5s 内按住 PB11（PC13 4Hz；30s 无 REQUEST 自动退出）→ core 主界面 A 页按 A 发起绑定（或模型设置→绑定页 A 执行；开机不再自动绑定） | core `link` 输出 `bind=1`（进行中，最多 5 轮）→ `bind=2 valid=1`；rx `link` 输出 `bind=1`，ACCEPT 后回 0；双方重启后保持绑定 |
 | 换 core 重绑 | 新 core（无绑定）+ rx 上电按 PB11 | 必须重新 REQUEST/ACCEPT；旧绑定被覆盖 |
 
 > 绑定信道/地址见 [yj_link.h](../yuj-common/include/yj_link.h)；协议帧见 [protocol.md](protocol.md) §2。

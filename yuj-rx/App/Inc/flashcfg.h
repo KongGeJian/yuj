@@ -30,3 +30,6 @@ bool yjr_flashcfg_save(void);
 
 /** RAM 单例（load 前为零值；调用方应先 load）。 */
 yjr_cfg_t *yjr_flashcfg(void);
+
+/** 最近一次 load 是否来自有效 Flash 配置（false = 已回退默认值）。 */
+bool yjr_flashcfg_from_flash(void);
