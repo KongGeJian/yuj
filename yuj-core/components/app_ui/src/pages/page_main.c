@@ -332,7 +332,14 @@ void page_main_refresh(ui_mode_t mode, const yjc_input_snapshot_t *in, const yjc
             ui_text_update(s_lq_lbl[i], lb);
         }
         char b[32];
-        lv_snprintf(b, sizeof(b), "TX %u.%02uV  RX --", pw->mv_est / 100, pw->mv_est % 100);
+        unsigned tx_v = pw->mv_est / 1000u;
+        unsigned tx_cv = (pw->mv_est % 1000u) / 10u;
+        if (lk->batt_cv > 0u) {
+            lv_snprintf(b, sizeof(b), "TX %u.%02uV  RX %u.%02uV", tx_v, tx_cv, (unsigned)(lk->batt_cv / 100u),
+                        (unsigned)(lk->batt_cv % 100u));
+        } else {
+            lv_snprintf(b, sizeof(b), "TX %u.%02uV  RX --", tx_v, tx_cv);
+        }
         ui_text_update(s_v_lbl, b);
         uint16_t ch[YJC_MODEL_CHANNELS];
         if (yjc_model_apply_channels(ch)) {

@@ -52,7 +52,8 @@ static void fill_defaults(void)
     s_cfg.version = YJR_FLASHCFG_VERSION;
     s_cfg.failsafe_ms = YJR_FLASHCFG_DEFAULT_MS;
     memcpy(s_cfg.addr, addr, sizeof s_cfg.addr);
-    memset(s_cfg.pad, 0, sizeof s_cfg.pad);
+    s_cfg.bound = 0u;
+    memset(s_cfg.reserved, 0, sizeof s_cfg.reserved);
     s_cfg.seed = YJ_LINK_SEED_DEFAULT;
     for (unsigned i = 0; i < YJ_CH_COUNT; i++) {
         s_cfg.failsafe_us[i] = 1500u;
@@ -82,6 +83,10 @@ bool yjr_flashcfg_load(void)
         p->crc == crc32(p, offsetof(yjr_cfg_t, crc)) && cfg_in_range(p)) {
         /* 校验通过后再整体拷入，避免 RAM 出现半新半旧 */
         memcpy(&s_cfg, p, sizeof s_cfg);
+        /* 旧固件绑定页未写 bound 字节：用非默认 seed 兼容识别为已绑定 */
+        if (s_cfg.bound == 0u && s_cfg.seed != YJ_LINK_SEED_DEFAULT) {
+            s_cfg.bound = 1u;
+        }
         s_from_flash = true;
         return true;
     }

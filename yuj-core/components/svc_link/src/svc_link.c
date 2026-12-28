@@ -53,6 +53,8 @@ static bool s_failsafe_pushed;  /* 本次 up 已下发过预设 */
 static void publish_bind(void)
 {
     portENTER_CRITICAL(&s_status_mux);
+    /* 绑定期暂停控制帧/心跳，链路必然不在线；立即清 up 避免 UI/CLI 沿用旧快照 */
+    s_status.up = false;
     s_status.bind = s_bind_state;
     s_status.bind_round = s_bind_round;
     s_status.bind_pause = s_bind_pause;
@@ -139,6 +141,7 @@ static void link_task(void *arg)
         if (s_bind_state == YJC_LINK_BIND_RUNNING) {
             s_failsafe_pending = false;
             s_failsafe_pushed = false;
+            publish_bind(); /* 覆盖启动绑定瞬间可能刚发布的 up=true 快照 */
             while (s_bind_round <= YJC_LINK_BIND_ROUNDS) {
                 (void)bind_cycle(); /* 成功 → OK；编码/射频/保存失败 → ERROR；无应答 → TIMEOUT */
                 if (s_bind_state != YJC_LINK_BIND_TIMEOUT || s_bind_round >= YJC_LINK_BIND_ROUNDS) {
@@ -167,7 +170,7 @@ static void link_task(void *arg)
             /* 绑定/恢复后诊断归零，首帧控制前 up 由真实心跳重新建立 */
             yj_lq_reset(&s_lq);
             last_hb_us = 0;
-            st.tx = st.rx = st.tx_fail = st.echo_mismatch = 0;
+            st.tx = st.rx = st.tx_fail = st.up_fail = st.echo_mismatch = 0;
             publish_bind();
             continue;
         }
@@ -189,7 +192,7 @@ static void link_task(void *arg)
             s_failsafe_pushed = false;
             yj_lq_reset(&s_lq);
             last_hb_us = 0;
-            st.tx = st.rx = st.tx_fail = st.echo_mismatch = 0;
+            st.tx = st.rx = st.tx_fail = st.up_fail = st.echo_mismatch = 0;
             st.up = false;
             st.hop = 0;
             st.channel = yj_hop_channel(s_peer_seed, 0u);
@@ -302,6 +305,7 @@ static void link_task(void *arg)
                     yj_lq_add(&s_lq, true);
                     last_hb_us = esp_timer_get_time();
                 } else {
+                    st.up_fail++;
                     yj_lq_add(&s_lq, false);
                 }
             } else {

@@ -11,36 +11,117 @@
 
 ## 1. 总体：主从 TDMA ping-pong
 
-**遥控端 = 主站**（掌控节拍），接收机 = 从站（被点名后固定窗口应答）。无冲突、无 CSMA、时序确定。
+**遥控端 = 主站**（掌控节拍），**接收机 = 从站**（被点名后固定窗口应答）；无冲突、无 CSMA。
 
-```text
-遥控端(TX)                          接收机(RX)
-    │ ── 控制帧(摇杆/开关/指令) ──▶ │  t=0，收到 → 立即更新PWM输出
-    │      (切信道/收发切换 ~130µs)  │
-    │ ◀── 遥测帧(心跳:电压/LQ) ──── │  t≈0.5ms 固定窗口应答
-    ▼ 4ms 后跳到跳频表下一信道，重复
+| 参数 | 取值 |
+|---|---|
+| 控制周期 | **4ms（250Hz）** |
+| 空口速率 | **250kbps** |
+| 可靠性 | nRF24 硬件 CRC + 应用层心跳应答 |
+
+### 1.1 整体流程
+
+```mermaid
+flowchart TD
+    BOOT["上电或复位"] --> KEY{"RX 上电 5s 内按 PB11?"}
+    KEY -->|是| BIND["BIND 绑定握手 §1.4"]
+    KEY -->|否| LINK["建链与同步 §1.5"]
+    BIND -->|成功或超时结束| LINK
+    LINK -->|首次同步成功| BEAT["正常拍循环 §1.2"]
+    BEAT -->|链路 up 边沿或换模型| CFG["CFG 下发 §1.3"]
+    CFG --> BEAT
+    BEAT -->|漏帧| RESYNC["预测追帧或全信道扫频 §1.5"]
+    RESYNC -->|收到 CTRL| BEAT
+    BEAT -->|断链 500ms 以上| FS["RX failsafe 输出预设 §5"]
+    FS -->|恢复有效 CTRL| BEAT
 ```
 
-| 参数 | 取值 | 理由 |
-|---|---|---|
-| 控制周期 | **4ms（250Hz）** | 数字舵机/电调体验流畅，F103 更新 8 路 PWM 无压力 |
-| 空口速率 | **250kbps** | 同功率距离比 1/2Mbps 远一倍，控制数据量用不了高带宽 |
-| 可靠性 | nRF24 硬件 CRC + 应用层应答 | 双保险 |
+### 1.2 正常拍：CTRL + 心跳
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant C as 遥控端(主站)
+    participant R as 接收机(从站)
+    Note over C,R: 每 4ms 一拍，hop=n，信道 ch(seed,n)
+    C->>C: 切信道 ch(n)
+    C->>R: CTRL 19B（hop + 12ch）
+    Note right of R: 解码后立即写 8 路 CCR<br/>首帧放行 CCER 输出
+    R-->>C: TELEM 心跳 5B（batt/lq_up/hop_echo）
+    Note right of R: 切回 RX，提前守听 ch(n+1)
+    Note over C: TX 后切 PRX 收窗 1.2ms<br/>收到则更新 LQ；每拍结束 hop++
+```
+
+- 接收机收到 CTRL 后等待 `REPLY_GUARD=300µs` 再发心跳；主站 TX 后立即切 PRX 收心跳，超时 1.2ms。
+- 主站每拍必发一帧（CTRL 或 CFG）；`hop_count` 为发送拍序号，两端以帧头为准；每拍结束 `hop++`。
+
+### 1.3 CFG 下发（failsafe 预设）
+
+```mermaid
+sequenceDiagram
+    participant C as 遥控端(主站)
+    participant R as 接收机(从站)
+    Note over C: 触发：链路 up 边沿 / 断链>2s 恢复 / 换模型
+    C->>R: CFG 19B（占当前拍，不等心跳）
+    R->>R: 刷新 failsafe 基准；预设变化才写 Flash
+    Note over C,R: 下一拍恢复 CTRL（hop+1），rx 按 §1.5 追帧对齐
+```
+
+- CFG 无 ACK，靠幂等保存；发送失败保持 pending，下一拍重试；rx 写 Flash 失败 `cfg_fail++` 并沿用旧预设。
+
+### 1.4 BIND 绑定握手（固定信道 0 / 地址 `YBND!`）
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant C as 遥控端(主站)
+    participant R as 接收机(从站)
+    Note over R: 上电 5s 内按 PB11 进入<br/>ch=0，30s 无请求退出
+    Note over C: 菜单发起，暂停 4ms 控制拍
+    loop 最多 5 轮（轮间 1s），每轮最多 40 次尝试
+        C->>R: BIND REQUEST（旧/默认 addr + 随机新 seed）
+        R->>R: 保存 addr/seed 到 Flash（失败不 ACK）
+        R-->>C: BIND ACCEPT（原样回传 addr/seed）
+    end
+    Note over C: 收到 ACCEPT：保存模型绑定 → bind=ok
+    Note over R: 进入 500ms 宽限窗<br/>重复 REQUEST 则重发 ACCEPT
+    Note over C,R: 宽限结束：rx 应用新配置；双方回跳频链路按 §1.5 重新建链
+```
+
+- 每轮 `40×(TX+50ms 收窗+100ms 间隔)≈6s`；5 轮均失败 `bind=timeout`，core 恢复原配置继续链路；rx 30s 无 REQUEST 退出沿用原配置。
+
+### 1.5 建链与失步重同步
+
+```mermaid
+flowchart LR
+    SW["失步或上电<br/>全信道扫频 2..121<br/>1550µs/信道，一轮约 186ms"]
+    SYNC["同步<br/>执行 CTRL 并回心跳<br/>以到达时刻锚定，守听 H+1"]
+    PRED["漏帧预测<br/>按 4ms 周期从锚点直接算下一拍<br/>1.5ms 保护窗，不累积误差"]
+    SW -->|收到有效 CTRL hop=H| SYNC
+    SYNC -->|下一拍收到| SYNC
+    SYNC -->|漏帧| PRED
+    PRED -->|收到帧并重新锚定| SYNC
+    PRED -->|超过 400ms 无有效帧| SW
+```
 
 ## 2. 帧格式
 
 **统一模型**：每帧首字节的高 4bit 是帧类型，低 4bit 随类型定义；多字节整数一律小端；11bit 通道类字段为 **LSB-first 连续位流**。协议 v2 共 4 种帧类型，覆盖控制、遥测、配置、绑定四类交互：
 
+> **上行**：遥控端 → 接收机
+> **下行**：接收机 → 遥控端
+> **双向**：遥控端 ↔ 接收机
+
 | type（高4bit） | 名称 | 方向 | 长度 | 低4bit / 首字节 | 详述 |
 |---|---|---|---|---|---|
-| 1 | CTRL 控制帧 | 遥控端 → 接收机（上行） | 19–25B（无 cmd 19B） | flags：低电/严重低电/输入过期 | §2.1 |
-| 2 | TELEM 遥测帧 | 接收机 → 遥控端（下行） | 5B（当前心跳） | 预留，本版恒 0 | §2.2 |
-| 3 | CFG failsafe 预设 | 遥控端 → 接收机（上行） | 19B | 预留，本版恒 0 | §2.3 |
+| 1 | CTRL 控制帧 | 上行 | 19–25B（无 cmd 19B） | flags：低电/严重低电/输入过期 | §2.1 |
+| 2 | TELEM 遥测帧 | 下行 | 5B（当前心跳） | 预留，本版恒 0 | §2.2 |
+| 3 | CFG failsafe 预设 | 上行 | 19B | 预留，本版恒 0 | §2.3 |
 | 4 | BIND 绑定握手 | 双向（固定信道/地址） | 19B | msg：1=request / 2=accept | §2.4 |
 
 > 遥测帧为分类型轮播的容器，当前只定义 type=2 心跳；GPS/串口透传片为后续扩展，尚未占用类型号。
 
-### 2.1 上行：控制帧（每帧必发，19–25B（无命令 19B））
+### 2.1 CTRL：控制帧 | 上行（每帧必发，19–25B（无命令 19B））
 
 | 偏移 | 字段 | 说明 |
 |---|---|---|
@@ -53,7 +134,7 @@
 
 **协议版本 2** 新增两种 19B 帧（高位类型 3/4，下文 2.3/2.4），v1 帧格式不变。
 
-### 2.2 下行：遥测帧（每帧应答，分类型轮播）
+### 2.2 TELEM：遥测帧 | 下行（每帧应答，分类型轮播）
 
 | 帧类型（高4bit） | 内容 | 频率 | 状态 |
 |---|---|---|---|
@@ -70,7 +151,7 @@
 | 3 | 上行 LQ（0–100） |
 | 4 | hop echo |
 
-### 2.3 CFG：failsafe 预设下发（遥控→接收机，19B）
+### 2.3 CFG：failsafe 预设下发 | 上行（19B）
 
 | 偏移 | 字段 | 说明 |
 |---|---|---|
@@ -80,7 +161,7 @@
 
 > 偏移 2–18 共 132bit；偏移 18 仅低 4bit 有效，高 4bit（通道区末尾 4bit）**保留 0**：编码补 0，解码不校验。
 
-### 2.4 BIND：绑定握手（固定信道/地址，19B）
+### 2.4 BIND：绑定握手 | 双向（固定信道/地址，19B）
 
 | 偏移 | 字段 | 说明 |
 |---|---|---|

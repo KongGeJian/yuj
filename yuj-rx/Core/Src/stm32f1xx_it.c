@@ -202,9 +202,9 @@ void SysTick_Handler(void)
 /******************************************************************************/
 
 /* USER CODE BEGIN 1 */
-/* USART1 日志/CLI 接收中断（NVIC 在 yjr_log_init 中开启；CubeMX 未启用 USART1 全局中断） */
+/* USART1 日志/CLI 中断（NVIC 在 yjr_log_init 中开启；CubeMX 未启用 USART1 全局中断） */
 void USART1_IRQHandler(void)
 {
-  yjr_log_rx_isr();
+  yjr_log_isr();
 }
 /* USER CODE END 1 */

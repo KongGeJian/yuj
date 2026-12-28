@@ -39,7 +39,7 @@
 |---|---|---|
 | radio 从机 | 4ms 拍内收上行控制帧/发下行遥测；绑定交换地址+跳频种子；统计上行 LQ | **P3–P5 已实现**（`yjr_link_*`），待 joint 实测 |
 | pwm 输出 | 8 路独立硬件 PWM，1000–2000µs，影子寄存器同帧生效；输出模式 50/333Hz 为配置项 | 已实现（`yjr_pwm_*`）；当前固定 50Hz，333Hz 随配置落地 |
-| 串口调试 CLI / 日志 | `log`：USART1 收发（TX/RX 中断环形缓冲）与 `LOGI` 日志宏；`cli`：终端交互、命令分发与实现、`link watch` 周期打印 | 已实现（`yjr_log_*` / `yjr_cli_*`），与硬件解耦由 `app.c` 调度 |
+| 串口调试 CLI / 日志 | `log`：USART1 收发（TX 1KB / RX 128B 中断环形缓冲）与 `LOGI` 日志宏；`cli`：终端交互、命令分发与实现、`link watch` 周期打印 | 已实现（`yjr_log_*` / `yjr_cli_*`），TX 非阻塞，与硬件解耦由 `app.c` 调度 |
 | failsafe 执行（接收机侧） | 500ms（可配）无有效帧 → 逐通道预设值；**SysTick 1ms 置 failsafe 标志，主循环应用预设** | **P5 实现** |
 | flash 配置 | 绑定地址+跳频种子+failsafe 配置持久化 | **P5 实现** |
 | 链路 LED（LINK） | 接收机侧 failsafe 映射：LINKED=常亮、FAILSAFE=双闪（颜色/频率语义见 [pcb §3.2](../../docs/pcb.md)） | 原型**无 LINK LED**（PC13 1s 心跳代替）；LINK 属整机板，P3–P5 不落地 |

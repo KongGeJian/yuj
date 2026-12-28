@@ -1,7 +1,7 @@
 # 串口调试 CLI - cli.md
 
 > **定位**：yuj-rx 最小串口调试 CLI（USART1 `115200 8N1`）——接收机兜底观测/台架验证手段。
-> **实现**：终端交互/命令分发/周期打印在 `App/Src/cli.c`；串口收发（TX 阻塞、RX 中断 + 128B 环形缓冲）与日志输出（`LOGI`）在 `App/Src/log.c`。
+> **实现**：终端交互/命令分发/周期打印在 `App/Src/cli.c`；串口收发（TX 中断 + 1KB 环形缓冲、RX 中断 + 128B 环形缓冲）与日志输出（`LOGI`）在 `App/Src/log.c`；TX 非阻塞，打印/日志不阻塞主循环的 250Hz 链路轮询。
 > **输入约束**：类终端交互，空闲显示 `yjr> `；行结束符 CR 或 LF（CRLF 只处理一次）；单行 ≤63 字符；支持退格（0x7F/0x08），忽略其他控制字符；未知命令回 `unknown: ...`；`link watch` 监视期间忽略其他输入，仅响应 Ctrl+X（0x18，备选 Ctrl+C）。
 > **输出约束**：启动只打印一次 boot banner；不做默认周期打印，观测项通过 `status` / `link` 命令按需获取；命令输出后空一行再显示 `yjr> `（`link watch` 监视期间连续输出无空行、不显示提示符，Ctrl+X 退出后空一行回到提示符）。
 
@@ -34,7 +34,7 @@
 打印运行摘要：构建时间、运行时间（uptime）、配置来源（flash/defaults）、failsafe 超时、当前链路摘要。示例：
 
 ```text
-yuj-rx status build=<date time> uptime=<n> ms cfg=<flash|defaults> failsafe=<ms> link=<0|1> bind=<0|1> fs=<0|1>
+yuj-rx status build=<date time> uptime=<n> ms cfg=<flash|defaults> failsafe=<ms> live=<0|1> bind=<0..4> fs=<0|1>
 ```
 
 ### 3.3 `reboot`
@@ -48,22 +48,32 @@ yuj-rx status build=<date time> uptime=<n> ms cfg=<flash|defaults> failsafe=<ms>
 打印一次链路快照（单行）
 
 ```text
-yjr link frames=<n> bad=<n> hop=<n> ch=<n> lq_up=<n> hb_tx=<n> hb_fail=<n> cfg_fail=<n> fs=<0|1> bind=<0|1>
+yjr link rx=<n> rx_bad=<n> up=<n> up_fail=<n> hop=<n> ch=<n> lq_up=<n> live=<0|1> bind=<0..4> valid=<0|1> stored=<0|1> fs=<0|1> cfg_fail=<n>
 ```
 
 #### `link watch`
 
 进入持续监视：立即打印一行，之后每秒一行，格式同 `link`；监视期间隐藏提示符、忽略其他输入，按 **Ctrl+X**（0x18，备选 Ctrl+C）停止并空一行回到 `yjr> `。
 
+通用字段（与 yuj-core 同名同义）：
+
 | 字段 | 含义 |
 |---|---|
-| `frames` / `bad` | 已收有效控制帧数 / 坏帧数 |
-| `hop` / `ch` | 当前 hop / 当前信道（2–121） |
-| `lq_up` | 上行 LQ（%，1s 窗口） |
-| `hb_tx` / `hb_fail` | 已发心跳帧数 / 发送失败数 |
+| `rx` / `rx_bad` | 控制帧有效接收数 / 坏帧数（从站方向；主站发送统计为 `tx`） |
+| `up` | 心跳帧计数：rx 发出成功的心跳数（core 侧为收到数） |
+| `up_fail` | 心跳异常计数：rx 心跳发送失败数（core 侧为接收解码失败数） |
+| `hop` / `ch` | 最近收到帧的 hop / 当前 nRF24 信道（2–121） |
+| `lq_up` | 上行 LQ（core→rx 控制方向，本端 1s 窗口统计，%） |
+| `live` | 本端链路在线：1s 内收到有效控制帧 |
+| `bind` | 绑定状态（与 core 同枚举）：0 idle / 1 running（绑定模式等待/宽限）/ 2 ok（本次上电绑定成功）/ 3 timeout（30s 无请求）/ 4 error（Flash 保存/编码失败）；重启后回 0 |
+| `valid` / `stored` | 本次上电已应用绑定 / Flash 已持久化绑定（`bind=0` 时据此判断是否已绑定） |
+
+rx 专有字段：
+
+| 字段 | 含义 |
+|---|---|
 | `cfg_fail` | CFG/绑定写 Flash 失败计数（正常 0） |
 | `fs` | failsafe 生效中（1） |
-| `bind` | 绑定模式中（1） |
 
 ### 3.5 `radio`
 

@@ -13,8 +13,9 @@ typedef struct {
     uint32_t magic;   /* 0x594A5243，用于识别已写过的页 */
     uint16_t version; /* 结构/语义版本，不匹配回默认值 */
     uint16_t failsafe_ms;
-    uint8_t addr[5]; /* 绑定地址（= YJ_LINK_ADDR_LEN） */
-    uint8_t pad[3];  /* 对齐到半字边界；Flash 按半字编程 */
+    uint8_t addr[5];     /* 绑定地址（= YJ_LINK_ADDR_LEN） */
+    uint8_t bound;       /* 1 = 已成功绑定并保存（旧页按 seed 非默认值兼容识别） */
+    uint8_t reserved[2]; /* 对齐到半字边界；Flash 按半字编程 */
     uint32_t seed;
     uint16_t failsafe_us[12]; /* 逐通道预设，1000..2000µs */
     uint32_t crc;             /* 前 sizeof(yjr_cfg_t)-4 字节的 CRC32 */

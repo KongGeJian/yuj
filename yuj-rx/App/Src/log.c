@@ -5,22 +5,40 @@
 
 #include "timebase.h"
 #include "usart.h"
+#include "yjr_irq.h"
 
 #include "main.h"
 
 #define YJR_LOG_LINE_MAX 160u
+#define YJR_LOG_RX_RING  128u
+#define YJR_LOG_TX_RING  1024u
 
 /* CubeMX 生成版 syscalls.c 的 _write 会调用此弱符号；保持实现唯一 */
 int __io_putchar(int ch)
 {
-    char c = (char)ch;
-    (void)HAL_UART_Transmit(&huart1, (uint8_t *)&c, 1u, 10u);
+    yjr_log_putc((char)ch);
     return ch;
 }
 
+/* ---- TX：中断驱动的环形缓冲（主循环只入环，不等待发送完成） ---- */
+static volatile uint8_t s_tx_ring[YJR_LOG_TX_RING];
+static volatile uint16_t s_tx_head;
+static volatile uint16_t s_tx_tail;
+
 void yjr_log_putc(char c)
 {
-    (void)__io_putchar((int)(unsigned char)c);
+    uint16_t head = s_tx_head;
+    uint16_t next = (uint16_t)((head + 1u) % YJR_LOG_TX_RING);
+    while (next == s_tx_tail) {
+        /* 环满：仅输出突发超过 1KB 时短暂等待 ISR 排空 */
+        next = (uint16_t)((s_tx_head + 1u) % YJR_LOG_TX_RING);
+        head = s_tx_head;
+    }
+    s_tx_ring[head] = (uint8_t)c;
+    uint32_t primask = yjr_irq_save();
+    s_tx_head = next;
+    __HAL_UART_ENABLE_IT(&huart1, UART_IT_TXE);
+    yjr_irq_restore(primask);
 }
 
 static void log_puts(const char *s)
@@ -48,10 +66,15 @@ void yjr_log_i(const char *tag, const char *fmt, ...)
     yjr_log_putc('\n');
 }
 
-/* RX：中断 + 环形缓冲。轮询 HAL_UART_Receive(0ms) 无缓冲，主循环打印/命令期间
- * 到达的字节会因无 FIFO 溢出丢失；ISR 只读 DR 入环，主循环取用。 */
-#define YJR_LOG_RX_RING 128u
+void yjr_log_flush(void)
+{
+    while (s_tx_tail != s_tx_head) {
+    }
+    while ((huart1.Instance->SR & USART_SR_TC) == 0u) {
+    }
+}
 
+/* ---- RX：中断 + 环形缓冲 ---- */
 static volatile uint8_t s_rx_ring[YJR_LOG_RX_RING];
 static volatile uint16_t s_rx_head;
 static volatile uint16_t s_rx_tail;
@@ -63,8 +86,8 @@ void yjr_log_init(void)
     HAL_NVIC_EnableIRQ(USART1_IRQn);
 }
 
-/* USART1 中断入口调用（ISR）：先读 SR 再读 DR，可清 ORE；只做入环，不打印。 */
-void yjr_log_rx_isr(void)
+/* USART1 中断入口调用（ISR）：RX 入环（顺带清 ORE）；TXE 时从 TX 环取一字节发送。 */
+void yjr_log_isr(void)
 {
     USART_TypeDef *u = huart1.Instance;
     uint32_t sr = u->SR;
@@ -76,6 +99,14 @@ void yjr_log_rx_isr(void)
                 s_rx_ring[s_rx_head] = data;
                 s_rx_head = next;
             }
+        }
+    }
+    if ((u->CR1 & USART_CR1_TXEIE) != 0u && (sr & USART_SR_TXE) != 0u) {
+        if (s_tx_tail != s_tx_head) {
+            u->DR = s_tx_ring[s_tx_tail];
+            s_tx_tail = (uint16_t)((s_tx_tail + 1u) % YJR_LOG_TX_RING);
+        } else {
+            u->CR1 &= (uint16_t)~USART_CR1_TXEIE;
         }
     }
 }

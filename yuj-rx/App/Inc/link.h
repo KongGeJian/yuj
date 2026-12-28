@@ -14,6 +14,9 @@ typedef struct {
     uint32_t hb_tx;    /* 心跳发送成功次数 */
     uint16_t hb_fail;  /* 心跳发送失败次数 */
     uint16_t cfg_fail; /* CFG 预设变更但 Flash 擦写失败次数 */
+    uint8_t bind;      /* 绑定状态：0 idle / 1 running / 2 ok / 3 timeout / 4 error */
+    uint8_t valid;     /* 本次上电已应用绑定 */
+    uint8_t stored;    /* Flash 已持久化绑定 */
 } yjr_link_stat_t;
 
 void yjr_link_init(void);
@@ -46,6 +49,9 @@ bool yjr_link_failsafe_take(void);
 
 /** 当前是否处于 failsafe（链路已建立但超时未收到有效帧）。 */
 bool yjr_link_failsafe_active(void);
+
+/** 本端判定链路在线：已收到过有效帧且 1s 内仍有有效帧（与 core up 判定同口径）。 */
+bool yjr_link_up(void);
 
 /** 第 ch 路（1..YJ_CH_COUNT）failsafe 预设，单位 µs；越界返回 1500。 */
 uint16_t yjr_link_failsafe_us(unsigned ch);

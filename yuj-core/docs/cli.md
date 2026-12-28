@@ -45,7 +45,7 @@
 
 打印一次链路快照（单行）：
 ```text
-yjc link tx=<n> tx_fail=<n> rx=<n> hop=<n> ch=<n> echo_mismatch=<n> lq_down=<n> lq_up=<n> batt=<n>.<nn>V link=<0|1> bind=<0..4> round=<0..5> valid=<0|1> stored=<0|1>
+yjc link tx=<n> tx_fail=<n> up=<n> up_fail=<n> hop=<n> ch=<n> lq_up=<n> lq_down=<n> live=<0|1> bind=<0..4> round=<0..5> valid=<0|1> stored=<0|1> batt=<n>.<nn>V echo_mismatch=<n>
 ```
 
 #### `link watch`
@@ -54,18 +54,27 @@ yjc link tx=<n> tx_fail=<n> rx=<n> hop=<n> ch=<n> echo_mismatch=<n> lq_down=<n> 
 
 字段说明（对应 `yjc_link_status_t`）：
 
+通用字段（与 yuj-rx 同名同义）：
+
 | 字段 | 含义 |
 |---|---|
-| `tx` / `tx_fail` | 已发控制帧数（含 CFG）/ 发送失败数 |
-| `rx` | 已解码心跳帧数 |
-| `hop` / `ch` | 当前发送 hop / 实际信道（2–121） |
-| `echo_mismatch` | 诊断量（rx 回传 hop 与当前不符次数，正常恒 0） |
-| `lq_down` / `lq_up` | 下行 / 上行 LQ（%，1s 窗口） |
-| `batt` | 接收机回传电压（V，0.01V 精度；原型 rx 无分压恒 0.00V） |
-| `link` | 链路在线（1s 内收到心跳） |
-| `bind` | 绑定状态：0 idle / 1 running / 2 ok / 3 timeout / 4 error |
-| `round` | 绑定进行中当前轮次 1–5，否则 0 |
+| `tx` / `tx_fail` | 控制帧发送数（含 CFG）/ 发送失败数（主站方向；从站为 `rx`） |
+| `up` | 心跳帧计数：core 收到的有效心跳数（rx 侧为发出数） |
+| `up_fail` | 心跳异常计数：core 收到但解码失败的心跳数（rx 侧为发送失败数） |
+| `hop` / `ch` | 本端跳频 hop（发送序列）/ 当前 nRF24 信道（2–121） |
+| `lq_up` | 上行 LQ（core→rx 控制方向，%；取 rx 心跳上报，1s 窗口） |
+| `live` | 本端链路在线：1s 内收到有效心跳 |
+| `bind` | 绑定状态：0 idle / 1 running / 2 ok / 3 timeout / 4 error（与 rx 同枚举） |
 | `valid` / `stored` | 本次上电已应用绑定 / NVS 已持久化绑定 |
+
+core 专有字段：
+
+| 字段 | 含义 |
+|---|---|
+| `lq_down` | 下行 LQ（rx→core 心跳回传实收率，%，1s 窗口） |
+| `round` | 绑定进行中当前轮次 1–5，否则 0 |
+| `batt` | 接收机回传电压（V，0.01V 精度；原型 rx 无分压恒 0.00V） |
+| `echo_mismatch` | 诊断量：rx 回传 hop 与当前不符次数（正常恒 0） |
 
 ### 3.5 `i2c`
 

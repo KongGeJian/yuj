@@ -79,9 +79,11 @@ static void link_print(void)
 {
     yjr_link_stat_t st;
     yjr_link_stat(&st);
-    printf("yjr link frames=%lu bad=%u hop=%u ch=%u lq_up=%u hb_tx=%lu hb_fail=%u cfg_fail=%u fs=%u bind=%u\r\n",
-           (unsigned long)st.rx_frames, st.rx_bad, st.last_hop, st.channel, st.lq_up, (unsigned long)st.hb_tx,
-           st.hb_fail, st.cfg_fail, yjr_link_failsafe_active() ? 1u : 0u, yjr_bind_active() ? 1u : 0u);
+    printf("yjr link rx=%lu rx_bad=%u up=%lu up_fail=%u hop=%u ch=%u lq_up=%u live=%u bind=%u valid=%u "
+           "stored=%u fs=%u cfg_fail=%u\r\n",
+           (unsigned long)st.rx_frames, st.rx_bad, (unsigned long)st.hb_tx, st.hb_fail, st.last_hop, st.channel,
+           st.lq_up, yjr_link_up() ? 1u : 0u, (unsigned)st.bind, (unsigned)st.valid, (unsigned)st.stored,
+           yjr_link_failsafe_active() ? 1u : 0u, st.cfg_fail);
 }
 
 static void cmd_status(void)
@@ -89,11 +91,9 @@ static void cmd_status(void)
     yjr_link_stat_t st;
     yjr_link_stat(&st);
     bool fs = yjr_link_failsafe_active();
-    bool bind = yjr_bind_active();
-    bool link_up = !bind && !fs && st.rx_frames > 0u;
-    printf("yuj-rx status build=%s %s uptime=%lu ms cfg=%s failsafe=%u link=%u bind=%u fs=%u\r\n", __DATE__, __TIME__,
+    printf("yuj-rx status build=%s %s uptime=%lu ms cfg=%s failsafe=%u live=%u bind=%u fs=%u\r\n", __DATE__, __TIME__,
            (unsigned long)yjr_ms_now(), yjr_flashcfg_from_flash() ? "flash" : "defaults",
-           (unsigned)yjr_flashcfg()->failsafe_ms, link_up ? 1u : 0u, bind ? 1u : 0u, fs ? 1u : 0u);
+           (unsigned)yjr_flashcfg()->failsafe_ms, yjr_link_up() ? 1u : 0u, (unsigned)st.bind, fs ? 1u : 0u);
 }
 
 static void cmd_link(int argc, char **argv)
@@ -209,6 +209,7 @@ static void cli_exec(char *line)
         cmd_status();
     } else if (strcmp(argv[0], "reboot") == 0) {
         printf("rebooting...\r\n");
+        yjr_log_flush();
         NVIC_SystemReset();
     } else if (strcmp(argv[0], "link") == 0) {
         cmd_link(argc, argv);
