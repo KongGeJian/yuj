@@ -62,8 +62,8 @@ static void cli_status(void)
     printf("input:   %s\r\n", yjc_input_healthy() ? "ok" : "FAULT");
     printf("ui:      %s\r\n", s_ui_ready ? "running" : "down");
     if (lk_ok) {
-        printf("link:    tx=%lu tx_fail=%lu up=%lu hop=%u ch=%u live=%u bind=%u\r\n", (unsigned long)lk.tx,
-               (unsigned long)lk.tx_fail, (unsigned long)lk.rx, (unsigned)lk.hop, (unsigned)lk.channel, lk.up ? 1u : 0u,
+        printf("link:    tx=%lu tx_bad=%lu up=%lu hop=%u ch=%u live=%u bind=%u\r\n", (unsigned long)lk.tx,
+               (unsigned long)lk.tx_bad, (unsigned long)lk.rx, (unsigned)lk.hop, (unsigned)lk.channel, lk.up ? 1u : 0u,
                (unsigned)lk.bind);
     }
 }
@@ -75,12 +75,12 @@ static bool cli_link_print(void)
         printf("link status unavailable\r\n");
         return false;
     }
-    printf("yjc link tx=%lu tx_fail=%lu up=%lu up_fail=%lu hop=%u ch=%u lq_up=%u lq_down=%u live=%u bind=%u "
-           "round=%u valid=%u stored=%u batt=%u.%02uV echo_mismatch=%lu\r\n",
-           (unsigned long)lk.tx, (unsigned long)lk.tx_fail, (unsigned long)lk.rx, (unsigned long)lk.up_fail,
+    printf("yjc link tx=%lu tx_bad=%lu up=%lu up_bad=%lu hop=%u ch=%u lq_up=%u lq_down=%u live=%u bind=%u "
+           "round=%u batt=%u.%02uV echo_mismatch=%lu\r\n",
+           (unsigned long)lk.tx, (unsigned long)lk.tx_bad, (unsigned long)lk.rx, (unsigned long)lk.up_bad,
            (unsigned)lk.hop, (unsigned)lk.channel, (unsigned)lk.lq_up, (unsigned)lk.lq_down, lk.up ? 1u : 0u,
-           (unsigned)lk.bind, (unsigned)lk.bind_round, lk.bind_valid ? 1u : 0u, lk.bind_stored ? 1u : 0u,
-           (unsigned)(lk.batt_cv / 100u), (unsigned)(lk.batt_cv % 100u), (unsigned long)lk.echo_mismatch);
+           (unsigned)lk.bind, (unsigned)lk.bind_round, (unsigned)(lk.batt_cv / 100u), (unsigned)(lk.batt_cv % 100u),
+           (unsigned long)lk.echo_mismatch);
     return true;
 }
 

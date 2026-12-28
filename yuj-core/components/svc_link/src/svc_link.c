@@ -39,12 +39,11 @@ static int64_t last_hb_us;
 static uint8_t s_peer_addr[YJ_LINK_ADDR_LEN] = YJ_LINK_ADDR;
 static uint32_t s_peer_seed = YJ_LINK_SEED_DEFAULT;
 static uint8_t s_peer_model_idx;
-static bool s_bind_valid;
-static bool s_bind_stored;
+static bool s_bind_valid;        /* 当前模型存在绑定配置（内部用于切换模型判定） */
 static uint8_t s_bind_model_idx; /* 发起绑定时锁定的目标模型 */
 static uint8_t s_bind_round;     /* 当前绑定轮次 1..YJC_LINK_BIND_ROUNDS（仅链路任务写） */
 static bool s_bind_pause;        /* 轮间间隔中（1s，LED 显示蓝呼吸） */
-static volatile uint8_t s_bind_state = YJC_LINK_BIND_IDLE;
+static volatile uint8_t s_bind_state = YJ_LINK_BIND_IDLE;
 
 /* failsafe 下发（仅链路任务访问） */
 static bool s_failsafe_pending; /* 下一拍用 CFG 帧占位代替控制帧 */
@@ -58,8 +57,6 @@ static void publish_bind(void)
     s_status.bind = s_bind_state;
     s_status.bind_round = s_bind_round;
     s_status.bind_pause = s_bind_pause;
-    s_status.bind_valid = s_bind_valid;
-    s_status.bind_stored = s_bind_stored;
     portEXIT_CRITICAL(&s_status_mux);
 }
 
@@ -69,7 +66,6 @@ static void set_default_peer(void)
     memcpy(s_peer_addr, default_addr, sizeof(s_peer_addr));
     s_peer_seed = YJ_LINK_SEED_DEFAULT;
     s_bind_valid = false;
-    s_bind_stored = false;
 }
 
 /* 以当前模型绑定刷新运行时对端参数；无绑定则回默认地址/种子（未绑定态） */
@@ -81,7 +77,6 @@ static void sync_peer_from_current(void)
         memcpy(s_peer_addr, b.addr, sizeof(s_peer_addr));
         s_peer_seed = b.seed;
         s_bind_valid = true;
-        s_bind_stored = true;
     } else {
         set_default_peer();
     }
@@ -102,7 +97,7 @@ static bool bind_cycle(void)
     uint8_t out[YJ_BIND_LEN];
     if (yj_bind_encode(out, sizeof(out), &req) != YJ_BIND_LEN ||
         radio_config(bind_addr, YJ_LINK_BIND_CH, YJ_LINK_CTRL_WIDTH) != ESP_OK) {
-        s_bind_state = YJC_LINK_BIND_ERROR;
+        s_bind_state = YJ_LINK_BIND_ERROR;
         return false;
     }
 
@@ -115,17 +110,17 @@ static bool bind_cycle(void)
             yj_bind_frame_t ack;
             if (yj_bind_decode(in, got, &ack) && ack.msg == YJ_BIND_MSG_ACCEPT) {
                 if (yjc_model_binding_set(s_bind_model_idx, ack.addr, ack.seed) == ESP_OK) {
-                    s_bind_state = YJC_LINK_BIND_OK;
+                    s_bind_state = YJ_LINK_BIND_OK;
                     (void)esp_event_post(YJC_EVENT_LINK, YJC_BIND_OK, NULL, 0, 0);
                 } else {
-                    s_bind_state = YJC_LINK_BIND_ERROR;
+                    s_bind_state = YJ_LINK_BIND_ERROR;
                 }
                 return true;
             }
         }
         vTaskDelay(pdMS_TO_TICKS(YJC_BIND_RETRY_DELAY_MS));
     }
-    s_bind_state = YJC_LINK_BIND_TIMEOUT;
+    s_bind_state = YJ_LINK_BIND_TIMEOUT;
     return false;
 }
 
@@ -138,24 +133,24 @@ static void link_task(void *arg)
 
     for (;;) {
         /* 绑定态：暂停控制帧/跳频，结束后重置节拍与 hop（绑定信道从 hop0 起） */
-        if (s_bind_state == YJC_LINK_BIND_RUNNING) {
+        if (s_bind_state == YJ_LINK_BIND_RUNNING) {
             s_failsafe_pending = false;
             s_failsafe_pushed = false;
             publish_bind(); /* 覆盖启动绑定瞬间可能刚发布的 up=true 快照 */
             while (s_bind_round <= YJC_LINK_BIND_ROUNDS) {
                 (void)bind_cycle(); /* 成功 → OK；编码/射频/保存失败 → ERROR；无应答 → TIMEOUT */
-                if (s_bind_state != YJC_LINK_BIND_TIMEOUT || s_bind_round >= YJC_LINK_BIND_ROUNDS) {
+                if (s_bind_state != YJ_LINK_BIND_TIMEOUT || s_bind_round >= YJC_LINK_BIND_ROUNDS) {
                     break;
                 }
                 s_bind_round++;
-                s_bind_state = YJC_LINK_BIND_RUNNING;
+                s_bind_state = YJ_LINK_BIND_RUNNING;
                 s_bind_pause = true;
                 publish_bind();
                 vTaskDelay(pdMS_TO_TICKS(YJC_BIND_ROUND_GAP_MS));
                 s_bind_pause = false;
                 publish_bind();
             }
-            if (s_bind_state == YJC_LINK_BIND_TIMEOUT) {
+            if (s_bind_state == YJ_LINK_BIND_TIMEOUT) {
                 (void)esp_event_post(YJC_EVENT_LINK, YJC_BIND_TIMEOUT, NULL, 0, 0);
             }
             s_bind_round = 0;
@@ -163,14 +158,14 @@ static void link_task(void *arg)
             sync_peer_from_current();
             /* 绑定循环改写了信道/地址/宽度：无论成败都恢复为当前模型绑定对应的控制参数 */
             if (radio_config(s_peer_addr, yj_hop_channel(s_peer_seed, 0u), YJ_LINK_HB_WIDTH) != ESP_OK) {
-                s_bind_state = YJC_LINK_BIND_ERROR;
+                s_bind_state = YJ_LINK_BIND_ERROR;
             }
             hop = 0;
             next = xTaskGetTickCount();
             /* 绑定/恢复后诊断归零，首帧控制前 up 由真实心跳重新建立 */
             yj_lq_reset(&s_lq);
             last_hb_us = 0;
-            st.tx = st.rx = st.tx_fail = st.up_fail = st.echo_mismatch = 0;
+            st.tx = st.rx = st.tx_bad = st.up_bad = st.echo_mismatch = 0;
             publish_bind();
             continue;
         }
@@ -186,18 +181,19 @@ static void link_task(void *arg)
         }
         if (!peer_same) {
             sync_peer_from_current();
+            s_bind_state = s_bind_valid ? YJ_LINK_BIND_OK : YJ_LINK_BIND_IDLE;
             hop = 0;
             next = xTaskGetTickCount();
             s_failsafe_pending = false;
             s_failsafe_pushed = false;
             yj_lq_reset(&s_lq);
             last_hb_us = 0;
-            st.tx = st.rx = st.tx_fail = st.up_fail = st.echo_mismatch = 0;
+            st.tx = st.rx = st.tx_bad = st.up_bad = st.echo_mismatch = 0;
             st.up = false;
             st.hop = 0;
             st.channel = yj_hop_channel(s_peer_seed, 0u);
             if (radio_config(s_peer_addr, st.channel, YJ_LINK_HB_WIDTH) != ESP_OK) {
-                s_bind_state = YJC_LINK_BIND_ERROR;
+                s_bind_state = YJ_LINK_BIND_ERROR;
             }
             publish_bind();
         } else if (cur_model != s_peer_model_idx) {
@@ -231,14 +227,14 @@ static void link_task(void *arg)
             if (radio_set_channel(ch) == ESP_OK) {
                 st.channel = ch;
             } else {
-                st.tx_fail++;
+                st.tx_bad++;
             }
             if (n == YJ_CFG_LEN && radio_tx(cfg_buf, (uint8_t)n) == ESP_OK) {
                 s_failsafe_pending = false;
                 s_failsafe_pushed = true;
                 st.tx++;
             } else {
-                st.tx_fail++; /* 保持 pending，下一拍重试 */
+                st.tx_bad++; /* 保持 pending，下一拍重试 */
             }
         } else {
             /* 输入取自 svc_input 快照 + svc_model 映射（输入服务自持 4ms 节拍） */
@@ -280,12 +276,12 @@ static void link_task(void *arg)
                 if (radio_set_channel(ch) == ESP_OK) {
                     st.channel = ch;
                 } else {
-                    st.tx_fail++;
+                    st.tx_bad++;
                 }
                 if (radio_tx(frame, sizeof(frame)) == ESP_OK) {
                     st.tx++;
                 } else {
-                    st.tx_fail++;
+                    st.tx_bad++;
                 }
             }
 
@@ -305,7 +301,7 @@ static void link_task(void *arg)
                     yj_lq_add(&s_lq, true);
                     last_hb_us = esp_timer_get_time();
                 } else {
-                    st.up_fail++;
+                    st.up_bad++;
                     yj_lq_add(&s_lq, false);
                 }
             } else {
@@ -324,8 +320,6 @@ static void link_task(void *arg)
         st.bind = s_bind_state;
         st.bind_round = s_bind_round;
         st.bind_pause = s_bind_pause;
-        st.bind_valid = s_bind_valid;
-        st.bind_stored = s_bind_stored;
 
         if (st.up) {
             if (!s_failsafe_pushed) {
@@ -345,17 +339,15 @@ static void link_task(void *arg)
 esp_err_t yjc_link_init(void)
 {
     yj_lq_reset(&s_lq);
-    s_bind_state = YJC_LINK_BIND_IDLE;
     s_bind_round = 0;
     s_bind_pause = false;
     sync_peer_from_current();
+    s_bind_state = s_bind_valid ? YJ_LINK_BIND_OK : YJ_LINK_BIND_IDLE;
     portENTER_CRITICAL(&s_status_mux);
     memset(&s_status, 0, sizeof(s_status));
     s_status.bind = s_bind_state;
     s_status.bind_round = s_bind_round;
     s_status.bind_pause = s_bind_pause;
-    s_status.bind_valid = s_bind_valid;
-    s_status.bind_stored = s_bind_stored;
     portEXIT_CRITICAL(&s_status_mux);
     return radio_config(s_peer_addr, yj_hop_channel(s_peer_seed, 0u), YJ_LINK_HB_WIDTH);
 }
@@ -368,7 +360,7 @@ esp_err_t yjc_link_start(void)
     if (xTaskCreatePinnedToCore(link_task, "svc_link", 4096, NULL, 21, &s_task, 1) != pdPASS) {
         return ESP_ERR_NO_MEM;
     }
-    ESP_LOGI(TAG, "link task started (4ms, ch=%u, valid=%d)", yj_hop_channel(s_peer_seed, 0), s_bind_valid);
+    ESP_LOGI(TAG, "link task started (4ms, ch=%u, bound=%d)", yj_hop_channel(s_peer_seed, 0), s_bind_valid);
     return ESP_OK;
 }
 
@@ -377,13 +369,13 @@ esp_err_t yjc_link_bind_start(void)
     if (s_task == NULL) {
         return ESP_ERR_INVALID_STATE;
     }
-    if (s_bind_state == YJC_LINK_BIND_RUNNING) {
+    if (s_bind_state == YJ_LINK_BIND_RUNNING) {
         return ESP_OK;
     }
     s_bind_model_idx = yjc_model_current_index();
     s_bind_round = 1;
     s_bind_pause = false;
-    s_bind_state = YJC_LINK_BIND_RUNNING;
+    s_bind_state = YJ_LINK_BIND_RUNNING;
     publish_bind();
     ESP_LOGI(TAG, "bind start (model=%u, rx must be in bind mode)", s_bind_model_idx);
     return ESP_OK;

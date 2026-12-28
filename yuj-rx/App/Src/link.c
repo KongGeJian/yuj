@@ -25,12 +25,6 @@ _Static_assert(YJ_BIND_LEN == YJ_LINK_CTRL_WIDTH, "bind/ctrl radio payload width
 #define YJR_BIND_TIMEOUT_MS 30000u  /* 绑定模式无 REQUEST 超时退出 */
 #define YJR_BIND_GRACE_MS   500u    /* ACCEPT 后的宽限窗：应答重复 REQUEST 再切回链路 */
 
-#define YJR_BIND_IDLE    0u
-#define YJR_BIND_RUNNING 1u
-#define YJR_BIND_OK      2u
-#define YJR_BIND_TIMEOUT 3u
-#define YJR_BIND_ERROR   4u
-
 static yjr_link_stat_t s_stat;
 static uint32_t s_win_frames;
 static uint32_t s_seed = YJ_LINK_SEED_DEFAULT; /* 绑定后由 flashcfg 覆盖 */
@@ -39,8 +33,6 @@ static bool s_synced;
 static uint32_t s_frame_us; /* 最近一帧到达时刻（t_rx），失步预测的绝对时间锚点 */
 static bool s_bind_active;
 static uint8_t s_bind_state;     /* 与 core bind 枚举同义：0..4 */
-static bool s_bind_valid;        /* 本次上电已应用绑定 */
-static bool s_bind_stored;       /* Flash 已持久化绑定 */
 static uint32_t s_bind_start_ms; /* 进入绑定模式的 yjr_ms_now() */
 static uint32_t s_bind_ack_ms;   /* 首次 ACCEPT 成功发送的 yjr_ms_now()；0 = 尚未应答 */
 
@@ -90,9 +82,7 @@ void yjr_link_init(void)
     s_last_rx_ms = 0u;
     s_frame_us = 0u;
     s_bind_active = false;
-    s_bind_state = YJR_BIND_IDLE;
-    s_bind_stored = yjr_flashcfg_from_flash() && yjr_flashcfg()->bound != 0u;
-    s_bind_valid = s_bind_stored;
+    s_bind_state = (yjr_flashcfg_from_flash() && yjr_flashcfg()->bound != 0u) ? YJ_LINK_BIND_OK : YJ_LINK_BIND_IDLE;
     s_bind_start_ms = 0u;
     s_bind_ack_ms = 0u;
     s_failsafe_flag = false;
@@ -138,7 +128,7 @@ bool yjr_bind_enter(void)
     yjr_nrf24_config(addr, YJ_LINK_BIND_CH); /* RX_PW_P0 已由 config 置为 YJ_LINK_CTRL_WIDTH */
     yjr_nrf24_mode_rx();
     s_bind_active = true;
-    s_bind_state = YJR_BIND_RUNNING;
+    s_bind_state = YJ_LINK_BIND_RUNNING;
     s_bind_start_ms = yjr_ms_now();
     s_bind_ack_ms = 0u;
     /* 绑定期不接受链路判定：避免进入 failsafe 输出预设 */
@@ -168,7 +158,7 @@ static bool bind_send_accept(const yj_bind_frame_t *req)
     ack.seed = req->seed;
     uint8_t out[YJ_BIND_LEN];
     if (yj_bind_encode(out, sizeof(out), &ack) != YJ_BIND_LEN) {
-        s_bind_state = YJR_BIND_ERROR;
+        s_bind_state = YJ_LINK_BIND_ERROR;
         return false;
     }
     return yjr_nrf24_send(out, sizeof(out), 1500u);
@@ -219,25 +209,20 @@ bool yjr_bind_poll(void)
         if (changed && !saved) {
             /* 保存失败：恢复 RAM 旧配置并报 ERROR，不 ACK（等 core 重发 REQUEST 重试） */
             s_stat.cfg_fail++;
-            s_bind_state = YJR_BIND_ERROR;
+            s_bind_state = YJ_LINK_BIND_ERROR;
             memcpy(cfg->addr, old_addr, sizeof old_addr);
             cfg->seed = old_seed;
             cfg->bound = old_bound;
             yjr_nrf24_mode_rx();
             return false;
         }
-        if (saved) {
-            s_bind_stored = true;
-        }
-
         /* 先保存再应答：应答丢失时 core 重发 REQUEST，重复保存被 save 的“内容未变”短路 */
         if (!bind_send_accept(&f)) {
             /* 应答未发出：留在绑定模式，等 core 重发 REQUEST 再试 */
             yjr_nrf24_mode_rx();
             return false;
         }
-        s_bind_valid = true;
-        s_bind_state = YJR_BIND_OK;
+        s_bind_state = YJ_LINK_BIND_OK;
         s_bind_ack_ms = yjr_ms_now();
         yjr_nrf24_mode_rx(); /* 宽限窗内继续在绑定信道监听重复 REQUEST */
         return true;
@@ -245,7 +230,7 @@ bool yjr_bind_poll(void)
 
     /* 防止 PB11 误按长期停在绑定信道：超时回正常链路，沿用 flashcfg 现有绑定 */
     if ((yjr_ms_now() - s_bind_start_ms) >= YJR_BIND_TIMEOUT_MS) {
-        s_bind_state = YJR_BIND_TIMEOUT;
+        s_bind_state = YJ_LINK_BIND_TIMEOUT;
         yjr_link_apply_cfg(); /* 内含 s_bind_active = false */
         return false;
     }
@@ -360,7 +345,7 @@ static void handle_ctrl(const uint8_t *buf)
         if (yjr_nrf24_send(out, sizeof(out), 800u)) {
             s_stat.hb_tx++;
         } else {
-            s_stat.hb_fail++;
+            s_stat.hb_bad++;
         }
     }
     s_frame_us = t_rx; /* 记录到达时刻作为绝对时间锚点，后续失步预测不累积误差 */
@@ -458,8 +443,6 @@ void yjr_link_stat(yjr_link_stat_t *out)
 {
     *out = s_stat;
     out->bind = s_bind_state;
-    out->valid = s_bind_valid ? 1u : 0u;
-    out->stored = s_bind_stored ? 1u : 0u;
 }
 
 /* 1s 窗口：上行 LQ（由主循环每秒调用一次）；原型用 1s 墙钟窗口近似；完整 yj_lq 滑窗用于 core 侧/P4 */

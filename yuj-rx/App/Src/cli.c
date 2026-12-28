@@ -79,11 +79,10 @@ static void link_print(void)
 {
     yjr_link_stat_t st;
     yjr_link_stat(&st);
-    printf("yjr link rx=%lu rx_bad=%u up=%lu up_fail=%u hop=%u ch=%u lq_up=%u live=%u bind=%u valid=%u "
-           "stored=%u fs=%u cfg_fail=%u\r\n",
-           (unsigned long)st.rx_frames, st.rx_bad, (unsigned long)st.hb_tx, st.hb_fail, st.last_hop, st.channel,
-           st.lq_up, yjr_link_up() ? 1u : 0u, (unsigned)st.bind, (unsigned)st.valid, (unsigned)st.stored,
-           yjr_link_failsafe_active() ? 1u : 0u, st.cfg_fail);
+    printf("yjr link rx=%lu rx_bad=%u up=%lu up_bad=%u hop=%u ch=%u lq_up=%u live=%u bind=%u fs=%u "
+           "cfg_fail=%u\r\n",
+           (unsigned long)st.rx_frames, st.rx_bad, (unsigned long)st.hb_tx, st.hb_bad, st.last_hop, st.channel,
+           st.lq_up, yjr_link_up() ? 1u : 0u, (unsigned)st.bind, yjr_link_failsafe_active() ? 1u : 0u, st.cfg_fail);
 }
 
 static void cmd_status(void)

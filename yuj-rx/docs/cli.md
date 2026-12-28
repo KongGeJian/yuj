@@ -48,7 +48,7 @@ yuj-rx status build=<date time> uptime=<n> ms cfg=<flash|defaults> failsafe=<ms>
 打印一次链路快照（单行）
 
 ```text
-yjr link rx=<n> rx_bad=<n> up=<n> up_fail=<n> hop=<n> ch=<n> lq_up=<n> live=<0|1> bind=<0..4> valid=<0|1> stored=<0|1> fs=<0|1> cfg_fail=<n>
+yjr link rx=<n> rx_bad=<n> up=<n> up_bad=<n> hop=<n> ch=<n> lq_up=<n> live=<0|1> bind=<0..4> fs=<0|1> cfg_fail=<n>
 ```
 
 #### `link watch`
@@ -61,12 +61,11 @@ yjr link rx=<n> rx_bad=<n> up=<n> up_fail=<n> hop=<n> ch=<n> lq_up=<n> live=<0|1
 |---|---|
 | `rx` / `rx_bad` | 控制帧有效接收数 / 坏帧数（从站方向；主站发送统计为 `tx`） |
 | `up` | 心跳帧计数：rx 发出成功的心跳数（core 侧为收到数） |
-| `up_fail` | 心跳异常计数：rx 心跳发送失败数（core 侧为接收解码失败数） |
+| `up_bad` | 心跳异常计数：rx 心跳发送失败数（core 侧为接收解码失败数） |
 | `hop` / `ch` | 最近收到帧的 hop / 当前 nRF24 信道（2–121） |
 | `lq_up` | 上行 LQ（core→rx 控制方向，本端 1s 窗口统计，%） |
 | `live` | 本端链路在线：1s 内收到有效控制帧 |
-| `bind` | 绑定状态（与 core 同枚举）：0 idle / 1 running（绑定模式等待/宽限）/ 2 ok（本次上电绑定成功）/ 3 timeout（30s 无请求）/ 4 error（Flash 保存/编码失败）；重启后回 0 |
-| `valid` / `stored` | 本次上电已应用绑定 / Flash 已持久化绑定（`bind=0` 时据此判断是否已绑定） |
+| `bind` | 当前绑定状态：0 未绑定 / 1 绑定中（等待或宽限）/ 2 已绑定（本次成功或重启沿用 Flash 绑定）/ 3 最近一次绑定超时（30s 无请求）/ 4 最近一次绑定失败（Flash 保存/编码失败）；3/4 后原绑定可能仍有效，重启后按实际显示 0 或 2 |
 
 rx 专有字段：
 

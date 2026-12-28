@@ -45,11 +45,14 @@ sequenceDiagram
     participant R as 接收机(从站)
     Note over C,R: 每 4ms 一拍，hop=n，信道 ch(seed,n)
     C->>C: 切信道 ch(n)
+    Note over C,R: TX 模式 　　　　　　　　　　　　　　　　 RX 模式
     C->>R: CTRL 19B（hop + 12ch）
-    Note right of R: 解码后立即写 8 路 CCR<br/>首帧放行 CCER 输出
+    Note over C: 切 PRX 模式
+    Note over R: 解码后立即写 8 路 CCR<br/>首帧放行 CCER 输出
+    Note over R: 切 PTX 模式
     R-->>C: TELEM 心跳 5B（batt/lq_up/hop_echo）
-    Note right of R: 切回 RX，提前守听 ch(n+1)
-    Note over C: TX 后切 PRX 收窗 1.2ms<br/>收到则更新 LQ；每拍结束 hop++
+    Note over R: 切回 RX，提前守听 ch(n+1)
+    Note over C: PRX 收窗 timeout=1.2ms<br/>收到则更新 LQ；每拍结束 hop++
 ```
 
 - 接收机收到 CTRL 后等待 `REPLY_GUARD=300µs` 再发心跳；主站 TX 后立即切 PRX 收心跳，超时 1.2ms。

@@ -45,7 +45,7 @@
 
 打印一次链路快照（单行）：
 ```text
-yjc link tx=<n> tx_fail=<n> up=<n> up_fail=<n> hop=<n> ch=<n> lq_up=<n> lq_down=<n> live=<0|1> bind=<0..4> round=<0..5> valid=<0|1> stored=<0|1> batt=<n>.<nn>V echo_mismatch=<n>
+yjc link tx=<n> tx_bad=<n> up=<n> up_bad=<n> hop=<n> ch=<n> lq_up=<n> lq_down=<n> live=<0|1> bind=<0..4> round=<0..5> batt=<n>.<nn>V echo_mismatch=<n>
 ```
 
 #### `link watch`
@@ -58,14 +58,13 @@ yjc link tx=<n> tx_fail=<n> up=<n> up_fail=<n> hop=<n> ch=<n> lq_up=<n> lq_down=
 
 | 字段 | 含义 |
 |---|---|
-| `tx` / `tx_fail` | 控制帧发送数（含 CFG）/ 发送失败数（主站方向；从站为 `rx`） |
+| `tx` / `tx_bad` | 控制帧发送数（含 CFG）/ 发送失败数（主站方向；从站为 `rx`） |
 | `up` | 心跳帧计数：core 收到的有效心跳数（rx 侧为发出数） |
-| `up_fail` | 心跳异常计数：core 收到但解码失败的心跳数（rx 侧为发送失败数） |
+| `up_bad` | 心跳异常计数：core 收到但解码失败的心跳数（rx 侧为发送失败数） |
 | `hop` / `ch` | 本端跳频 hop（发送序列）/ 当前 nRF24 信道（2–121） |
 | `lq_up` | 上行 LQ（core→rx 控制方向，%；取 rx 心跳上报，1s 窗口） |
 | `live` | 本端链路在线：1s 内收到有效心跳 |
-| `bind` | 绑定状态：0 idle / 1 running / 2 ok / 3 timeout / 4 error（与 rx 同枚举） |
-| `valid` / `stored` | 本次上电已应用绑定 / NVS 已持久化绑定 |
+| `bind` | 当前绑定状态：0 未绑定 / 1 绑定中 / 2 已绑定（本次成功或重启沿用 NVS）/ 3 最近一次绑定超时 / 4 最近一次绑定失败；3/4 表示原绑定可能仍有效，重启后按实际显示 0 或 2 |
 
 core 专有字段：
 

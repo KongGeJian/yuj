@@ -262,14 +262,14 @@ void page_main_refresh(ui_mode_t mode, const yjc_input_snapshot_t *in, const yjc
         uint32_t bcol = UI_COLOR_TEXT2;
         yjc_model_binding_t bnd;
         bool bound = yjc_model_binding_get(yjc_model_current_index(), &bnd);
-        if (lk->bind == YJC_LINK_BIND_RUNNING) {
+        if (lk->bind == YJ_LINK_BIND_RUNNING) {
             uint8_t rd = lk->bind_round ? lk->bind_round : 1u;
             if (rd > YJC_LINK_BIND_ROUNDS) {
                 rd = YJC_LINK_BIND_ROUNDS;
             }
             lv_snprintf(btxt, sizeof(btxt), "绑定中 %u/%u", (unsigned)rd, (unsigned)YJC_LINK_BIND_ROUNDS);
             bcol = UI_COLOR_ACCENT;
-        } else if (lk->bind == YJC_LINK_BIND_TIMEOUT || lk->bind == YJC_LINK_BIND_ERROR) {
+        } else if (lk->bind == YJ_LINK_BIND_TIMEOUT || lk->bind == YJ_LINK_BIND_ERROR) {
             lv_snprintf(btxt, sizeof(btxt), "绑定失败  A 重绑");
             bcol = UI_COLOR_RED;
         } else if (bound) {

@@ -3,6 +3,7 @@
 #include <stdbool.h>
 #include <stdint.h>
 
+#include "yj_link.h"
 #include "yj_protocol.h" /* YJ_CH_COUNT */
 
 typedef struct {
@@ -12,11 +13,9 @@ typedef struct {
     uint8_t channel;   /* 当前工作信道（nRF24 RF_CH） */
     uint8_t lq_up;     /* 本端 1s 收帧率（上行 LQ，0–100） */
     uint32_t hb_tx;    /* 心跳发送成功次数 */
-    uint16_t hb_fail;  /* 心跳发送失败次数 */
+    uint16_t hb_bad;   /* 心跳发送失败次数 */
     uint16_t cfg_fail; /* CFG 预设变更但 Flash 擦写失败次数 */
-    uint8_t bind;      /* 绑定状态：0 idle / 1 running / 2 ok / 3 timeout / 4 error */
-    uint8_t valid;     /* 本次上电已应用绑定 */
-    uint8_t stored;    /* Flash 已持久化绑定 */
+    uint8_t bind;      /* 绑定状态：0 unbound / 1 running / 2 bound / 3 timeout / 4 error */
 } yjr_link_stat_t;
 
 void yjr_link_init(void);

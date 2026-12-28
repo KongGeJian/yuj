@@ -85,7 +85,7 @@ static void model_settings_build(lv_obj_t *parent)
         yjc_link_status_t lk;
         bool bound = yjc_model_binding_get(yjc_model_current_index(), &b);
         (void)yjc_link_status(&lk);
-        static const char *bn[5] = {"空闲", "进行中", "成功", "超时", "错误"};
+        static const char *bn[5] = {"未绑定", "绑定中", "已绑定", "超时", "错误"};
         lv_snprintf(labels[n], 40, "绑定状态");
         lv_snprintf(values[n++], 24, "%s", bound ? "已绑定" : "未绑定");
         lv_snprintf(labels[n], 40, "设备地址");
