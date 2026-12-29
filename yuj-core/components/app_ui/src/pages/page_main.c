@@ -109,12 +109,12 @@ static void main_a_build(lv_obj_t *parent)
     lv_obj_set_width(s_model_lbl, 240);
     lv_obj_set_style_text_align(s_model_lbl, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_set_pos(s_model_lbl, 0, 119);
-    s_link_lbl = ui_text(s_main_a, "在线 --", UI_COLOR_GREEN);
+    s_link_lbl = ui_text(s_main_a, "在线 --", UI_VALUE_GUIDE);
     lv_obj_set_width(s_link_lbl, 240);
     lv_obj_set_style_text_align(s_link_lbl, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_set_pos(s_link_lbl, 0, 135);
     /* 绑定状态（仅展示；发起/解除绑定在 系统设置/模型设置 入口操作，避免 A 页误触） */
-    s_bind_lbl = ui_text(s_main_a, "未绑定", UI_COLOR_TEXT2);
+    s_bind_lbl = ui_text(s_main_a, "未绑定", UI_VALUE_INFO);
     lv_obj_set_width(s_bind_lbl, 240);
     lv_obj_set_style_text_align(s_bind_lbl, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_set_pos(s_bind_lbl, 0, 157);
@@ -253,27 +253,27 @@ void page_main_refresh(ui_mode_t mode, const yjc_input_snapshot_t *in, const yjc
         }
         ui_text_update(s_model_lbl, cur->name);
         ui_text_update(s_link_lbl, lk->up ? "在线" : "搜索");
-        lv_color_t lk_col = ui_color(lk->up ? UI_COLOR_GREEN : UI_COLOR_TEXT2);
+        lv_color_t lk_col = ui_color(lk->up ? UI_VALUE_GUIDE : UI_VALUE_INFO);
         if (!lv_color_eq(lv_obj_get_style_text_color(s_link_lbl, 0), lk_col)) {
             lv_obj_set_style_text_color(s_link_lbl, lk_col, 0);
         }
         /* 绑定状态：与模型设置→绑定页同源；A 页只显示状态，n/5 轮次在绑定页显示 */
         char btxt[24];
-        uint32_t bcol = UI_COLOR_TEXT2;
+        uint32_t bcol = UI_VALUE_INFO;
         yjc_model_binding_t bnd;
         bool bound = yjc_model_binding_get(yjc_model_current_index(), &bnd);
         if (lk->bind == YJ_LINK_BIND_RUNNING) {
             lv_snprintf(btxt, sizeof(btxt), "绑定中");
-            bcol = UI_COLOR_ACCENT;
+            bcol = UI_VALUE_ACTION;
         } else if (lk->bind == YJ_LINK_BIND_TIMEOUT || lk->bind == YJ_LINK_BIND_ERROR) {
             lv_snprintf(btxt, sizeof(btxt), "绑定失败");
-            bcol = UI_COLOR_RED;
+            bcol = UI_VALUE_ERROR;
         } else if (bound) {
             lv_snprintf(btxt, sizeof(btxt), "已绑定");
-            bcol = UI_COLOR_GREEN;
+            bcol = UI_VALUE_GUIDE;
         } else {
             lv_snprintf(btxt, sizeof(btxt), "未绑定");
-            bcol = UI_COLOR_TEXT2;
+            bcol = UI_VALUE_INFO;
         }
         ui_text_update(s_bind_lbl, btxt);
         lv_color_t bcol_c = ui_color(bcol);

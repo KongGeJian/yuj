@@ -288,12 +288,16 @@ void settings_page_build(void)
             for (uint8_t j = 0; j < row_cnt[g]; j++) {
                 s_set_rows[idx] =
                     ui_page_row_sized(s_level2, row_y[g] + j * 26, labels[idx], values[idx], idx == s_set_sel, 24);
+                ui_row_set_value_color(s_set_rows[idx], UI_VALUE_EDIT);
                 idx++;
             }
         }
     } else {
         for (uint8_t i = 0; i < n; i++) {
             s_set_rows[i] = ui_page_row(s_level2, i, labels[i], values[i], selectable && i == s_set_sel, row_top);
+            if (s_set_view == 0u) {
+                ui_row_set_value_color(s_set_rows[i], UI_VALUE_ACTION);
+            }
         }
     }
 }

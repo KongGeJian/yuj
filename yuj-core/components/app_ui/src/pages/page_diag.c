@@ -57,6 +57,29 @@ static bool s_diag_mpu_valid;
 uint32_t s_diag_last_ms;
 static uint32_t s_diag_slow_ms;
 
+static uint32_t diag_value_color(const char *value)
+{
+    if (strstr(value, "失败") != NULL || strstr(value, "异常") != NULL || strstr(value, "故障") != NULL ||
+        strstr(value, "无效") != NULL || strstr(value, "低电") != NULL || strcmp(value, "FAIL") == 0 ||
+        strcmp(value, "NO ACK") == 0) {
+        return UI_VALUE_ERROR;
+    }
+    if (strcmp(value, "正常") == 0 || strcmp(value, "已校准") == 0 || strcmp(value, "在线") == 0 ||
+        strcmp(value, "PASS") == 0 || strcmp(value, "ACK") == 0 || strcmp(value, "充满") == 0) {
+        return UI_VALUE_GUIDE;
+    }
+    if (strcmp(value, "测试中") == 0 || strcmp(value, "慢充") == 0 || strcmp(value, "快充") == 0) {
+        return UI_VALUE_ACTION;
+    }
+    return UI_VALUE_INFO;
+}
+
+static void diag_set_value(lv_obj_t *label, const char *value)
+{
+    ui_text_update(label, value);
+    lv_obj_set_style_text_color(label, ui_color(diag_value_color(value)), 0);
+}
+
 lv_obj_t *diag_value_label(lv_obj_t *parent, int y, const char *label)
 {
     lv_obj_t *row = ui_plain(parent, UI_COLOR_CARD, UI_RADIUS_ROW);
@@ -66,7 +89,7 @@ lv_obj_t *diag_value_label(lv_obj_t *parent, int y, const char *label)
     lv_obj_set_style_border_color(row, ui_color(UI_COLOR_BORDER), 0);
     lv_obj_t *rl = ui_text(row, label, UI_COLOR_TEXT);
     lv_obj_align(rl, LV_ALIGN_LEFT_MID, 8, 0);
-    lv_obj_t *vl = ui_text(row, "--", UI_COLOR_TEXT2);
+    lv_obj_t *vl = ui_text(row, "--", UI_VALUE_INFO);
     lv_obj_align(vl, LV_ALIGN_RIGHT_MID, -8, 0);
     return vl;
 }
@@ -375,7 +398,7 @@ static lv_obj_t *diag_list_row(lv_obj_t *parent, int y, const char *label, diag_
     lv_obj_align(rl, LV_ALIGN_LEFT_MID, 8, 0);
     lv_obj_t *vl = ui_text(row, diag_status_str(st), diag_status_color(st));
     lv_obj_align(vl, LV_ALIGN_RIGHT_MID, -22, 0);
-    lv_obj_t *ar = ui_text(row, ">", UI_COLOR_TEXT2);
+    lv_obj_t *ar = ui_text(row, ">", UI_VALUE_ACTION);
     lv_obj_align(ar, LV_ALIGN_RIGHT_MID, -8, 0);
     return row;
 }
@@ -474,14 +497,16 @@ void diag_detail_build(void)
     lv_label_set_text(v1, st);
     lv_obj_set_style_text_color(v1, ui_color(diag_status_color(ds)), 0);
     lv_obj_t *v2 = diag_value_label(s_level2, 76, "校准状态");
-    lv_label_set_text(v2, cal);
+    diag_set_value(v2, cal);
 
     lv_obj_t *h2 = ui_text(s_level2, "操作", UI_COLOR_TEXT2);
     lv_obj_set_pos(h2, 12, 110);
     s_diag_detail_rows[0] = ui_page_row_sized(s_level2, 128, "检测", ">", s_diag_detail_sel == 0u, 28);
+    ui_row_set_value_color(s_diag_detail_rows[0], UI_VALUE_ACTION);
     s_diag_detail_rows[1] = NULL;
     if (k_diag_devs[s_diag_item].calibratable) {
         s_diag_detail_rows[1] = ui_page_row_sized(s_level2, 160, "校准", ">", s_diag_detail_sel == 1u, 28);
+        ui_row_set_value_color(s_diag_detail_rows[1], UI_VALUE_ACTION);
     }
 }
 
@@ -500,7 +525,7 @@ void diag_check_build(void)
     s_diag_kv_n = diag_collect_check(s_diag_item, kv, 8);
     for (uint8_t i = 0; i < s_diag_kv_n; i++) {
         s_diag_val[i] = diag_value_label(s_level2, 30 + i * 29, kv[i].label);
-        lv_label_set_text(s_diag_val[i], kv[i].value);
+        diag_set_value(s_diag_val[i], kv[i].value);
     }
 }
 
@@ -515,7 +540,7 @@ static void diag_check_refresh(void)
         n = s_diag_kv_n;
     }
     for (uint8_t i = 0; i < n; i++) {
-        ui_text_update(s_diag_val[i], kv[i].value);
+        diag_set_value(s_diag_val[i], kv[i].value);
     }
 }
 

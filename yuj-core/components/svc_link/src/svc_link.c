@@ -24,7 +24,7 @@ static const char *TAG = "svc_link";
 #define YJC_BIND_TRIES          40u /* 40×(tx + 50ms rx + 100ms) ≈ 6s */
 #define YJC_BIND_RX_TIMEOUT_US  50000u
 #define YJC_BIND_RETRY_DELAY_MS 100u
-#define YJC_BIND_ROUND_GAP_MS   1000u /* 轮间间隔：本拍不搜，LED 蓝呼吸 */
+#define YJC_BIND_ROUND_GAP_MS   1000u /* 轮间间隔：本拍不搜，LED 蓝慢呼吸 */
 #define YJC_BIND_CONFIRM_TRIES  5u    /* CONFIRM 重发次数（类 TCP 重传，降低末帧丢失） */
 #define YJC_BIND_CONFIRM_GAP_MS 20u
 /* up 门限 1s + 2s 确认：断链 >2s 后才允许下一次 up 重新下发，单次丢包不重发 */
@@ -44,7 +44,7 @@ static uint8_t s_peer_model_idx;
 static bool s_bind_valid;        /* 当前模型存在绑定配置（内部用于切换模型判定） */
 static uint8_t s_bind_model_idx; /* 发起绑定时锁定的目标模型 */
 static uint8_t s_bind_round;     /* 当前绑定轮次 1..YJC_LINK_BIND_ROUNDS（仅链路任务写） */
-static bool s_bind_pause;        /* 轮间间隔中（1s，LED 显示蓝呼吸） */
+static bool s_bind_pause;        /* 轮间间隔中（1s，LED 显示蓝慢呼吸） */
 static volatile uint8_t s_bind_state = YJ_LINK_BIND_IDLE;
 
 /* failsafe 下发（仅链路任务访问） */

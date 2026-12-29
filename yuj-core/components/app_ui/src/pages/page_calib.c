@@ -41,6 +41,14 @@ static const char *diag_axis_point_tip(uint8_t axis, bool second)
     return second ? "右拧到底按 A 采样" : "左拧到底按 A 采样";
 }
 
+static uint32_t calib_state_color(const char *text)
+{
+    if (strstr(text, "失败") != NULL || strstr(text, "无效") != NULL) {
+        return UI_VALUE_ERROR;
+    }
+    return strcmp(text, "未保存") == 0 ? UI_VALUE_INFO : UI_VALUE_GUIDE;
+}
+
 static bool diag_axis_range_valid(uint8_t axis, int16_t a, int16_t b, int16_t *mn_out, int16_t *mx_out)
 {
     int16_t mn = a < b ? a : b;
@@ -61,14 +69,20 @@ void diag_axis_cal_build(void)
     if (s_cal_step == DIAG_CAL_INTRO) {
         (void)ui_page_row_at(s_level2, 30, "方式",
                              diag_current_item() == DIAG_DEV_STICKS ? "回中零点 + 两端" : "两端行程", false);
-        (void)ui_page_row_at(s_level2, 64, "操作", "A 开始", false);
-        (void)ui_page_row_at(s_level2, 98, "取消", "B 不保存", false);
+        lv_obj_t *op = ui_page_row_at(s_level2, 64, "操作", "A 开始", false);
+        ui_row_set_value_color(op, UI_VALUE_GUIDE);
+        lv_obj_t *cancel = ui_page_row_at(s_level2, 98, "取消", "B 不保存", false);
+        ui_row_set_value_color(cancel, UI_VALUE_GUIDE);
     } else if (s_cal_step == DIAG_CAL_ZERO) {
-        (void)ui_page_row_at(s_level2, 30, "状态", "零点采集中", false);
-        (void)ui_page_row_at(s_level2, 64, "提示", "请松开摇杆回中", false);
+        lv_obj_t *st = ui_page_row_at(s_level2, 30, "状态", "零点采集中", false);
+        ui_row_set_value_color(st, UI_VALUE_GUIDE);
+        lv_obj_t *tip_row = ui_page_row_at(s_level2, 64, "提示", "请松开摇杆回中", false);
+        ui_row_set_value_color(tip_row, UI_VALUE_GUIDE);
     } else if (s_cal_step == DIAG_CAL_DONE) {
-        (void)ui_page_row_at(s_level2, 30, "结果", s_cal_saved_ok ? "已保存" : "保存失败", false);
-        (void)ui_page_row_at(s_level2, 64, "操作", "A / B 返回", false);
+        lv_obj_t *res = ui_page_row_at(s_level2, 30, "结果", s_cal_saved_ok ? "已保存" : "保存失败", false);
+        ui_row_set_value_color(res, s_cal_saved_ok ? UI_VALUE_GUIDE : UI_VALUE_ERROR);
+        lv_obj_t *op = ui_page_row_at(s_level2, 64, "操作", "A / B 返回", false);
+        ui_row_set_value_color(op, UI_VALUE_GUIDE);
     } else {
         bool second = (s_cal_step == DIAG_CAL_EP2_READY || s_cal_step == DIAG_CAL_EP2_SAMPLING);
         const char *tip;
@@ -87,7 +101,8 @@ void diag_axis_cal_build(void)
                         k_diag_axis_names[s_cal_axis]);
         }
         (void)ui_page_row_at(s_level2, 30, "当前轴", axis, false);
-        (void)ui_page_row_at(s_level2, 64, "提示", tip, false);
+        lv_obj_t *tip_row = ui_page_row_at(s_level2, 64, "提示", tip, false);
+        ui_row_set_value_color(tip_row, calib_state_color(tip));
         s_cal_raw_lbl = diag_value_label(s_level2, 98, "当前原码");
         uint16_t raw[YJC_AXIS_COUNT] = {0};
         yjc_input_get_raw_axes(raw);
@@ -131,24 +146,26 @@ void diag_bat_cal_build(void)
     (void)ui_page_row_at(s_level2, 64, "当前系数", fac, false);
     if (s_bat_step == 0u) {
         lv_obj_t *trow = ui_page_row_at(s_level2, 98, "外部电压", tgtv, false);
-        lv_obj_t *tval = lv_obj_get_child(trow, 1);
-        if (tval != NULL) {
-            lv_obj_set_style_text_color(tval, ui_color(UI_COLOR_ACCENT), 0);
-        }
-        (void)ui_page_row_at(s_level2, 132, "状态", s_bat_msg, false);
-        (void)ui_page_row_at(s_level2, 166, "校准状态", yjc_power_bat_cal_is_saved() ? "已校准" : "默认系数", false);
+        ui_row_set_value_color(trow, UI_VALUE_EDIT);
+        lv_obj_t *st = ui_page_row_at(s_level2, 132, "状态", s_bat_msg, false);
+        ui_row_set_value_color(st, calib_state_color(s_bat_msg));
+        lv_obj_t *cs =
+            ui_page_row_at(s_level2, 166, "校准状态", yjc_power_bat_cal_is_saved() ? "已校准" : "默认系数", false);
+        ui_row_set_value_color(cs, yjc_power_bat_cal_is_saved() ? UI_VALUE_GUIDE : UI_VALUE_INFO);
     } else if (s_bat_step == 1u) {
         char raw[24];
         lv_snprintf(raw, sizeof(raw), "%d mV", bat_cal_target_mv());
         (void)ui_page_row_at(s_level2, 98, "目标电压", raw, false);
         (void)ui_page_row_at(s_level2, 132, "新系数", pending, false);
-        (void)ui_page_row_at(s_level2, 166, "状态", s_bat_msg, false);
+        lv_obj_t *st = ui_page_row_at(s_level2, 166, "状态", s_bat_msg, false);
+        ui_row_set_value_color(st, calib_state_color(s_bat_msg));
     } else {
         char raw[24];
         lv_snprintf(raw, sizeof(raw), "%d mV", bat_cal_target_mv());
         (void)ui_page_row_at(s_level2, 98, "目标电压", raw, false);
         (void)ui_page_row_at(s_level2, 132, "新系数", fac, false);
-        (void)ui_page_row_at(s_level2, 166, "状态", s_bat_msg, false);
+        lv_obj_t *st = ui_page_row_at(s_level2, 166, "状态", s_bat_msg, false);
+        ui_row_set_value_color(st, calib_state_color(s_bat_msg));
     }
 }
 
@@ -162,7 +179,8 @@ void diag_mpu_cal_build(void)
     } else {
         st = "已保存";
     }
-    (void)ui_page_row_at(s_level2, 30, "状态", st, false);
+    lv_obj_t *st_row = ui_page_row_at(s_level2, 30, "状态", st, false);
+    ui_row_set_value_color(st_row, calib_state_color(st));
     for (int i = 0; i < 3; i++) {
         char lb[16];
         char val[16];
@@ -176,7 +194,8 @@ void diag_mpu_cal_build(void)
     }
     const char *op =
         (s_diag_mpu_cal_step == 0u) ? "A 采样" : (s_diag_mpu_cal_step == 1u ? "A 保存 / B 取消" : "A / B 返回");
-    (void)ui_page_row_at(s_level2, 166, "操作", op, false);
+    lv_obj_t *op_row = ui_page_row_at(s_level2, 166, "操作", op, false);
+    ui_row_set_value_color(op_row, UI_VALUE_GUIDE);
 }
 
 void diag_bat_cal_init(void)

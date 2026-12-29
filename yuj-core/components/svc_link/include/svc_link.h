@@ -33,7 +33,7 @@ typedef struct {
     bool up;                   /* 链路是否在线：1s 内有有效心跳 */
     yj_link_bind_state_t bind; /* 绑定状态（共享枚举 yj_link_bind_state_t） */
     uint8_t bind_round;        /* 绑定进行中：当前轮次 1..YJC_LINK_BIND_ROUNDS；否则 0 */
-    bool bind_pause;           /* 绑定轮间间隔（1s，不搜索；LED 显示蓝呼吸） */
+    bool bind_pause;           /* 绑定轮间间隔（1s，不搜索；LED 显示蓝慢呼吸） */
 } yjc_link_status_t;
 
 /** 配置射频参数（依赖 yjc_radio_init 已完成）。 */

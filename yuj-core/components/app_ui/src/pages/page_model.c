@@ -51,8 +51,12 @@ static void model_settings_build(lv_obj_t *parent)
 
     char labels[8][40];
     char values[8][24];
+    uint32_t value_colors[8];
     uint8_t n = 0;
     memset(values, 0, sizeof(values));
+    for (uint8_t i = 0; i < 8u; i++) {
+        value_colors[i] = UI_VALUE_INFO;
+    }
     const uint8_t ch = s_ms_ch;
     if (s_ms_tab == 0u) {
         lv_snprintf(labels[n], 40, "通道");
@@ -70,11 +74,17 @@ static void model_settings_build(lv_obj_t *parent)
         lv_snprintf(labels[n], 40, "EXPO");
         lv_snprintf(values[n++], 24, "%u.%02u", (unsigned)(m->expo[ch] / 1000u),
                     (unsigned)((m->expo[ch] % 1000u) / 10u));
+        for (uint8_t i = 0; i < n; i++) {
+            value_colors[i] = UI_VALUE_EDIT;
+        }
     } else if (s_ms_tab == 1u) {
         lv_snprintf(labels[n], 40, "通道");
         lv_snprintf(values[n++], 24, "CH%u/12", (unsigned)(ch + 1u));
         lv_snprintf(labels[n], 40, "失控值");
         lv_snprintf(values[n++], 24, "%uus", (unsigned)m->failsafe_us[ch]);
+        for (uint8_t i = 0; i < n; i++) {
+            value_colors[i] = UI_VALUE_EDIT;
+        }
     } else if (s_ms_tab == 2u) {
         lv_snprintf(labels[n], 40, "输出通道");
         lv_snprintf(values[n++], 24, "12");
@@ -99,6 +109,10 @@ static void model_settings_build(lv_obj_t *parent)
             lv_snprintf(btxt, sizeof(btxt), "已绑定");
         }
         lv_snprintf(labels[n], 40, "绑定状态");
+        value_colors[n] = running ? UI_VALUE_ACTION
+                                  : ((lk.bind == YJ_LINK_BIND_TIMEOUT || lk.bind == YJ_LINK_BIND_ERROR)
+                                         ? UI_VALUE_ERROR
+                                         : (bound ? UI_VALUE_GUIDE : UI_VALUE_INFO));
         lv_snprintf(values[n++], 24, "%s", btxt);
         lv_snprintf(labels[n], 40, "设备地址");
         if (bound) {
@@ -114,6 +128,7 @@ static void model_settings_build(lv_obj_t *parent)
             lv_snprintf(values[n++], 24, "--");
         }
         lv_snprintf(labels[n], 40, "绑定操作");
+        value_colors[n] = running ? UI_VALUE_INFO : UI_VALUE_ACTION;
         lv_snprintf(values[n++], 24, "%s", running ? "绑定中..." : (bound ? "解除绑定" : "发起绑定"));
     }
     s_l2_row_count = n;
@@ -130,7 +145,7 @@ static void model_settings_build(lv_obj_t *parent)
         lv_obj_set_style_border_color(row, ui_color(UI_COLOR_BORDER), 0);
         lv_obj_t *rl = ui_text(row, labels[i], UI_COLOR_TEXT);
         lv_obj_align(rl, LV_ALIGN_LEFT_MID, 8, 0);
-        lv_obj_t *vl = ui_text(row, values[i], (s_ms_edit && sel) ? UI_COLOR_ACCENT : UI_COLOR_TEXT2);
+        lv_obj_t *vl = ui_text(row, values[i], value_colors[i]);
         lv_obj_align(vl, LV_ALIGN_RIGHT_MID, -8, 0);
         s_l2_rows[i] = row;
     }
@@ -150,12 +165,12 @@ static void model_rename_refresh_name(void)
 static void model_rename_build(lv_obj_t *parent)
 {
     memset(s_rename_cells, 0, sizeof(s_rename_cells));
-    lv_obj_t *nl = ui_text(parent, s_model_rename_buf[0] != '\0' ? s_model_rename_buf : "_", UI_COLOR_ACCENT);
+    lv_obj_t *nl = ui_text(parent, s_model_rename_buf[0] != '\0' ? s_model_rename_buf : "_", UI_VALUE_EDIT);
     lv_obj_set_pos(nl, 12, 30);
     s_rename_name_lbl = nl;
-    lv_obj_t *l1 = ui_text(parent, "↑↓←→ 选字  A 输入", UI_COLOR_TEXT2);
+    lv_obj_t *l1 = ui_text(parent, "↑↓←→ 选字  A 输入", UI_VALUE_GUIDE);
     lv_obj_set_pos(l1, 12, 52);
-    lv_obj_t *l2 = ui_text(parent, "X 删除  Y 保存  B 返回", UI_COLOR_TEXT2);
+    lv_obj_t *l2 = ui_text(parent, "X 删除  Y 保存  B 返回", UI_VALUE_GUIDE);
     lv_obj_set_pos(l2, 12, 70);
     for (uint8_t r = 0; r < MODEL_RENAME_ROWS; r++) {
         for (uint8_t c = 0; c < MODEL_RENAME_COLS; c++) {
@@ -316,10 +331,10 @@ static void model_page_build(void)
         lv_obj_t *rl = ui_text(row, labels[i], UI_COLOR_TEXT);
         lv_obj_align(rl, LV_ALIGN_LEFT_MID, tx, 0);
         if (s_model_view == 0 && i == 0) {
-            lv_obj_t *v = ui_text(row, cur_bound ? "已绑定" : "未绑定", UI_COLOR_TEXT2);
+            lv_obj_t *v = ui_text(row, cur_bound ? "已绑定" : "未绑定", cur_bound ? UI_VALUE_GUIDE : UI_VALUE_INFO);
             lv_obj_align(v, LV_ALIGN_RIGHT_MID, -8, 0);
         } else {
-            lv_obj_t *arrow = ui_text(row, ">", UI_COLOR_TEXT2);
+            lv_obj_t *arrow = ui_text(row, ">", UI_VALUE_ACTION);
             lv_obj_align(arrow, LV_ALIGN_RIGHT_MID, -8, 0);
         }
         s_l2_rows[i] = row;
@@ -474,15 +489,9 @@ static void model_rows_set_sel(uint8_t old_sel, uint8_t new_sel)
 {
     if (old_sel < 8u) {
         ui_row_set_selected(s_l2_rows[old_sel], false);
-        if (s_model_view == 3u) {
-            ui_row_set_value_color(s_l2_rows[old_sel], UI_COLOR_TEXT2);
-        }
     }
     if (new_sel < 8u) {
         ui_row_set_selected(s_l2_rows[new_sel], true);
-        if (s_model_view == 3u) {
-            ui_row_set_value_color(s_l2_rows[new_sel], s_ms_edit ? UI_COLOR_ACCENT : UI_COLOR_TEXT2);
-        }
     }
 }
 

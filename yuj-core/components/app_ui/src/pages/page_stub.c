@@ -37,7 +37,7 @@ void page_stub_build(lv_obj_t *parent, uint8_t page)
         lv_obj_set_style_border_color(row, ui_color(UI_COLOR_BORDER), 0);
         lv_obj_t *rl = ui_text(row, label, UI_COLOR_TEXT);
         lv_obj_align(rl, LV_ALIGN_LEFT_MID, 8, 0);
-        lv_obj_t *arrow = ui_text(row, ">", UI_COLOR_TEXT2);
+        lv_obj_t *arrow = ui_text(row, ">", UI_VALUE_ACTION);
         lv_obj_align(arrow, LV_ALIGN_RIGHT_MID, -8, 0);
     }
 }
