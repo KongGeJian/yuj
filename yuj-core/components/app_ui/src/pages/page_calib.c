@@ -249,129 +249,190 @@ static void diag_axis_cal_cancel(void)
     s_cal_step = DIAG_CAL_INTRO;
 }
 
+static bool calib_axis_key(uint8_t key_id)
+{
+    if (key_id == YJC_KEY_A_ID) {
+        if (s_cal_step == DIAG_CAL_INTRO) {
+            yjc_input_calib_get_all(&s_cal_backup);
+            s_cal_msg[0] = '\0';
+            if (diag_current_item() == DIAG_DEV_STICKS) {
+                yjc_input_calib_start_zero(2000u);
+                s_cal_step = DIAG_CAL_ZERO;
+            } else {
+                s_cal_axis = s_cal_first_axis;
+                s_cal_step = DIAG_CAL_EP1_READY;
+            }
+            diag_rebuild();
+        } else if (s_cal_step == DIAG_CAL_EP1_READY || s_cal_step == DIAG_CAL_EP2_READY) {
+            yjc_input_calib_start_point(s_cal_axis, DIAG_CAL_POINT_MS);
+            s_cal_step = (s_cal_step == DIAG_CAL_EP1_READY) ? DIAG_CAL_EP1_SAMPLING : DIAG_CAL_EP2_SAMPLING;
+            diag_rebuild();
+        } else if (s_cal_step == DIAG_CAL_RETRY) {
+            s_cal_step = DIAG_CAL_EP1_READY;
+            diag_rebuild();
+        }
+        return true; /* DONE 仅 B 返回，A 无动作 */
+    }
+    if (key_id == YJC_KEY_B_ID) {
+        if (s_cal_step == DIAG_CAL_DONE) {
+            diag_back_to_detail(1, true);
+        } else {
+            diag_axis_cal_cancel();
+            diag_back_to_detail(1, false);
+        }
+        diag_rebuild();
+    }
+    return true;
+}
+
+static bool calib_bat_edit_key(uint8_t key_id)
+{
+    if (key_id == YJC_KEY_LEFT_ID && s_bat_pos > 0u) {
+        s_bat_pos--;
+    } else if (key_id == YJC_KEY_RIGHT_ID && s_bat_pos < 3u) {
+        s_bat_pos++;
+    } else if (key_id == YJC_KEY_UP_ID || key_id == YJC_KEY_DOWN_ID) {
+        int d = s_bat_digits[s_bat_pos];
+        d = (d + (key_id == YJC_KEY_UP_ID ? 1 : 9)) % 10;
+        s_bat_digits[s_bat_pos] = (uint8_t)d;
+        lv_snprintf(s_bat_msg, sizeof(s_bat_msg), "未保存");
+    } else if (key_id == YJC_KEY_A_ID) {
+        int target = bat_cal_target_mv();
+        yjc_power_snapshot_t pw;
+        bool ok = false;
+        if (target >= 4000 && target <= 9000 && yjc_power_snapshot(&pw) && pw.mv > 0u) {
+            int64_t nq = (int64_t)yjc_power_bat_cal_get() * target / (int)pw.mv;
+            if (nq >= 32768 && nq <= 131072) {
+                s_bat_pending_q16 = (int32_t)nq;
+                s_bat_step = 1;
+                lv_snprintf(s_bat_msg, sizeof(s_bat_msg), "待保存");
+                ok = true;
+            }
+        }
+        if (!ok) {
+            lv_snprintf(s_bat_msg, sizeof(s_bat_msg), "目标无效");
+        }
+    } else if (key_id == YJC_KEY_B_ID) {
+        diag_back_to_detail(1, false);
+    } else {
+        return true;
+    }
+    diag_rebuild();
+    return true;
+}
+
+static bool calib_bat_save_key(uint8_t key_id)
+{
+    if (s_bat_step == 1u) {
+        if (key_id == YJC_KEY_A_ID) {
+            if (yjc_power_bat_cal_set(s_bat_pending_q16) == ESP_OK) {
+                lv_snprintf(s_bat_msg, sizeof(s_bat_msg), "已保存");
+                log_add("操作: 电池标定");
+                s_bat_step = 2;
+            } else {
+                lv_snprintf(s_bat_msg, sizeof(s_bat_msg), "保存失败");
+            }
+            diag_rebuild();
+        } else if (key_id == YJC_KEY_B_ID) {
+            diag_back_to_detail(1, false);
+            diag_rebuild();
+        }
+        return true;
+    }
+    if (s_bat_step == 2u && key_id == YJC_KEY_B_ID) {
+        diag_back_to_detail(1, true);
+        diag_rebuild();
+    }
+    return true;
+}
+
+static bool calib_bat_key(uint8_t key_id)
+{
+    return (s_bat_step == 0u) ? calib_bat_edit_key(key_id) : calib_bat_save_key(key_id);
+}
+
+static bool calib_mpu_key(uint8_t key_id)
+{
+    if (key_id == YJC_KEY_A_ID) {
+        if (s_diag_mpu_cal_step == 0u) {
+            s_diag_mpu_cal_err = yjc_diag_mpu_cal_sample(s_diag_mpu_cal_result);
+            if (s_diag_mpu_cal_err == ESP_OK) {
+                s_diag_mpu_cal_step = 1;
+            }
+            diag_rebuild();
+        } else if (s_diag_mpu_cal_step == 1u) {
+            s_diag_mpu_cal_err = yjc_diag_mpu_cal_save(s_diag_mpu_cal_result);
+            if (s_diag_mpu_cal_err == ESP_OK) {
+                s_diag_mpu_cal_step = 2;
+                log_add("操作: MPU标定");
+            }
+            diag_rebuild();
+        }
+        return true; /* DONE 仅 B 返回，A 无动作 */
+    }
+    if (key_id == YJC_KEY_B_ID) {
+        diag_back_to_detail(1, false);
+        if (s_diag_mpu_cal_step == 2u) {
+            diag_probe_all();
+        }
+        diag_rebuild();
+    }
+    return true;
+}
+
 bool calib_key(uint8_t key_id, uint8_t state)
 {
     if (state == DIAG_STATE_AXIS_CAL) {
-        if (key_id == YJC_KEY_A_ID) {
-            if (s_cal_step == DIAG_CAL_INTRO) {
-                yjc_input_calib_get_all(&s_cal_backup);
-                s_cal_msg[0] = '\0';
-                if (diag_current_item() == DIAG_DEV_STICKS) {
-                    yjc_input_calib_start_zero(2000u);
-                    s_cal_step = DIAG_CAL_ZERO;
-                } else {
-                    s_cal_axis = s_cal_first_axis;
-                    s_cal_step = DIAG_CAL_EP1_READY;
-                }
-                diag_rebuild();
-            } else if (s_cal_step == DIAG_CAL_EP1_READY || s_cal_step == DIAG_CAL_EP2_READY) {
-                yjc_input_calib_start_point(s_cal_axis, DIAG_CAL_POINT_MS);
-                s_cal_step = (s_cal_step == DIAG_CAL_EP1_READY) ? DIAG_CAL_EP1_SAMPLING : DIAG_CAL_EP2_SAMPLING;
-                diag_rebuild();
-            } else if (s_cal_step == DIAG_CAL_RETRY) {
-                s_cal_step = DIAG_CAL_EP1_READY;
-                diag_rebuild();
-            }
-            return true; /* DONE 仅 B 返回，A 无动作 */
-        }
-        if (key_id == YJC_KEY_B_ID) {
-            if (s_cal_step == DIAG_CAL_DONE) {
-                diag_back_to_detail(1, true);
-            } else {
-                diag_axis_cal_cancel();
-                diag_back_to_detail(1, false);
-            }
-            diag_rebuild();
-        }
-        return true;
+        return calib_axis_key(key_id);
     }
     if (state == DIAG_STATE_BAT_CAL) {
-        if (s_bat_step == 0u) {
-            if (key_id == YJC_KEY_LEFT_ID && s_bat_pos > 0u) {
-                s_bat_pos--;
-                diag_rebuild();
-            } else if (key_id == YJC_KEY_RIGHT_ID && s_bat_pos < 3u) {
-                s_bat_pos++;
-                diag_rebuild();
-            } else if (key_id == YJC_KEY_UP_ID || key_id == YJC_KEY_DOWN_ID) {
-                int d = s_bat_digits[s_bat_pos];
-                d = (d + (key_id == YJC_KEY_UP_ID ? 1 : 9)) % 10;
-                s_bat_digits[s_bat_pos] = (uint8_t)d;
-                lv_snprintf(s_bat_msg, sizeof(s_bat_msg), "未保存");
-                diag_rebuild();
-            } else if (key_id == YJC_KEY_A_ID) {
-                int target = bat_cal_target_mv();
-                yjc_power_snapshot_t pw;
-                bool ok = false;
-                if (target >= 4000 && target <= 9000 && yjc_power_snapshot(&pw) && pw.mv > 0u) {
-                    int64_t nq = (int64_t)yjc_power_bat_cal_get() * target / (int)pw.mv;
-                    if (nq >= 32768 && nq <= 131072) {
-                        s_bat_pending_q16 = (int32_t)nq;
-                        s_bat_step = 1;
-                        lv_snprintf(s_bat_msg, sizeof(s_bat_msg), "待保存");
-                        ok = true;
-                    }
-                }
-                if (!ok) {
-                    lv_snprintf(s_bat_msg, sizeof(s_bat_msg), "目标无效");
-                }
-                diag_rebuild();
-            } else if (key_id == YJC_KEY_B_ID) {
-                diag_back_to_detail(1, false);
-                diag_rebuild();
-            }
-            return true;
-        }
-        if (s_bat_step == 1u) {
-            if (key_id == YJC_KEY_A_ID) {
-                if (yjc_power_bat_cal_set(s_bat_pending_q16) == ESP_OK) {
-                    lv_snprintf(s_bat_msg, sizeof(s_bat_msg), "已保存");
-                    log_add("操作: 电池标定");
-                    s_bat_step = 2;
-                } else {
-                    lv_snprintf(s_bat_msg, sizeof(s_bat_msg), "保存失败");
-                }
-                diag_rebuild();
-            } else if (key_id == YJC_KEY_B_ID) {
-                diag_back_to_detail(1, false);
-                diag_rebuild();
-            }
-            return true;
-        }
-        if (s_bat_step == 2u && key_id == YJC_KEY_B_ID) {
-            diag_back_to_detail(1, true);
-            diag_rebuild();
-        }
-        return true;
+        return calib_bat_key(key_id);
     }
     if (state == DIAG_STATE_MPU_CAL) {
-        if (key_id == YJC_KEY_A_ID) {
-            if (s_diag_mpu_cal_step == 0u) {
-                s_diag_mpu_cal_err = yjc_diag_mpu_cal_sample(s_diag_mpu_cal_result);
-                if (s_diag_mpu_cal_err == ESP_OK) {
-                    s_diag_mpu_cal_step = 1;
-                }
-                diag_rebuild();
-            } else if (s_diag_mpu_cal_step == 1u) {
-                s_diag_mpu_cal_err = yjc_diag_mpu_cal_save(s_diag_mpu_cal_result);
-                if (s_diag_mpu_cal_err == ESP_OK) {
-                    s_diag_mpu_cal_step = 2;
-                    log_add("操作: MPU标定");
-                }
-                diag_rebuild();
-            }
-            return true; /* DONE 仅 B 返回，A 无动作 */
-        }
-        if (key_id == YJC_KEY_B_ID) {
-            diag_back_to_detail(1, false);
-            if (s_diag_mpu_cal_step == 2u) {
-                diag_probe_all();
-            }
-            diag_rebuild();
-        }
-        return true;
+        return calib_mpu_key(key_id);
     }
     return true;
+}
+
+static void calib_axis_point_done(void)
+{
+    int16_t raw = 0;
+    bool got = yjc_input_calib_point_get(s_cal_axis, &raw);
+    if (s_cal_step == DIAG_CAL_EP1_SAMPLING) {
+        if (got) {
+            s_cal_ep_first = raw;
+            s_cal_step = DIAG_CAL_EP2_READY;
+        } else {
+            lv_snprintf(s_cal_msg, sizeof(s_cal_msg), "采样失败 按 A 重试");
+            s_cal_step = DIAG_CAL_RETRY;
+        }
+        return;
+    }
+    if (!got) {
+        lv_snprintf(s_cal_msg, sizeof(s_cal_msg), "采样失败 按 A 重试");
+        s_cal_step = DIAG_CAL_RETRY;
+        return;
+    }
+    int16_t mn = 0;
+    int16_t mx = 0;
+    if (!diag_axis_range_valid(s_cal_axis, s_cal_ep_first, raw, &mn, &mx)) {
+        lv_snprintf(s_cal_msg, sizeof(s_cal_msg), "行程无效 按 A 重采");
+        s_cal_step = DIAG_CAL_RETRY;
+        return;
+    }
+    yjc_input_calib_set_axis_range(s_cal_axis, mn, mx);
+    if (s_cal_axis + 1u < s_cal_first_axis + s_cal_axis_count) {
+        s_cal_axis++;
+        s_cal_step = DIAG_CAL_EP1_READY;
+    } else if (yjc_input_calib_save() == ESP_OK) {
+        s_cal_saved_ok = true;
+        log_add("操作: 校准保存");
+        s_cal_step = DIAG_CAL_DONE;
+    } else {
+        yjc_input_calib_set_all(&s_cal_backup);
+        s_cal_saved_ok = false;
+        s_cal_step = DIAG_CAL_DONE;
+    }
 }
 
 void calib_tick(uint32_t ms)
@@ -382,41 +443,7 @@ void calib_tick(uint32_t ms)
         diag_rebuild();
     } else if (s_cal_step == DIAG_CAL_EP1_SAMPLING || s_cal_step == DIAG_CAL_EP2_SAMPLING) {
         if (yjc_input_calib_point_done()) {
-            int16_t raw = 0;
-            bool got = yjc_input_calib_point_get(s_cal_axis, &raw);
-            if (s_cal_step == DIAG_CAL_EP1_SAMPLING) {
-                if (got) {
-                    s_cal_ep_first = raw;
-                    s_cal_step = DIAG_CAL_EP2_READY;
-                } else {
-                    lv_snprintf(s_cal_msg, sizeof(s_cal_msg), "采样失败 按 A 重试");
-                    s_cal_step = DIAG_CAL_RETRY;
-                }
-            } else if (!got) {
-                lv_snprintf(s_cal_msg, sizeof(s_cal_msg), "采样失败 按 A 重试");
-                s_cal_step = DIAG_CAL_RETRY;
-            } else {
-                int16_t mn = 0;
-                int16_t mx = 0;
-                if (diag_axis_range_valid(s_cal_axis, s_cal_ep_first, raw, &mn, &mx)) {
-                    yjc_input_calib_set_axis_range(s_cal_axis, mn, mx);
-                    if (s_cal_axis + 1u < s_cal_first_axis + s_cal_axis_count) {
-                        s_cal_axis++;
-                        s_cal_step = DIAG_CAL_EP1_READY;
-                    } else if (yjc_input_calib_save() == ESP_OK) {
-                        s_cal_saved_ok = true;
-                        log_add("操作: 校准保存");
-                        s_cal_step = DIAG_CAL_DONE;
-                    } else {
-                        yjc_input_calib_set_all(&s_cal_backup);
-                        s_cal_saved_ok = false;
-                        s_cal_step = DIAG_CAL_DONE;
-                    }
-                } else {
-                    lv_snprintf(s_cal_msg, sizeof(s_cal_msg), "行程无效 按 A 重采");
-                    s_cal_step = DIAG_CAL_RETRY;
-                }
-            }
+            calib_axis_point_done();
             diag_rebuild();
         }
     } else if (s_cal_raw_lbl != NULL && ms - s_cal_last_ms >= 150u) {

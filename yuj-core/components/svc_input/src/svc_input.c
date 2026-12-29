@@ -480,50 +480,48 @@ static void update_health(bool i2c_ok)
     }
 }
 
-static void input_tick(void)
+static bool input_sample_axes(void)
 {
-    int64_t now_us = esp_timer_get_time();
-    uint32_t now_ms = (uint32_t)(now_us / 1000);
-    bool i2c_ok = true;
-
     /* 轴：先复制旧值，读失败/中途失败时未更新通道沿用上一拍 */
     uint16_t raw[INPUT_ADC_CHANNELS];
     memcpy(raw, s_raw, sizeof(raw));
     bool adc_ok = input_read_all_fast(raw) == ESP_OK;
     if (adc_ok) {
         memcpy(s_raw, raw, sizeof(s_raw));
-    } else {
-        i2c_ok = false;
     }
     for (uint8_t i = 0; i < YJC_AXIS_COUNT; i++) {
         s_axis_raw[i] = s_raw[s_axis_map[i].ch];
     }
-    if (adc_ok) {
-        for (uint8_t i = 0; i < YJC_AXIS_COUNT; i++) {
-            int32_t x = (int32_t)s_axis_raw[i] << 8;
-            if (!s_axis_filt_valid) {
-                s_axis_filt_q8[i] = x;
-            } else {
-                s_axis_filt_q8[i] += (x - s_axis_filt_q8[i]) / (1 << AXIS_FILTER_SHIFT);
-            }
-        }
-        s_axis_filt_valid = true;
+    if (!adc_ok) {
+        return false;
     }
+    for (uint8_t i = 0; i < YJC_AXIS_COUNT; i++) {
+        int32_t x = (int32_t)s_axis_raw[i] << 8;
+        if (!s_axis_filt_valid) {
+            s_axis_filt_q8[i] = x;
+        } else {
+            s_axis_filt_q8[i] += (x - s_axis_filt_q8[i]) / (1 << AXIS_FILTER_SHIFT);
+        }
+    }
+    s_axis_filt_valid = true;
+    return true;
+}
 
+static bool input_sample_io(int64_t now_us)
+{
     /* 键/拨杆：TCA1、TCA2 分两次读，一个失败不拖累另一个 */
-    bool tca1_ok = false;
-    bool tca2_ok = false;
+    bool i2c_ok = true;
     uint16_t tca1 = s_tca1_ports;
-    if (io_read_expanders_fast(&tca1, NULL) == ESP_OK) {
+    bool tca1_ok = io_read_expanders_fast(&tca1, NULL) == ESP_OK;
+    if (tca1_ok) {
         s_tca1_ports = tca1;
-        tca1_ok = true;
     } else {
         i2c_ok = false;
     }
     uint16_t tca2 = s_tca2_ports;
-    if (io_read_expanders_fast(NULL, &tca2) == ESP_OK) {
+    bool tca2_ok = io_read_expanders_fast(NULL, &tca2) == ESP_OK;
+    if (tca2_ok) {
         s_tca2_ports = tca2;
-        tca2_ok = true;
     } else {
         i2c_ok = false;
     }
@@ -555,53 +553,65 @@ static void input_tick(void)
             s_switches[i] = deb_i8_update(&s_sw_deb[i], raw_sw, INPUT_DEBOUNCE_SAMPLES);
         }
     }
+    return i2c_ok;
+}
 
-    point_capture_tick(now_us, adc_ok);
-
+static void input_update_axes(int64_t now_us, bool adc_ok)
+{
     /* 轴映射（s_axis_map）：CH→逻辑轴 + 极性；零点采集期间输出 0 */
-    if (zero_capture_tick(now_us, adc_ok)) {
-        axis_cal_t cal[YJC_AXIS_COUNT];
-        portENTER_CRITICAL(&s_cal_mux);
-        memcpy(cal, s_cal, sizeof(cal));
-        portEXIT_CRITICAL(&s_cal_mux);
-
-        for (uint8_t i = 0; i < YJC_AXIS_COUNT; i++) {
-            int32_t fq = (s_axis_filt_q8[i] + 128) >> 8; /* Q8 四舍五入回 raw */
-            if (fq < 0) {
-                fq = 0;
-            } else if (fq > AXIS_RAW_MAX) {
-                fq = AXIS_RAW_MAX;
-            }
-            uint16_t raw_f = (uint16_t)fq;
-            /* 仅回中摇杆、且只在近中位带内慢跟踪（±1 码/拍）；带外一律不跟，避免吃掉杆量 */
-            if (adc_ok && i < AXIS_SELF_CENTER_COUNT) {
-                int32_t diff = (int32_t)raw_f - cal[i].zero;
-                if (diff <= AXIS_ZERO_TRACK_BAND && diff >= -AXIS_ZERO_TRACK_BAND && diff != 0) {
-                    cal[i].zero = (int16_t)(cal[i].zero + ((diff > 0) ? 1 : -1));
-                }
-            }
-            int16_t v = axis_from_cal(&cal[i], raw_f);
-            int16_t signed_v = (int16_t)(s_axis_map[i].sign * v);
-            if (i >= YJC_AXIS_KNOB_L) {
-                /* 绝对旋钮改单极：[-1000,+1000] → [0,1000]（左端 0 / 右端 1000） */
-                s_axes[i] = (int16_t)((signed_v + AXIS_LIMIT) / 2);
-            } else {
-                s_axes[i] = signed_v;
-            }
-        }
-
-        portENTER_CRITICAL(&s_cal_mux);
-        for (uint8_t i = 0; i < YJC_AXIS_COUNT; i++) {
-            s_cal[i].zero = cal[i].zero;
-        }
-        portEXIT_CRITICAL(&s_cal_mux);
-    } else {
+    if (!zero_capture_tick(now_us, adc_ok)) {
         for (uint8_t i = 0; i < YJC_AXIS_COUNT; i++) {
             s_axes[i] = 0;
         }
+        return;
     }
 
-    update_health(i2c_ok);
+    axis_cal_t cal[YJC_AXIS_COUNT];
+    portENTER_CRITICAL(&s_cal_mux);
+    memcpy(cal, s_cal, sizeof(cal));
+    portEXIT_CRITICAL(&s_cal_mux);
+
+    for (uint8_t i = 0; i < YJC_AXIS_COUNT; i++) {
+        int32_t fq = (s_axis_filt_q8[i] + 128) >> 8; /* Q8 四舍五入回 raw */
+        if (fq < 0) {
+            fq = 0;
+        } else if (fq > AXIS_RAW_MAX) {
+            fq = AXIS_RAW_MAX;
+        }
+        uint16_t raw_f = (uint16_t)fq;
+        /* 仅回中摇杆、且只在近中位带内慢跟踪（±1 码/拍）；带外一律不跟，避免吃掉杆量 */
+        if (adc_ok && i < AXIS_SELF_CENTER_COUNT) {
+            int32_t diff = (int32_t)raw_f - cal[i].zero;
+            if (diff <= AXIS_ZERO_TRACK_BAND && diff >= -AXIS_ZERO_TRACK_BAND && diff != 0) {
+                cal[i].zero = (int16_t)(cal[i].zero + ((diff > 0) ? 1 : -1));
+            }
+        }
+        int16_t v = axis_from_cal(&cal[i], raw_f);
+        int16_t signed_v = (int16_t)(s_axis_map[i].sign * v);
+        if (i >= YJC_AXIS_KNOB_L) {
+            /* 绝对旋钮改单极：[-1000,+1000] → [0,1000]（左端 0 / 右端 1000） */
+            s_axes[i] = (int16_t)((signed_v + AXIS_LIMIT) / 2);
+        } else {
+            s_axes[i] = signed_v;
+        }
+    }
+
+    portENTER_CRITICAL(&s_cal_mux);
+    for (uint8_t i = 0; i < YJC_AXIS_COUNT; i++) {
+        s_cal[i].zero = cal[i].zero;
+    }
+    portEXIT_CRITICAL(&s_cal_mux);
+}
+
+static void input_tick(void)
+{
+    int64_t now_us = esp_timer_get_time();
+    uint32_t now_ms = (uint32_t)(now_us / 1000);
+    bool adc_ok = input_sample_axes();
+    bool io_ok = input_sample_io(now_us);
+    point_capture_tick(now_us, adc_ok);
+    input_update_axes(now_us, adc_ok);
+    update_health(adc_ok && io_ok);
     publish_snapshot(now_ms);
 }
 

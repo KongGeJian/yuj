@@ -196,6 +196,72 @@ static bool bind_send_accept(const yj_bind_frame_t *req)
     return yjr_nrf24_send(out, sizeof(out), 1500u);
 }
 
+static bool bind_pending_matches(const yj_bind_frame_t *f)
+{
+    return s_bind_pending && f->txid == s_pending_txid && f->seed == s_pending_seed &&
+           memcmp(f->addr, s_pending_addr, sizeof s_pending_addr) == 0;
+}
+
+static bool bind_try_request(const yj_bind_frame_t *f, uint32_t now, bool *handled)
+{
+    *handled = false;
+    if (f->msg != YJ_BIND_MSG_REQUEST || !yj_link_bind_params_valid(f->addr, f->seed, f->txid)) {
+        return false;
+    }
+    bool same = bind_pending_matches(f);
+    if (s_bind_pending && !same) {
+        return false;
+    }
+    *handled = true;
+    if (!same) {
+        memcpy(s_pending_addr, f->addr, sizeof s_pending_addr);
+        s_pending_seed = f->seed;
+        s_pending_txid = f->txid;
+        s_bind_pending = true;
+    }
+    s_pending_ms = now;
+    s_bind_state = YJ_LINK_BIND_RUNNING;
+    if (!bind_send_accept(f)) {
+        yjr_nrf24_mode_rx();
+        return false;
+    }
+    yjr_nrf24_mode_rx(); /* 留在绑定信道等 CONFIRM / 重发 REQUEST */
+    return true;
+}
+
+static bool bind_try_confirm(const yj_bind_frame_t *f, bool *handled)
+{
+    *handled = false;
+    if (f->msg != YJ_BIND_MSG_CONFIRM || !bind_pending_matches(f)) {
+        return false;
+    }
+    *handled = true;
+    yjr_cfg_t *cfg = yjr_flashcfg();
+    uint8_t old_addr[5];
+    uint32_t old_seed = cfg->seed;
+    uint8_t old_bound = cfg->bound;
+    memcpy(old_addr, cfg->addr, sizeof old_addr);
+
+    memcpy(cfg->addr, s_pending_addr, sizeof cfg->addr);
+    cfg->seed = s_pending_seed;
+    cfg->bound = 1u;
+    if (!yjr_flashcfg_save()) {
+        /* 保存失败：恢复旧配置并报 ERROR；旧绑定仍可用 */
+        s_stat.cfg_fail++;
+        s_bind_state = YJ_LINK_BIND_ERROR;
+        memcpy(cfg->addr, old_addr, sizeof old_addr);
+        cfg->seed = old_seed;
+        cfg->bound = old_bound;
+        yjr_nrf24_mode_rx();
+        return false;
+    }
+    s_bind_pending = false;
+    s_bind_state = YJ_LINK_BIND_OK;
+    s_bind_active = false;
+    yjr_link_apply_cfg(); /* 应用新地址/seed，切回正常链路 */
+    return true;
+}
+
 bool yjr_bind_poll(void)
 {
     if (!s_bind_active) {
@@ -213,54 +279,15 @@ bool yjr_bind_poll(void)
     }
 
     if (got) {
-        if (f.msg == YJ_BIND_MSG_REQUEST && yj_link_bind_params_valid(f.addr, f.seed, f.txid)) {
-            bool same = s_bind_pending && f.txid == s_pending_txid && f.seed == s_pending_seed &&
-                        memcmp(f.addr, s_pending_addr, sizeof s_pending_addr) == 0;
-            if (!s_bind_pending || same) {
-                if (!same) {
-                    memcpy(s_pending_addr, f.addr, sizeof s_pending_addr);
-                    s_pending_seed = f.seed;
-                    s_pending_txid = f.txid;
-                    s_bind_pending = true;
-                }
-                s_pending_ms = now;
-                s_bind_state = YJ_LINK_BIND_RUNNING;
-                if (!bind_send_accept(&f)) {
-                    yjr_nrf24_mode_rx();
-                    return false;
-                }
-                yjr_nrf24_mode_rx(); /* 留在绑定信道等 CONFIRM / 重发 REQUEST */
-                return true;
-            }
-        } else if (f.msg == YJ_BIND_MSG_CONFIRM) {
-            bool match = s_bind_pending && f.txid == s_pending_txid && f.seed == s_pending_seed &&
-                         memcmp(f.addr, s_pending_addr, sizeof s_pending_addr) == 0;
-            if (match) {
-                yjr_cfg_t *cfg = yjr_flashcfg();
-                uint8_t old_addr[5];
-                uint32_t old_seed = cfg->seed;
-                uint8_t old_bound = cfg->bound;
-                memcpy(old_addr, cfg->addr, sizeof old_addr);
-
-                memcpy(cfg->addr, s_pending_addr, sizeof cfg->addr);
-                cfg->seed = s_pending_seed;
-                cfg->bound = 1u;
-                if (!yjr_flashcfg_save()) {
-                    /* 保存失败：恢复旧配置并报 ERROR；旧绑定仍可用 */
-                    s_stat.cfg_fail++;
-                    s_bind_state = YJ_LINK_BIND_ERROR;
-                    memcpy(cfg->addr, old_addr, sizeof old_addr);
-                    cfg->seed = old_seed;
-                    cfg->bound = old_bound;
-                    yjr_nrf24_mode_rx();
-                    return false;
-                }
-                s_bind_pending = false;
-                s_bind_state = YJ_LINK_BIND_OK;
-                s_bind_active = false;
-                yjr_link_apply_cfg(); /* 应用新地址/seed，切回正常链路 */
-                return true;
-            }
+        bool handled = false;
+        if (f.msg == YJ_BIND_MSG_REQUEST && bind_try_request(&f, now, &handled)) {
+            return true;
+        }
+        if (f.msg == YJ_BIND_MSG_CONFIRM && bind_try_confirm(&f, &handled)) {
+            return true;
+        }
+        if (handled) {
+            return false;
         }
     }
 

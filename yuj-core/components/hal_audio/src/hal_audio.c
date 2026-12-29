@@ -56,6 +56,45 @@ static esp_err_t audio_write_chunk(uint32_t frames)
     return i2s_channel_write(s_tx, s_frames, frames * 2u * sizeof(int16_t), &written, 1000);
 }
 
+static esp_err_t audio_push_frame(int16_t sample, uint32_t *chunk)
+{
+    s_frames[*chunk * 2] = sample;
+    s_frames[*chunk * 2 + 1] = sample;
+    if (++(*chunk) != AUDIO_FRAMES_PER_CHUNK) {
+        return ESP_OK;
+    }
+    esp_err_t err = audio_write_chunk(*chunk);
+    *chunk = 0u;
+    return err;
+}
+
+static esp_err_t audio_emit_tone(uint32_t frames, float *phase, float phase_step, float two_pi, uint32_t *chunk)
+{
+    for (uint32_t i = 0u; i < frames; i++) {
+        int16_t sample = (int16_t)(AUDIO_AMPLITUDE * sinf(*phase));
+        *phase += phase_step;
+        if (*phase >= two_pi) {
+            *phase -= two_pi;
+        }
+        esp_err_t err = audio_push_frame(sample, chunk);
+        if (err != ESP_OK) {
+            return err;
+        }
+    }
+    return ESP_OK;
+}
+
+static esp_err_t audio_emit_gap(uint32_t frames, uint32_t *chunk)
+{
+    for (uint32_t i = 0u; i < frames; i++) {
+        esp_err_t err = audio_push_frame(0, chunk);
+        if (err != ESP_OK) {
+            return err;
+        }
+    }
+    return ESP_OK;
+}
+
 static esp_err_t audio_tone_stream(uint32_t freq_hz, uint32_t on_ms, uint32_t gap_ms, uint32_t count)
 {
     if (s_tx == NULL) {
@@ -74,32 +113,19 @@ static esp_err_t audio_tone_stream(uint32_t freq_hz, uint32_t on_ms, uint32_t ga
     float phase = 0.0f;
     uint32_t chunk = 0u;
     for (uint32_t rep = 0u; rep < count; rep++) {
-        for (uint32_t i = 0u; i < on_frames; i++) {
-            int16_t sample = (int16_t)(AUDIO_AMPLITUDE * sinf(phase));
-            phase += phase_step;
-            if (phase >= two_pi) {
-                phase -= two_pi;
-            }
-            s_frames[chunk * 2] = sample;
-            s_frames[chunk * 2 + 1] = sample;
-            if (++chunk == AUDIO_FRAMES_PER_CHUNK) {
-                ESP_RETURN_ON_ERROR(audio_write_chunk(chunk), TAG, "i2s write");
-                chunk = 0u;
-            }
+        esp_err_t err = audio_emit_tone(on_frames, &phase, phase_step, two_pi, &chunk);
+        if (err != ESP_OK) {
+            return err;
         }
         if (rep + 1u < count) {
-            for (uint32_t i = 0u; i < gap_frames; i++) {
-                s_frames[chunk * 2] = 0;
-                s_frames[chunk * 2 + 1] = 0;
-                if (++chunk == AUDIO_FRAMES_PER_CHUNK) {
-                    ESP_RETURN_ON_ERROR(audio_write_chunk(chunk), TAG, "i2s write");
-                    chunk = 0u;
-                }
+            err = audio_emit_gap(gap_frames, &chunk);
+            if (err != ESP_OK) {
+                return err;
             }
         }
     }
     if (chunk > 0u) {
-        ESP_RETURN_ON_ERROR(audio_write_chunk(chunk), TAG, "i2s write");
+        return audio_write_chunk(chunk);
     }
     return ESP_OK;
 }

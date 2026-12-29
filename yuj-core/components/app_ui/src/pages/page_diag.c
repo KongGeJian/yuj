@@ -240,151 +240,199 @@ static void diag_cal_status(uint8_t dev, char *buf, size_t n)
     }
 }
 
-static uint8_t diag_collect_check(uint8_t dev, diag_kv_t *kv, uint8_t max)
+static uint8_t diag_collect_axes(uint8_t dev, const yjc_input_snapshot_t *in, diag_kv_t *kv, uint8_t max, bool in_ok,
+                                 const char *st)
 {
     uint8_t n = 0;
     char b[40];
+    uint16_t raw[YJC_AXIS_COUNT] = {0};
+    yjc_input_get_raw_axes(raw);
+    const bool sticks = (dev == DIAG_DEV_STICKS);
+    const uint8_t count = sticks ? 4u : 2u;
+    const uint8_t first = sticks ? 0u : (uint8_t)YJC_AXIS_KNOB_L;
+    for (uint8_t i = 0; i < count; i++) {
+        uint8_t ax = (uint8_t)(first + i);
+        if (in_ok) {
+            if (sticks) {
+                lv_snprintf(b, sizeof(b), "%+d/%u", in->axes[ax], (unsigned)raw[ax]);
+            } else {
+                lv_snprintf(b, sizeof(b), "%d/%u", in->axes[ax], (unsigned)raw[ax]);
+            }
+        } else {
+            lv_snprintf(b, sizeof(b), "--");
+        }
+        diag_kv_set(kv, &n, max, k_diag_axis_names[ax], b);
+    }
+    diag_kv_set(kv, &n, max, "状态", st);
+    return n;
+}
+
+static uint8_t diag_collect_switches(const yjc_input_snapshot_t *in, diag_kv_t *kv, uint8_t max, bool in_ok,
+                                     const char *st)
+{
+    uint8_t n = 0;
+    char b[40];
+    for (uint8_t i = 0; i < YJC_SWITCH_COUNT; i++) {
+        lv_snprintf(b, sizeof(b), "%s", in_ok ? switch_name(in->switches[i]) : "--");
+        char lb[16];
+        lv_snprintf(lb, sizeof(lb), "拨杆 %u", (unsigned)(i + 1u));
+        diag_kv_set(kv, &n, max, lb, b);
+    }
+    diag_kv_set(kv, &n, max, "状态", st);
+    return n;
+}
+
+static uint8_t diag_collect_rgb(diag_kv_t *kv, uint8_t max)
+{
+    uint8_t n = 0;
+    static const char *bri[YJC_LED_BRI_COUNT] = {"低", "中", "高"};
+    diag_kv_set(kv, &n, max, "测试色", s_diag_rgb_active ? k_diag_rgb_names[s_diag_rgb_idx] : "无");
+    diag_kv_set(kv, &n, max, "亮度", bri[s_led_bri < YJC_LED_BRI_COUNT ? s_led_bri : YJC_LED_BRI_MID]);
+    diag_kv_set(kv, &n, max, "状态", s_diag_rgb_active ? "测试中" : "未检测");
+    return n;
+}
+
+static uint8_t diag_collect_mpu(diag_kv_t *kv, uint8_t max)
+{
+    uint8_t n = 0;
+    char b[40];
+    lv_snprintf(b, sizeof(b), "0x%02X", s_diag_mpu_who);
+    diag_kv_set(kv, &n, max, "WHO_AM_I", b);
+    static const char *an[3] = {"ACC X", "ACC Y", "ACC Z"};
+    for (int i = 0; i < 3; i++) {
+        int v = s_diag_mpu_accel[i] - (s_diag_mpu_off_valid ? s_diag_mpu_off[i] : 0);
+        lv_snprintf(b, sizeof(b), "%d", v);
+        diag_kv_set(kv, &n, max, an[i], b);
+    }
+    diag_kv_set(kv, &n, max, "零偏", s_diag_mpu_off_valid ? "已校准" : "未校准");
+    diag_kv_set(kv, &n, max, "状态", s_diag_mpu_valid ? "正常" : "异常");
+    return n;
+}
+
+static uint8_t diag_collect_battery(const yjc_power_snapshot_t *pw, diag_kv_t *kv, uint8_t max, bool pw_ok)
+{
+    uint8_t n = 0;
+    char b[40];
+    if (pw_ok) {
+        lv_snprintf(b, sizeof(b), "%u mV", (unsigned)pw->mv);
+    } else {
+        lv_snprintf(b, sizeof(b), "--");
+    }
+    diag_kv_set(kv, &n, max, "电压", b);
+    if (pw_ok) {
+        lv_snprintf(b, sizeof(b), "%u%%", (unsigned)pw->level);
+    } else {
+        lv_snprintf(b, sizeof(b), "--");
+    }
+    diag_kv_set(kv, &n, max, "电量", b);
+    fmt_scale(b, sizeof(b), yjc_power_bat_cal_get());
+    diag_kv_set(kv, &n, max, "标定系数", b);
+    diag_kv_set(kv, &n, max, "校准状态", yjc_power_bat_cal_is_saved() ? "已校准" : "默认系数");
+    diag_kv_set(kv, &n, max, "状态", pw_ok ? (pw->critical ? "严重低电" : (pw->low ? "低电" : "正常")) : "异常");
+    return n;
+}
+
+static uint8_t diag_collect_charge(const yjc_power_snapshot_t *pw, diag_kv_t *kv, uint8_t max, bool pw_ok)
+{
+    uint8_t n = 0;
+    char b[40];
+    diag_kv_set(kv, &n, max, "状态", pw_ok ? charge_name(pw->charge) : "异常");
+    lv_snprintf(b, sizeof(b), "0x%02X", pw_ok ? pw->raw_status : 0u);
+    diag_kv_set(kv, &n, max, "原始 P1", b);
+    if (pw_ok) {
+        diag_kv_set(kv, &n, max, "CHRG", pw->chrg_low ? "低" : "高");
+        diag_kv_set(kv, &n, max, "IP LED", pw->ip_led_low ? "低" : "高");
+        diag_kv_set(kv, &n, max, "PG", pw->pg_low ? "低" : "高");
+    }
+    diag_kv_set(kv, &n, max, "检测", pw_ok ? "正常" : "异常");
+    return n;
+}
+
+static uint8_t diag_collect_nvs(diag_kv_t *kv, uint8_t max)
+{
+    uint8_t n = 0;
+    diag_kv_set(kv, &n, max, "只读检查",
+                !s_diag_nvs_read_valid ? "未检测" : (s_diag_nvs_read_err == ESP_OK ? "PASS" : "FAIL"));
+    diag_kv_set(kv, &n, max, "读写测试", !s_diag_nvs_tested ? "未测试" : (s_diag_nvs_err == ESP_OK ? "PASS" : "FAIL"));
+    diag_kv_set(kv, &n, max, "范围", "仅 selftest 命名空间");
+    return n;
+}
+
+static uint8_t diag_collect_tca(diag_kv_t *kv, uint8_t max)
+{
+    uint8_t n = 0;
+    diag_kv_set(kv, &n, max, "0x20 TCA1", s_diag_i2c_valid ? (s_diag_i2c.tca1_ack ? "ACK" : "NO ACK") : "未检测");
+    diag_kv_set(kv, &n, max, "0x21 TCA2", s_diag_i2c_valid ? (s_diag_i2c.tca2_ack ? "ACK" : "NO ACK") : "未检测");
+    diag_kv_set(kv, &n, max, "总线 I2C1", s_diag_i2c.i2c1_ok ? "正常" : "异常");
+    return n;
+}
+
+static uint8_t diag_collect_ads(diag_kv_t *kv, uint8_t max)
+{
+    uint8_t n = 0;
+    char b[40];
+    uint16_t raw[YJC_AXIS_COUNT] = {0};
+    yjc_input_get_raw_axes(raw);
+    diag_kv_set(kv, &n, max, "0x48 ADS7828", s_diag_i2c_valid ? (s_diag_i2c.ads7828_ack ? "ACK" : "NO ACK") : "未检测");
+    diag_kv_set(kv, &n, max, "总线 I2C0", s_diag_i2c.i2c0_ok ? "正常" : "异常");
+    for (uint8_t i = 0; i < YJC_AXIS_COUNT; i++) {
+        char lb[24];
+        lv_snprintf(lb, sizeof(lb), "%s 原码", k_diag_axis_names[i]);
+        lv_snprintf(b, sizeof(b), "%u", (unsigned)raw[i]);
+        diag_kv_set(kv, &n, max, lb, b);
+    }
+    return n;
+}
+
+static uint8_t diag_collect_rf(diag_kv_t *kv, uint8_t max, const char *st)
+{
+    uint8_t n = 0;
+    char b[40];
+    yjc_link_status_t lk = {0};
+    (void)yjc_link_status(&lk);
+    lv_snprintf(b, sizeof(b), "0x%02X", s_diag_rf_status);
+    diag_kv_set(kv, &n, max, "STATUS", b);
+    lv_snprintf(b, sizeof(b), "0x%02X", s_diag_rf_config);
+    diag_kv_set(kv, &n, max, "CONFIG", b);
+    diag_kv_set(kv, &n, max, "SPI", s_diag_rf_err == ESP_OK ? "正常" : "异常");
+    diag_kv_set(kv, &n, max, "链路", lk.up ? "在线" : "搜索");
+    diag_kv_set(kv, &n, max, "检测", st);
+    return n;
+}
+
+static uint8_t diag_collect_check(uint8_t dev, diag_kv_t *kv, uint8_t max)
+{
     yjc_input_snapshot_t in = {0};
     yjc_power_snapshot_t pw = {0};
     bool in_ok = yjc_input_snapshot(&in);
     bool pw_ok = yjc_power_snapshot(&pw);
-    diag_status_t st_enum = diag_device_status(dev);
-    const char *st = diag_status_str(st_enum);
+    const char *st = diag_status_str(diag_device_status(dev));
 
     switch (dev) {
-    case DIAG_DEV_STICKS: {
-        uint16_t raw[YJC_AXIS_COUNT] = {0};
-        yjc_input_get_raw_axes(raw);
-        for (uint8_t i = 0; i < 4; i++) {
-            if (in_ok) {
-                lv_snprintf(b, sizeof(b), "%+d/%u", in.axes[i], (unsigned)raw[i]);
-            } else {
-                lv_snprintf(b, sizeof(b), "--");
-            }
-            diag_kv_set(kv, &n, max, k_diag_axis_names[i], b);
-        }
-        diag_kv_set(kv, &n, max, "状态", st);
-        break;
-    }
-    case DIAG_DEV_KNOBS: {
-        uint16_t raw[YJC_AXIS_COUNT] = {0};
-        yjc_input_get_raw_axes(raw);
-        for (uint8_t i = 0; i < 2; i++) {
-            uint8_t ax = (uint8_t)(YJC_AXIS_KNOB_L + i);
-            if (in_ok) {
-                lv_snprintf(b, sizeof(b), "%d/%u", in.axes[ax], (unsigned)raw[ax]);
-            } else {
-                lv_snprintf(b, sizeof(b), "--");
-            }
-            diag_kv_set(kv, &n, max, k_diag_axis_names[ax], b);
-        }
-        diag_kv_set(kv, &n, max, "状态", st);
-        break;
-    }
+    case DIAG_DEV_STICKS:
+    case DIAG_DEV_KNOBS:
+        return diag_collect_axes(dev, &in, kv, max, in_ok, st);
     case DIAG_DEV_SWITCHES:
-        for (uint8_t i = 0; i < YJC_SWITCH_COUNT; i++) {
-            lv_snprintf(b, sizeof(b), "%s", in_ok ? switch_name(in.switches[i]) : "--");
-            char lb[16];
-            lv_snprintf(lb, sizeof(lb), "拨杆 %u", (unsigned)(i + 1u));
-            diag_kv_set(kv, &n, max, lb, b);
-        }
-        diag_kv_set(kv, &n, max, "状态", st);
-        break;
-    case DIAG_DEV_RGB: {
-        static const char *bri[YJC_LED_BRI_COUNT] = {"低", "中", "高"};
-        diag_kv_set(kv, &n, max, "测试色", s_diag_rgb_active ? k_diag_rgb_names[s_diag_rgb_idx] : "无");
-        diag_kv_set(kv, &n, max, "亮度", bri[s_led_bri < YJC_LED_BRI_COUNT ? s_led_bri : YJC_LED_BRI_MID]);
-        diag_kv_set(kv, &n, max, "状态", s_diag_rgb_active ? "测试中" : "未检测");
-        break;
-    }
-    case DIAG_DEV_SPEAKER:
-    case DIAG_DEV_MOTOR:
-        /* 参数化测试页由 diag_test_build 单独绘制 */
-        break;
-    case DIAG_DEV_MPU: {
-        lv_snprintf(b, sizeof(b), "0x%02X", s_diag_mpu_who);
-        diag_kv_set(kv, &n, max, "WHO_AM_I", b);
-        static const char *an[3] = {"ACC X", "ACC Y", "ACC Z"};
-        for (int i = 0; i < 3; i++) {
-            int v = s_diag_mpu_accel[i] - (s_diag_mpu_off_valid ? s_diag_mpu_off[i] : 0);
-            lv_snprintf(b, sizeof(b), "%d", v);
-            diag_kv_set(kv, &n, max, an[i], b);
-        }
-        diag_kv_set(kv, &n, max, "零偏", s_diag_mpu_off_valid ? "已校准" : "未校准");
-        diag_kv_set(kv, &n, max, "状态", s_diag_mpu_valid ? "正常" : "异常");
-        break;
-    }
+        return diag_collect_switches(&in, kv, max, in_ok, st);
+    case DIAG_DEV_RGB:
+        return diag_collect_rgb(kv, max);
+    case DIAG_DEV_MPU:
+        return diag_collect_mpu(kv, max);
     case DIAG_DEV_BATTERY:
-        if (pw_ok) {
-            lv_snprintf(b, sizeof(b), "%u mV", (unsigned)pw.mv);
-        } else {
-            lv_snprintf(b, sizeof(b), "--");
-        }
-        diag_kv_set(kv, &n, max, "电压", b);
-        if (pw_ok) {
-            lv_snprintf(b, sizeof(b), "%u%%", (unsigned)pw.level);
-        } else {
-            lv_snprintf(b, sizeof(b), "--");
-        }
-        diag_kv_set(kv, &n, max, "电量", b);
-        fmt_scale(b, sizeof(b), yjc_power_bat_cal_get());
-        diag_kv_set(kv, &n, max, "标定系数", b);
-        diag_kv_set(kv, &n, max, "校准状态", yjc_power_bat_cal_is_saved() ? "已校准" : "默认系数");
-        diag_kv_set(kv, &n, max, "状态", pw_ok ? (pw.critical ? "严重低电" : (pw.low ? "低电" : "正常")) : "异常");
-        break;
+        return diag_collect_battery(&pw, kv, max, pw_ok);
     case DIAG_DEV_CHARGE:
-        diag_kv_set(kv, &n, max, "状态", pw_ok ? charge_name(pw.charge) : "异常");
-        lv_snprintf(b, sizeof(b), "0x%02X", pw_ok ? pw.raw_status : 0u);
-        diag_kv_set(kv, &n, max, "原始 P1", b);
-        if (pw_ok) {
-            diag_kv_set(kv, &n, max, "CHRG", pw.chrg_low ? "低" : "高");
-            diag_kv_set(kv, &n, max, "IP LED", pw.ip_led_low ? "低" : "高");
-            diag_kv_set(kv, &n, max, "PG", pw.pg_low ? "低" : "高");
-        }
-        diag_kv_set(kv, &n, max, "检测", pw_ok ? "正常" : "异常");
-        break;
+        return diag_collect_charge(&pw, kv, max, pw_ok);
     case DIAG_DEV_NVS:
-        diag_kv_set(kv, &n, max, "只读检查",
-                    !s_diag_nvs_read_valid ? "未检测" : (s_diag_nvs_read_err == ESP_OK ? "PASS" : "FAIL"));
-        diag_kv_set(kv, &n, max, "读写测试",
-                    !s_diag_nvs_tested ? "未测试" : (s_diag_nvs_err == ESP_OK ? "PASS" : "FAIL"));
-        diag_kv_set(kv, &n, max, "范围", "仅 selftest 命名空间");
-        break;
+        return diag_collect_nvs(kv, max);
     case DIAG_DEV_TCA:
-        diag_kv_set(kv, &n, max, "0x20 TCA1", s_diag_i2c_valid ? (s_diag_i2c.tca1_ack ? "ACK" : "NO ACK") : "未检测");
-        diag_kv_set(kv, &n, max, "0x21 TCA2", s_diag_i2c_valid ? (s_diag_i2c.tca2_ack ? "ACK" : "NO ACK") : "未检测");
-        diag_kv_set(kv, &n, max, "总线 I2C1", s_diag_i2c.i2c1_ok ? "正常" : "异常");
-        break;
-    case DIAG_DEV_ADS: {
-        uint16_t raw[YJC_AXIS_COUNT] = {0};
-        yjc_input_get_raw_axes(raw);
-        diag_kv_set(kv, &n, max, "0x48 ADS7828",
-                    s_diag_i2c_valid ? (s_diag_i2c.ads7828_ack ? "ACK" : "NO ACK") : "未检测");
-        diag_kv_set(kv, &n, max, "总线 I2C0", s_diag_i2c.i2c0_ok ? "正常" : "异常");
-        for (uint8_t i = 0; i < YJC_AXIS_COUNT; i++) {
-            char lb[24];
-            lv_snprintf(lb, sizeof(lb), "%s 原码", k_diag_axis_names[i]);
-            lv_snprintf(b, sizeof(b), "%u", (unsigned)raw[i]);
-            diag_kv_set(kv, &n, max, lb, b);
-        }
-        break;
-    }
-    case DIAG_DEV_RF: {
-        yjc_link_status_t lk = {0};
-        (void)yjc_link_status(&lk);
-        lv_snprintf(b, sizeof(b), "0x%02X", s_diag_rf_status);
-        diag_kv_set(kv, &n, max, "STATUS", b);
-        lv_snprintf(b, sizeof(b), "0x%02X", s_diag_rf_config);
-        diag_kv_set(kv, &n, max, "CONFIG", b);
-        diag_kv_set(kv, &n, max, "SPI", s_diag_rf_err == ESP_OK ? "正常" : "异常");
-        diag_kv_set(kv, &n, max, "链路", lk.up ? "在线" : "搜索");
-        diag_kv_set(kv, &n, max, "检测", st);
-        break;
-    }
+        return diag_collect_tca(kv, max);
+    case DIAG_DEV_ADS:
+        return diag_collect_ads(kv, max);
+    case DIAG_DEV_RF:
+        return diag_collect_rf(kv, max, st);
     default:
-        break;
+        return 0;
     }
-    return n;
 }
 
 static lv_obj_t *diag_list_row(lv_obj_t *parent, int y, const char *label, diag_status_t st, bool sel)
@@ -595,83 +643,102 @@ static void diag_enter_cal(void)
     diag_rebuild();
 }
 
+static bool diag_list_key(uint8_t key_id)
+{
+    if (key_id == YJC_KEY_UP_ID || key_id == YJC_KEY_DOWN_ID) {
+        uint8_t old_sel = s_diag_sel;
+        s_diag_sel = (uint8_t)((s_diag_sel + (key_id == YJC_KEY_DOWN_ID ? 1u : DIAG_DEV_COUNT - 1u)) % DIAG_DEV_COUNT);
+        diag_list_set_sel(old_sel, s_diag_sel);
+    } else if (key_id == YJC_KEY_A_ID) {
+        s_diag_item = s_diag_sel;
+        s_diag_detail_sel = 0;
+        s_diag_nvs_tested = false;
+        s_diag_nvs_err = ESP_FAIL;
+        diag_probe_all();
+        s_diag_state = DIAG_STATE_DETAIL;
+        diag_rebuild();
+    } else if (key_id == YJC_KEY_B_ID) {
+        settings_page_exit_diag();
+    }
+    return true;
+}
+
+static bool diag_detail_key(uint8_t key_id)
+{
+    if ((key_id == YJC_KEY_UP_ID || key_id == YJC_KEY_DOWN_ID) && k_diag_devs[s_diag_item].calibratable) {
+        uint8_t old_sel = s_diag_detail_sel;
+        s_diag_detail_sel = (uint8_t)(s_diag_detail_sel ^ 1u);
+        diag_detail_set_sel(old_sel, s_diag_detail_sel);
+    } else if (key_id == YJC_KEY_A_ID) {
+        if (s_diag_detail_sel == 1u && k_diag_devs[s_diag_item].calibratable) {
+            diag_enter_cal();
+        } else {
+            diag_enter_check();
+        }
+    } else if (key_id == YJC_KEY_B_ID) {
+        s_diag_sel = s_diag_item;
+        diag_probe_all();
+        s_diag_state = DIAG_STATE_LIST;
+        diag_rebuild();
+    }
+    return true;
+}
+
+static bool diag_check_key(uint8_t key_id)
+{
+    if (s_diag_item == DIAG_DEV_MOTOR || s_diag_item == DIAG_DEV_SPEAKER) {
+        return diag_test_key(key_id, s_diag_item == DIAG_DEV_MOTOR);
+    }
+    if (key_id == YJC_KEY_B_ID) {
+        if (s_diag_item == DIAG_DEV_RGB) {
+            yjc_led_clear_test();
+            s_diag_rgb_active = false;
+        }
+        s_diag_state = DIAG_STATE_DETAIL;
+        s_diag_detail_sel = 0;
+        diag_rebuild();
+        return true;
+    }
+    if (key_id == YJC_KEY_A_ID) {
+        if (s_diag_item == DIAG_DEV_RGB) {
+            s_diag_rgb_idx = (uint8_t)((s_diag_rgb_idx + 1u) % 5u);
+            diag_rgb_apply();
+            diag_rebuild();
+        } else if (s_diag_item == DIAG_DEV_NVS) {
+            s_diag_nvs_err = yjc_diag_nvs_test(); /* 仅写 selftest 命名空间 */
+            s_diag_nvs_tested = true;
+            diag_rebuild();
+        }
+    }
+    return true;
+}
+
+static bool diag_display_key(uint8_t key_id)
+{
+    if (key_id == YJC_KEY_A_ID) {
+        diag_display_next();
+        diag_rebuild();
+    } else if (key_id == YJC_KEY_B_ID) {
+        s_diag_state = DIAG_STATE_DETAIL;
+        s_diag_detail_sel = 0;
+        diag_rebuild();
+    }
+    return true;
+}
+
 static bool diag_key(uint8_t key_id)
 {
     if (s_diag_state == DIAG_STATE_LIST) {
-        if (key_id == YJC_KEY_UP_ID || key_id == YJC_KEY_DOWN_ID) {
-            uint8_t old_sel = s_diag_sel;
-            s_diag_sel =
-                (uint8_t)((s_diag_sel + (key_id == YJC_KEY_DOWN_ID ? 1u : DIAG_DEV_COUNT - 1u)) % DIAG_DEV_COUNT);
-            diag_list_set_sel(old_sel, s_diag_sel);
-        } else if (key_id == YJC_KEY_A_ID) {
-            s_diag_item = s_diag_sel;
-            s_diag_detail_sel = 0;
-            s_diag_nvs_tested = false;
-            s_diag_nvs_err = ESP_FAIL;
-            diag_probe_all();
-            s_diag_state = DIAG_STATE_DETAIL;
-            diag_rebuild();
-        } else if (key_id == YJC_KEY_B_ID) {
-            settings_page_exit_diag();
-        }
-        return true;
+        return diag_list_key(key_id);
     }
     if (s_diag_state == DIAG_STATE_DETAIL) {
-        if ((key_id == YJC_KEY_UP_ID || key_id == YJC_KEY_DOWN_ID) && k_diag_devs[s_diag_item].calibratable) {
-            uint8_t old_sel = s_diag_detail_sel;
-            s_diag_detail_sel = (uint8_t)(s_diag_detail_sel ^ 1u);
-            diag_detail_set_sel(old_sel, s_diag_detail_sel);
-        } else if (key_id == YJC_KEY_A_ID) {
-            if (s_diag_detail_sel == 1u && k_diag_devs[s_diag_item].calibratable) {
-                diag_enter_cal();
-            } else {
-                diag_enter_check();
-            }
-        } else if (key_id == YJC_KEY_B_ID) {
-            s_diag_sel = s_diag_item;
-            diag_probe_all();
-            s_diag_state = DIAG_STATE_LIST;
-            diag_rebuild();
-        }
-        return true;
+        return diag_detail_key(key_id);
     }
     if (s_diag_state == DIAG_STATE_CHECK) {
-        if (s_diag_item == DIAG_DEV_MOTOR || s_diag_item == DIAG_DEV_SPEAKER) {
-            return diag_test_key(key_id, s_diag_item == DIAG_DEV_MOTOR);
-        }
-        if (key_id == YJC_KEY_B_ID) {
-            if (s_diag_item == DIAG_DEV_RGB) {
-                yjc_led_clear_test();
-                s_diag_rgb_active = false;
-            }
-            s_diag_state = DIAG_STATE_DETAIL;
-            s_diag_detail_sel = 0;
-            diag_rebuild();
-            return true;
-        }
-        if (key_id == YJC_KEY_A_ID) {
-            if (s_diag_item == DIAG_DEV_RGB) {
-                s_diag_rgb_idx = (uint8_t)((s_diag_rgb_idx + 1u) % 5u);
-                diag_rgb_apply();
-                diag_rebuild();
-            } else if (s_diag_item == DIAG_DEV_NVS) {
-                s_diag_nvs_err = yjc_diag_nvs_test(); /* 仅写 selftest 命名空间 */
-                s_diag_nvs_tested = true;
-                diag_rebuild();
-            }
-        }
-        return true;
+        return diag_check_key(key_id);
     }
     if (s_diag_state == DIAG_STATE_DISPLAY) {
-        if (key_id == YJC_KEY_A_ID) {
-            diag_display_next();
-            diag_rebuild();
-        } else if (key_id == YJC_KEY_B_ID) {
-            s_diag_state = DIAG_STATE_DETAIL;
-            s_diag_detail_sel = 0;
-            diag_rebuild();
-        }
-        return true;
+        return diag_display_key(key_id);
     }
     if (s_diag_state == DIAG_STATE_AXIS_CAL || s_diag_state == DIAG_STATE_BAT_CAL ||
         s_diag_state == DIAG_STATE_MPU_CAL) {
@@ -680,25 +747,28 @@ static bool diag_key(uint8_t key_id)
     return true;
 }
 
+static void diag_check_tick(uint32_t ms)
+{
+    if (ms - s_diag_last_ms < 150u) {
+        return;
+    }
+    s_diag_last_ms = ms;
+    if (s_diag_item == DIAG_DEV_MPU && ms - s_diag_slow_ms >= 500u) {
+        s_diag_slow_ms = ms;
+        diag_mpu_refresh();
+    } else if ((s_diag_item == DIAG_DEV_TCA || s_diag_item == DIAG_DEV_ADS || s_diag_item == DIAG_DEV_RF) &&
+               ms - s_diag_slow_ms >= 1000u) {
+        s_diag_slow_ms = ms;
+        diag_slow_refresh(s_diag_item);
+    }
+    diag_check_refresh();
+}
+
 static void diag_tick(void)
 {
     uint32_t ms = (uint32_t)(esp_timer_get_time() / 1000);
     if (s_diag_state == DIAG_STATE_CHECK) {
-        if (ms - s_diag_last_ms >= 150u) {
-            s_diag_last_ms = ms;
-            if (s_diag_item == DIAG_DEV_MPU) {
-                if (ms - s_diag_slow_ms >= 500u) {
-                    s_diag_slow_ms = ms;
-                    diag_mpu_refresh();
-                }
-            } else if (s_diag_item == DIAG_DEV_TCA || s_diag_item == DIAG_DEV_ADS || s_diag_item == DIAG_DEV_RF) {
-                if (ms - s_diag_slow_ms >= 1000u) {
-                    s_diag_slow_ms = ms;
-                    diag_slow_refresh(s_diag_item);
-                }
-            }
-            diag_check_refresh();
-        }
+        diag_check_tick(ms);
     } else if (s_diag_state == DIAG_STATE_KEYS) {
         diag_keys_tick();
     } else if (s_diag_state == DIAG_STATE_AXIS_CAL) {

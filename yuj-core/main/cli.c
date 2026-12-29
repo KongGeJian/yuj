@@ -260,6 +260,45 @@ static void cli_watch_tick(void)
     cli_link_print();
 }
 
+static void cli_handle_eol(char *line, size_t *len, bool *prev_cr, char c)
+{
+    /* CRLF 作为一次换行处理 */
+    if (c == '\n' && *prev_cr) {
+        *prev_cr = false;
+        return;
+    }
+    *prev_cr = (c == '\r');
+    cli_write_raw("\r\n");
+    line[*len] = '\0';
+    if (*len > 0u) {
+        cli_exec(line);
+        if (!s_link_watch) {
+            cli_write_raw("\r\n"); /* 命令输出后空一行再显示提示符 */
+        }
+    }
+    *len = 0u;
+    if (!s_link_watch) {
+        cli_write_raw("yjc> ");
+    }
+}
+
+static void cli_handle_edit(char c, char *line, size_t *len)
+{
+    if (is_cancel_key(c)) { /* Ctrl+X/Ctrl+C：取消当前输入行 */
+        *len = 0u;
+        cli_write_raw("\r\nyjc> ");
+    } else if (c == 0x7F || c == '\b') {
+        if (*len > 0u) {
+            (*len)--;
+            cli_write_raw("\b \b");
+        }
+    } else if (c >= 32 && c < 127 && *len < 127u) {
+        line[(*len)++] = c;
+        char echo[2] = {c, '\0'};
+        cli_write_raw(echo);
+    }
+}
+
 static void cli_task(void *arg)
 {
     (void)arg;
@@ -289,39 +328,10 @@ static void cli_task(void *arg)
             continue; /* 监视中忽略其他输入 */
         }
         if (c == '\r' || c == '\n') {
-            /* CRLF 作为一次换行处理 */
-            if (c == '\n' && prev_cr) {
-                prev_cr = false;
-                continue;
-            }
-            prev_cr = (c == '\r');
-            cli_write_raw("\r\n");
-            line[len] = '\0';
-            if (len > 0) {
-                cli_exec(line);
-                if (!s_link_watch) {
-                    cli_write_raw("\r\n"); /* 命令输出后空一行再显示提示符 */
-                }
-            }
-            len = 0;
-            if (!s_link_watch) {
-                cli_write_raw("yjc> ");
-            }
+            cli_handle_eol(line, &len, &prev_cr, c);
         } else {
             prev_cr = false;
-            if (is_cancel_key(c)) { /* Ctrl+X/Ctrl+C：取消当前输入行 */
-                len = 0;
-                cli_write_raw("\r\nyjc> ");
-            } else if (c == 0x7F || c == '\b') {
-                if (len > 0) {
-                    len--;
-                    cli_write_raw("\b \b");
-                }
-            } else if (c >= 32 && c < 127 && len < sizeof(line) - 1) {
-                line[len++] = c;
-                char echo[2] = {c, '\0'};
-                cli_write_raw(echo);
-            }
+            cli_handle_edit(c, line, &len);
         }
     }
 }
