@@ -19,7 +19,7 @@
 |---|---|---|
 | 主循环 `app_loop()`（后台，`App/Src/app.c`） | 喂 IWDG、PC13 1s 翻转、链路轮询（收帧/追信道/扫频）、调用 `yjr_cli_poll()` | 只做非实时任务；**failsafe 判定不依赖主循环健康** |
 | SysTick 1ms ISR | `HAL_IncTick` + `yjr_ms_now()`；failsafe 超时判定置标志（`yjr_link_tick_1ms`） | 只计数/置标志，不打印不阻塞 |
-| µs 时基 | DWT `CYCCNT`（72 cycles/µs），`yjr_us_now()` | 只做差值比较（32 位回绕安全） |
+| µs 时基 | DWT `CYCCNT`（72 cycles/µs）扩展的单调 64 位微秒，`yjr_us_now()` | 主循环高频累计周期差，避免 59.65s 截断回绕 |
 | nRF24 IRQ | 原型未接，轮询 STATUS；整机板可接 | 若启用：ISR 只置标志 |
 | USART1 RX ISR | CLI 接收：读 SR/DR 入 128B 环形缓冲（顺带清 ORE） | ISR 不打印、不阻塞；主循环取字符与回显 |
 

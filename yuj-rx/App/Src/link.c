@@ -33,7 +33,7 @@ static uint32_t s_win_frames;
 static uint32_t s_seed; /* 绑定后由 flashcfg 覆盖 */
 static uint8_t s_hop;   /* 最近一次收到的 hop */
 static bool s_synced;
-static uint32_t s_frame_us; /* 最近一帧到达时刻（t_rx），失步预测的绝对时间锚点 */
+static uint64_t s_frame_us; /* 最近一帧到达时刻（t_rx），失步预测的绝对时间锚点 */
 static bool s_bind_active;
 static bool s_bound;                      /* 当前 Flash 配置为有效绑定；未绑定不接收控制帧 */
 static yj_link_bind_state_t s_bind_state; /* 共享绑定状态枚举 */
@@ -46,7 +46,7 @@ static uint32_t s_pending_ms;
 
 static uint8_t s_armed_hop; /* 当前监听信道对应的 hop */
 static uint8_t s_sweep_idx; /* 0 = 未扫频；1..YJ_HOP_COUNT */
-static uint32_t s_sweep_until_us;
+static uint64_t s_sweep_until_us;
 
 /* ---- failsafe：ISR 判定（只写标志），主循环执行预设 ---- */
 static volatile uint32_t s_last_rx_ms;   /* 最近一次有效帧的 yjr_ms_now() */
@@ -354,7 +354,7 @@ static void handle_ctrl(const uint8_t *buf)
         s_stat.rx_bad++;
         return;
     }
-    uint32_t t_rx = yjr_us_now();
+    uint64_t t_rx = yjr_us_now();
     s_stat.rx_frames++;
     s_hop = f.hop;
     s_synced = true;
@@ -440,12 +440,12 @@ void yjr_link_poll(void)
         return;
     }
 
-    uint32_t now = yjr_us_now();
+    uint64_t now = yjr_us_now();
 
     /* 失步追帧：以最近一帧到达时刻为锚点，按绝对时间预测当前应守听的 hop。
      * 每拍从锚点直接计算，不逐拍累加，因此丢帧不会累积相位误差；收到新帧即重新锚定。 */
     if (s_synced) {
-        uint32_t elapsed = now - s_frame_us;
+        uint64_t elapsed = now - s_frame_us;
         if (elapsed < YJR_RESYNC_MAX_US) {
             uint32_t n = 1u;
             if (elapsed >= YJR_MISS_GUARD_US) {
@@ -468,7 +468,7 @@ void yjr_link_poll(void)
     if (s_sweep_idx == 0u) {
         s_sweep_idx = 1u;
     }
-    if ((int32_t)(now - s_sweep_until_us) < 0) {
+    if (now < s_sweep_until_us) {
         return; /* 本信道窗口未到 */
     }
     uint8_t ch = (uint8_t)(YJ_HOP_BASE + ((s_sweep_idx - 1u) % YJ_HOP_COUNT));

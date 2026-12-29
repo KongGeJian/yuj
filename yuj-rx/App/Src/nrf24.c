@@ -165,7 +165,7 @@ bool yjr_nrf24_send(const uint8_t *buf, uint8_t len, uint32_t timeout_us)
     }
     NRF_CE_LOW();
 
-    uint32_t t0 = yjr_us_now();
+    uint64_t t0 = yjr_us_now();
     while ((yjr_us_now() - t0) < timeout_us) {
         uint8_t st = yjr_nrf24_status();
         if (st & NRF_ST_TX_DS) {
