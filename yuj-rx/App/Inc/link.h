@@ -10,15 +10,18 @@ typedef struct {
     uint32_t rx_frames;
     uint16_t rx_bad;
     uint8_t last_hop;
-    uint8_t channel;   /* 当前工作信道（nRF24 RF_CH） */
-    uint8_t lq_up;     /* 本端 1s 收帧率（上行 LQ，0–100） */
-    uint32_t hb_tx;    /* 心跳发送成功次数 */
-    uint16_t hb_bad;   /* 心跳发送失败次数 */
-    uint16_t cfg_fail; /* CFG 预设变更但 Flash 擦写失败次数 */
-    uint8_t bind;      /* 绑定状态：0 unbound / 1 running / 2 bound / 3 timeout / 4 error */
+    uint8_t channel;           /* 当前工作信道（nRF24 RF_CH） */
+    uint8_t lq_up;             /* 本端 1s 收帧率（上行 LQ，0–100） */
+    uint32_t hb_tx;            /* 心跳发送成功次数 */
+    uint16_t hb_bad;           /* 心跳发送失败次数 */
+    uint16_t cfg_fail;         /* CFG 预设变更但 Flash 擦写失败次数 */
+    yj_link_bind_state_t bind; /* 绑定状态（共享枚举） */
 } yjr_link_stat_t;
 
 void yjr_link_init(void);
+
+/** 解除绑定：清除 Flash 中的 bound/地址/种子并回到未绑定/INIT 状态（保留 failsafe 预设）。 */
+void yjr_link_unbind(void);
 
 /** 应用 flashcfg 中的绑定地址/种子：重配射频（hop0 信道 + RX_PW）、清同步/failsafe 状态、
  *  关 PWM 输出门控（INIT 行为）、布防 hop0。上电（未绑定）或绑定成功后调用。 */

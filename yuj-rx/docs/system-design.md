@@ -43,7 +43,7 @@
 | failsafe 执行（接收机侧） | 500ms（可配）无有效帧 → 逐通道预设值；**SysTick 1ms 置 failsafe 标志，主循环应用预设** | **P5 实现** |
 | flash 配置 | 绑定地址+跳频种子+failsafe 配置持久化 | **P5 实现** |
 | 链路 LED（LINK） | 接收机侧 failsafe 映射：LINKED=常亮、FAILSAFE=双闪（颜色/频率语义见 [pcb §3.2](../../docs/pcb.md)） | 原型**无 LINK LED**（PC13 1s 心跳代替）；LINK 属整机板，P3–P5 不落地 |
-| 绑定键 | 上电 5s 内按住进配对（law §6 术语）；**绑定模式 30s 无 REQUEST 自动退出**（回正常链路，沿用 flashcfg 现有绑定） | PB11 已预留（按下接地，内部上拉），P5 起使用；整机板独立按键见 pcb.md §3.2，随 rx 整机板落地 |
+| 绑定键 | 上电 5s 内按住进配对（law §6 术语）；**绑定模式 30s 无 REQUEST 自动退出**；**任意时刻长按 PB11 ≥10s 解除绑定**（清 bound/addr/seed，回 INIT 不输出，保留 failsafe 预设） | PB11 已预留（按下接地，内部上拉），P5 起使用；整机板独立按键见 pcb.md §3.2，随 rx 整机板落地 |
 | 串口×2 | 原型 UART1 串口调试 CLI（PA9/PA10）；整机板 UART1 飞控、UART2 GPS/遥测扩展（[pcb §3.3](../../docs/pcb.md)） | UART1 已实现；UART2 属整机板，P3–P5 原型不启用（PA2/PA3 原型为 PWM CH3/CH4） |
 
 > **原型 vs 整机板**：P3–P5 链路验证在面包板原型（Blue Pill + E01）上完成，只有 **UART1 调试口、PC13 心跳 LED、PB11 绑定键（预留）**。PWR/LINK LED、整机板独立按键、UART2 均属[接收机整机板](../../docs/pcb.md)设计；阶段一仅面包板原型（[PRD §3](../../docs/prd/PRD-stage-1.md)），这些随 rx 整机板开发落地。
@@ -58,7 +58,7 @@ INIT ──有效帧──▶ LINKED ──500ms 无有效帧──▶ FAILSAFE
 
 | 状态 | 进入条件 | PWM 输出 | LINK（整机板） |
 |---|---|---|---|
-| INIT | 上电/复位，未收到有效帧 | **不输出** | 慢闪（搜寻） |
+| INIT | 上电/复位，未绑定或未收到有效帧 | **不输出**（不接收控制帧） | 慢闪（搜寻） |
 | LINKED | 收到有效帧 | 按帧更新 | 常亮 |
 | FAILSAFE | LINKED 后 500ms（可配）无有效帧 | 逐通道预设值 | 双闪 |
 

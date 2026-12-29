@@ -72,8 +72,7 @@ static axis_cal_t s_cal[YJC_AXIS_COUNT] = {
 static portMUX_TYPE s_cal_mux = portMUX_INITIALIZER_UNLOCKED;
 
 /*
- * 零点采集控制：UI 只投递请求（原子），采样任务独占累计与收敛。
- * 上电自动采集两次 init 不可重复触发，故请求只在首次 init 投递。
+ * 零点采集控制：仅手动校准向导投递请求（原子），采样任务独占累计与收敛。
  */
 static atomic_bool s_zero_req;
 static atomic_bool s_zero_cancel;
@@ -741,9 +740,7 @@ esp_err_t yjc_input_service_init(void)
     atomic_store(&s_healthy, true);
     atomic_store(&s_started, false);
     s_task = NULL;
-    (void)yjc_input_calib_load(); /* 载入 NVS cfg/calN（端点/零点），再启动上电零点采集 */
-    /* 上电自动零点采集；仅首次 init 投递，重复 init 不得重启采集 */
-    yjc_input_calib_start_zero(AXIS_ZERO_CAPTURE_MS);
+    (void)yjc_input_calib_load(); /* 载入 NVS cfg/calN（端点/零点）；无记录时用默认值，由用户手动校准 */
     s_inited = true;
     return ESP_OK;
 }

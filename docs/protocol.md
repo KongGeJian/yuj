@@ -72,17 +72,17 @@ sequenceDiagram
 
 - CFG 无 ACK，靠幂等保存；发送失败保持 pending，下一拍重试；rx 写 Flash 失败 `cfg_fail++` 并沿用旧预设。
 
-### 1.4 BIND 绑定握手（固定信道 0 / 地址 `YBND!`）
+### 1.4 BIND 绑定握手（固定信道 0 / 地址 `#YUJ#`）
 
 ```mermaid
 sequenceDiagram
     autonumber
     participant C as 遥控端(主站)
     participant R as 接收机(从站)
-    Note over R: 上电 5s 内按 PB11 进入<br/>ch=0，30s 无请求退出
+    Note over R: 上电 5s 内按 PB11 进入 ch=0<br/>30s 无请求退出；运行中长按 PB11≥10s 解绑
     Note over C: 菜单发起，暂停 4ms 控制拍
     loop 最多 5 轮（轮间 1s），每轮最多 40 次尝试
-        C->>R: BIND REQUEST（旧/默认 addr + 随机新 seed）
+        C->>R: BIND REQUEST（随机新 5B addr + 随机新 seed）
         R->>R: 保存 addr/seed 到 Flash（失败不 ACK）
         R-->>C: BIND ACCEPT（原样回传 addr/seed）
     end
@@ -107,6 +107,8 @@ flowchart LR
     PRED -->|超过 400ms 无有效帧| SW
 ```
 
+- **未绑定态不建链**：core 当前模型无绑定不发 CTRL/CFG；rx 无有效绑定配置不接收控制帧、不输出，仅允许 BIND 握手配对。绑定成功后两端使用随机 5B 地址 + 随机 seed 进入上述链路。
+
 ## 2. 帧格式
 
 **统一模型**：每帧首字节的高 4bit 是帧类型，低 4bit 随类型定义；多字节整数一律小端；11bit 通道类字段为 **LSB-first 连续位流**。协议 v2 共 4 种帧类型，覆盖控制、遥测、配置、绑定四类交互：
@@ -129,7 +131,7 @@ flowchart LR
 | 偏移 | 字段 | 说明 |
 |---|---|---|
 | 0 | type(高4bit) + flags(低4bit) | type=1；flags：bit0 低电 / bit1 严重低电 / bit2 输入过期 |
-| 1 | hop_count | 8bit 循环 |
+| 1 | hop_count | 跳频拍号（跳频帧序号）。8bit 循环 |
 | 2–18 | channels 12×11bit | 值 = 通道(-1000..+1000) + 1000 → 0..2000；**LSB-first 连续位流**，ch0 起自 bit0 |
 | 19–24 | cmd | 0–6B，按帧类型解释；无命令时帧长 19 |
 
@@ -173,7 +175,7 @@ flowchart LR
 | 6–9 | seed | 跳频种子，uint32 小端 |
 | 10–18 | 预留 | 固定补 0 |
 
-> 绑定期固定 `YJ_LINK_BIND_CH`（=0）与 `YJ_LINK_BIND_ADDR`（0x59 42 4E 44 21）。
+> 绑定期固定 `YJ_LINK_BIND_CH`（=0）与 `YJ_LINK_BIND_ADDR`（`#YUJ#` = 0x23 59 55 4A 23）。
 
 ## 3. 跳频（FHSS）
 
@@ -206,4 +208,5 @@ nRF24L01+ **无真 RSSI 寄存器**（仅 1bit "-64dBm 以上"标志），因此
 |---|---|
 | 流程 | 遥控端菜单发起 → 固定信道+固定地址广播 → 接收机**上电 5s 内按住绑定键** → 交换设备地址+跳频种子 → 各自存 Flash |
 | 绑定表 | 遥控端存「模型 ↔ 接收机」，切模型自动对应对端，**一控多机** |
-| 硬件 | 接收机独立绑定键（PCB 已预留） |
+| 硬件 | 接收机独立绑定键（PCB 已预留）：上电 5s 内按进入绑定；任意时刻长按 ≥10s 解除绑定 |
+| 边界规则 | rx 任意时刻最多保存 1 个绑定（解绑/重绑后旧绑定立即失效）；core 每个模型最多保存 1 个 rx 绑定（解绑/重绑后旧绑定失效，旧模型记录不自动清理）；未绑定两端不建立正常链路 |

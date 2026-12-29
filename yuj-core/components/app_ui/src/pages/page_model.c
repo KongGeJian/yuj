@@ -30,7 +30,7 @@ static uint8_t model_settings_row_count(void)
         return 7u;
     }
     if (s_ms_tab == 3u) {
-        return 6u;
+        return 4u;
     }
     return 2u;
 }
@@ -85,9 +85,21 @@ static void model_settings_build(lv_obj_t *parent)
         yjc_link_status_t lk;
         bool bound = yjc_model_binding_get(yjc_model_current_index(), &b);
         (void)yjc_link_status(&lk);
-        static const char *bn[5] = {"未绑定", "绑定中", "已绑定", "超时", "错误"};
+        const bool running = (lk.bind == YJ_LINK_BIND_RUNNING);
+        char btxt[24] = "未绑定";
+        if (running) {
+            uint8_t rd = lk.bind_round ? lk.bind_round : 1u;
+            if (rd > YJC_LINK_BIND_ROUNDS) {
+                rd = YJC_LINK_BIND_ROUNDS;
+            }
+            lv_snprintf(btxt, sizeof(btxt), "绑定中 %u/%u", (unsigned)rd, (unsigned)YJC_LINK_BIND_ROUNDS);
+        } else if (lk.bind == YJ_LINK_BIND_TIMEOUT || lk.bind == YJ_LINK_BIND_ERROR) {
+            lv_snprintf(btxt, sizeof(btxt), "绑定失败");
+        } else if (bound) {
+            lv_snprintf(btxt, sizeof(btxt), "已绑定");
+        }
         lv_snprintf(labels[n], 40, "绑定状态");
-        lv_snprintf(values[n++], 24, "%s", bound ? "已绑定" : "未绑定");
+        lv_snprintf(values[n++], 24, "%s", btxt);
         lv_snprintf(labels[n], 40, "设备地址");
         if (bound) {
             lv_snprintf(values[n++], 24, "%02X %02X %02X %02X %02X", (unsigned)b.addr[0], (unsigned)b.addr[1],
@@ -101,12 +113,8 @@ static void model_settings_build(lv_obj_t *parent)
         } else {
             lv_snprintf(values[n++], 24, "--");
         }
-        lv_snprintf(labels[n], 40, "绑定进程");
-        lv_snprintf(values[n++], 24, "%s", bn[lk.bind < 5u ? lk.bind : 0u]);
-        lv_snprintf(labels[n], 40, "发起绑定");
-        lv_snprintf(values[n++], 24, "A 执行");
-        lv_snprintf(labels[n], 40, "解除绑定");
-        lv_snprintf(values[n++], 24, "%s", bound ? "A 执行" : "--");
+        lv_snprintf(labels[n], 40, "绑定操作");
+        lv_snprintf(values[n++], 24, "%s", running ? "绑定中..." : (bound ? "解除绑定" : "发起绑定"));
     }
     s_l2_row_count = n;
     if (s_model_sel >= n) {
@@ -431,13 +439,17 @@ static bool model_settings_key(uint8_t key_id)
     }
     if (key_id == YJC_KEY_A_ID) {
         if (s_ms_tab == 3u) {
-            if (s_model_sel == 4u) {
-                if (yjc_link_bind_start() == ESP_OK) {
-                    log_add("操作: 发起绑定");
-                }
-            } else if (s_model_sel == 5u) {
-                if (yjc_model_binding_clear(yjc_model_current_index()) == ESP_OK) {
-                    log_add("操作: 解除绑定");
+            if (s_model_sel == 3u) {
+                yjc_link_status_t lks;
+                (void)yjc_link_status(&lks);
+                if (lks.bind != YJ_LINK_BIND_RUNNING) {
+                    if (yjc_model_binding_get(yjc_model_current_index(), NULL)) {
+                        if (yjc_model_binding_clear(yjc_model_current_index()) == ESP_OK) {
+                            log_add("操作: 解除绑定");
+                        }
+                    } else if (yjc_link_bind_start() == ESP_OK) {
+                        log_add("操作: 发起绑定");
+                    }
                 }
             }
             model_page_build();

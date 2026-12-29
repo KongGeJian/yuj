@@ -32,9 +32,10 @@ static uint8_t s_hop;                          /* 最近一次收到的 hop */
 static bool s_synced;
 static uint32_t s_frame_us; /* 最近一帧到达时刻（t_rx），失步预测的绝对时间锚点 */
 static bool s_bind_active;
-static uint8_t s_bind_state;     /* 与 core bind 枚举同义：0..4 */
-static uint32_t s_bind_start_ms; /* 进入绑定模式的 yjr_ms_now() */
-static uint32_t s_bind_ack_ms;   /* 首次 ACCEPT 成功发送的 yjr_ms_now()；0 = 尚未应答 */
+static bool s_bound;                      /* 当前 Flash 配置为有效绑定；未绑定不接收控制帧 */
+static yj_link_bind_state_t s_bind_state; /* 共享绑定状态枚举 */
+static uint32_t s_bind_start_ms;          /* 进入绑定模式的 yjr_ms_now() */
+static uint32_t s_bind_ack_ms;            /* 首次 ACCEPT 成功发送的 yjr_ms_now()；0 = 尚未应答 */
 
 static uint8_t s_armed_hop; /* 当前监听信道对应的 hop */
 static uint8_t s_sweep_idx; /* 0 = 未扫频；1..YJ_HOP_COUNT */
@@ -82,6 +83,7 @@ void yjr_link_init(void)
     s_last_rx_ms = 0u;
     s_frame_us = 0u;
     s_bind_active = false;
+    s_bound = false;
     s_bind_state = (yjr_flashcfg_from_flash() && yjr_flashcfg()->bound != 0u) ? YJ_LINK_BIND_OK : YJ_LINK_BIND_IDLE;
     s_bind_start_ms = 0u;
     s_bind_ack_ms = 0u;
@@ -99,6 +101,7 @@ void yjr_link_apply_cfg(void)
 {
     yjr_cfg_t *cfg = yjr_flashcfg();
     s_seed = cfg->seed;
+    s_bound = cfg->bound != 0u;
     s_bind_active = false;
     s_bind_ack_ms = 0u;
     yjr_nrf24_config(cfg->addr, yj_hop_channel(cfg->seed, 0u));
@@ -120,6 +123,27 @@ void yjr_link_apply_cfg(void)
     yjr_pwm_enable(false);
     s_pwm_enabled = false;
     rx_arm(yj_hop_channel(s_seed, s_armed_hop));
+}
+
+void yjr_link_unbind(void)
+{
+    if (!s_bound && !s_bind_active) {
+        return;
+    }
+    static const uint8_t default_addr[5] = YJ_LINK_ADDR;
+    yjr_cfg_t *cfg = yjr_flashcfg();
+    bool changed = (cfg->bound != 0u);
+    memcpy(cfg->addr, default_addr, sizeof cfg->addr);
+    cfg->seed = YJ_LINK_SEED_DEFAULT;
+    cfg->bound = 0u;
+    if (changed && !yjr_flashcfg_save()) {
+        s_stat.cfg_fail++;
+    }
+    s_bound = false;
+    s_bind_active = false;
+    s_bind_ack_ms = 0u;
+    s_bind_state = YJ_LINK_BIND_IDLE;
+    yjr_link_apply_cfg(); /* 清同步/failsafe，关闭 PWM 输出门控 */
 }
 
 bool yjr_bind_enter(void)
@@ -387,6 +411,9 @@ static void handle_cfg(const uint8_t *buf)
 
 void yjr_link_poll(void)
 {
+    if (!s_bound) {
+        return; /* 未绑定态不接收控制帧/不输出，只能通过 PB11 绑定 */
+    }
     uint8_t buf[YJ_LINK_CTRL_WIDTH];
     if (yjr_nrf24_get_payload(buf, sizeof(buf))) {
         uint8_t type = yj_frame_type(buf, sizeof(buf));

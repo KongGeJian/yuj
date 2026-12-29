@@ -118,4 +118,4 @@ pwm gate: off (CCER output gate)
 - 台架验证：`pwm gate on` → 8 路 20ms/50Hz；`pwm ch all 1000` / `1500` / `2000` 分别测 1/1.5/2ms；`pwm ch 5 1200` → PB6 1.2ms；测完请 `pwm gate off` 恢复 INIT；
 - **勿接电调/舵机**做门控测试；
 - `link` / `link watch` 只读统计，不改变链路/绑定状态；
-- 相关：上电/绑定/failsafe 行为见 [system-design.md](system-design.md)；双板联调步骤与日志字段见 [link-test.md](../../docs/link-test.md)。
+- 相关：上电/绑定/failsafe 行为见 [system-design.md](system-design.md)；双板联调步骤见 [联调操作手册.md](../../docs/联调操作手册.md)。

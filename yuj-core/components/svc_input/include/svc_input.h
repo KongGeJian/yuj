@@ -72,12 +72,12 @@ void yjc_input_get_raw_axes(uint16_t out[YJC_AXIS_COUNT]);
 bool yjc_input_healthy(void);
 
 /**
- * 校准（零点/行程）：上电自动 ZERO_CAPTURE 2s（期间轴输出 0）；运行中零点一阶低通慢跟踪。
- * 端点范围默认 0/4095，由 UI 校准向导写入。
+ * 校准（零点/行程）：上电直接使用 NVS 已存校准（无记录用默认零点/行程），不做上电自动定零；
+ * 手动校准向导按需采集零点与两端行程；运行中零点一阶低通慢跟踪缓漂。
  * 拨杆位映射：LEV1=P0_0/1、LEV2=P0_2/3、LEV3=P0_4/5、LEV4=P0_6/7（成对 2i/2i+1）；
  * 方向极性待实物确认，解码表后续配置化。
  */
-void yjc_input_calib_start_zero(uint32_t duration_ms);
+void yjc_input_calib_start_zero(uint32_t duration_ms); /* 手动/向导：强制采新零点 */
 void yjc_input_calib_cancel_zero(void);
 bool yjc_input_calib_zero_done(void);
 void yjc_input_calib_set_axis_range(uint8_t axis, int16_t min_raw, int16_t max_raw);

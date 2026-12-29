@@ -290,7 +290,7 @@ static int test_cfg_reject(void)
 
 static int test_bind_roundtrip(void)
 {
-    const uint8_t addr[5] = {0x59, 0x42, 0x4E, 0x44, 0x21};
+    const uint8_t addr[5] = {0x23, 0x59, 0x55, 0x4A, 0x23}; /* "#YUJ#" */
     const uint8_t msgs[2] = {YJ_BIND_MSG_REQUEST, YJ_BIND_MSG_ACCEPT};
 
     for (unsigned m = 0; m < 2u; m++) {

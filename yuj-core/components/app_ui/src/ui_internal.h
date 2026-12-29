@@ -40,7 +40,7 @@ typedef enum { MODE_MAIN_A = 0, MODE_MAIN_B, MODE_DEBUG, MODE_MENU, MODE_LEVEL2 
 
 #define MENU_PAGES     5
 #define FAULT_LOG_CAP  16
-#define UI_HINT_MAIN_A "A 绑定  Menu 菜单  View 切换"
+#define UI_HINT_MAIN_A "Menu 菜单  View 切换"
 #define UI_HINT_MAIN   "Menu 菜单    View 主页切换"
 
 /* ---- 设备检测公共类型（诊断模块对外） ---- */

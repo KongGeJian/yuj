@@ -3,6 +3,8 @@
 #include <stdbool.h>
 #include <stdio.h>
 
+#define YJR_UNBIND_HOLD_MS 10000u
+
 #include "cli.h"
 #include "flashcfg.h"
 #include "iwdg.h"
@@ -18,6 +20,9 @@ static const char *TAG = "yjr";
 
 static uint32_t s_last_lq;
 static uint32_t s_last_led;
+static bool s_key_down;
+static bool s_key_unbind_fired;
+static uint32_t s_key_down_ms;
 
 void app_init(void)
 {
@@ -68,6 +73,22 @@ void app_loop(void)
         }
     }
     uint32_t now = yjr_ms_now();
+    /* 任意时刻长按 PB11 ≥10s：解除绑定并回未绑定/INIT */
+    bool key_down = (HAL_GPIO_ReadPin(KEY_GPIO_Port, KEY_Pin) == GPIO_PIN_RESET);
+    if (key_down) {
+        if (!s_key_down) {
+            s_key_down = true;
+            s_key_unbind_fired = false;
+            s_key_down_ms = now;
+        } else if (!s_key_unbind_fired && (now - s_key_down_ms) >= YJR_UNBIND_HOLD_MS) {
+            s_key_unbind_fired = true;
+            yjr_link_unbind();
+            LOGI(TAG, "PB11 long press: binding cleared");
+        }
+    } else {
+        s_key_down = false;
+        s_key_unbind_fired = false;
+    }
     if (now - s_last_lq >= 1000u) {
         s_last_lq = now;
         yjr_link_tick_1s(s_last_lq);

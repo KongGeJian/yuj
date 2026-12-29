@@ -500,16 +500,7 @@ void ui_pages_key(uint8_t key_id, int event_id)
     }
     switch (s_mode) {
     case MODE_MAIN_A:
-        if (key_id == YJC_KEY_A_ID) {
-            /* A 页手动绑定：未在进行中则发起（最多 YJC_LINK_BIND_ROUNDS 轮，rx 需按住 PB11） */
-            yjc_link_status_t lks;
-            if (yjc_link_status(&lks) == ESP_OK && lks.bind != YJ_LINK_BIND_RUNNING) {
-                if (yjc_link_bind_start() == ESP_OK) {
-                    log_add("操作: 发起绑定");
-                }
-            }
-            ui_hint_show(UI_HINT_MAIN_A);
-        } else if (key_id == YJC_KEY_VIEW_ID) {
+        if (key_id == YJC_KEY_VIEW_ID) {
             show_mode(MODE_MAIN_B);
             ui_hint_show(UI_HINT_MAIN);
         }

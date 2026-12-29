@@ -90,9 +90,14 @@ static void sync_peer_from_current(void)
 static bool bind_cycle(void)
 {
     static const uint8_t bind_addr[5] = YJ_LINK_BIND_ADDR;
+    static const uint8_t default_addr[5] = YJ_LINK_ADDR;
     yj_bind_frame_t req = {.msg = YJ_BIND_MSG_REQUEST};
-    memcpy(req.addr, s_peer_addr, sizeof(req.addr));
-    req.seed = esp_random(); /* 每次绑定用新种子，换代后跳频序列不重复 */
+    /* 每次绑定生成随机 5B 设备地址 + 跳频种子：与未绑定/默认参数、其他已绑定接收机彻底隔离 */
+    do {
+        esp_fill_random(req.addr, sizeof req.addr);
+    } while (memcmp(req.addr, bind_addr, YJ_LINK_ADDR_LEN) == 0 ||
+             memcmp(req.addr, default_addr, YJ_LINK_ADDR_LEN) == 0);
+    req.seed = esp_random(); /* 换代后跳频序列不重复 */
 
     uint8_t out[YJ_BIND_LEN];
     if (yj_bind_encode(out, sizeof(out), &req) != YJ_BIND_LEN ||
@@ -129,6 +134,7 @@ static void link_task(void *arg)
     (void)arg;
     yjc_link_status_t st = {0};
     uint8_t hop = 0;
+    bool was_up = false;
     TickType_t next = xTaskGetTickCount();
 
     for (;;) {
@@ -136,6 +142,7 @@ static void link_task(void *arg)
         if (s_bind_state == YJ_LINK_BIND_RUNNING) {
             s_failsafe_pending = false;
             s_failsafe_pushed = false;
+            was_up = false; /* 主动绑定不属于意外断链，不触发断链反馈 */
             publish_bind(); /* 覆盖启动绑定瞬间可能刚发布的 up=true 快照 */
             while (s_bind_round <= YJC_LINK_BIND_ROUNDS) {
                 (void)bind_cycle(); /* 成功 → OK；编码/射频/保存失败 → ERROR；无应答 → TIMEOUT */
@@ -205,112 +212,114 @@ static void link_task(void *arg)
 
         vTaskDelayUntil(&next, pdMS_TO_TICKS(4));
 
-        uint8_t ch = yj_hop_channel(s_peer_seed, hop);
+        if (s_bind_valid) {
+            uint8_t ch = yj_hop_channel(s_peer_seed, hop);
 
-        if (s_failsafe_pending) {
-            /* CFG 落在接收机驻留当前 hop 的窗口：本拍发 CFG，随后 hop 照常前移；
-             * 接收机处理 CFG 后追到 hop+1，下拍控制帧与之对齐（发射失败保持 pending，下拍重试） */
-            yj_cfg_frame_t cfg = {.seq = 1u};
-            const yjc_model_t *m = yjc_model_current();
-            for (unsigned i = 0; i < YJ_CH_COUNT; i++) {
-                uint16_t us = (i < YJC_MODEL_CHANNELS) ? m->failsafe_us[i] : 1500u;
-                if (us < 1000u) {
-                    us = 1000u;
-                }
-                if (us > 2000u) {
-                    us = 2000u;
-                }
-                cfg.us[i] = us;
-            }
-            uint8_t cfg_buf[YJ_CFG_LEN];
-            size_t n = yj_cfg_encode(cfg_buf, sizeof(cfg_buf), &cfg);
-            if (radio_set_channel(ch) == ESP_OK) {
-                st.channel = ch;
-            } else {
-                st.tx_bad++;
-            }
-            if (n == YJ_CFG_LEN && radio_tx(cfg_buf, (uint8_t)n) == ESP_OK) {
-                s_failsafe_pending = false;
-                s_failsafe_pushed = true;
-                st.tx++;
-            } else {
-                st.tx_bad++; /* 保持 pending，下一拍重试 */
-            }
-        } else {
-            /* 输入取自 svc_input 快照 + svc_model 映射（输入服务自持 4ms 节拍） */
-            uint16_t us[YJC_MODEL_CHANNELS] = {0};
-            bool in_ok = yjc_model_apply_channels(us);
-
-            yj_ctrl_frame_t f;
-            memset(&f, 0, sizeof(f));
-            f.type = YJ_TYPE_CTRL;
-            f.hop = hop;
-            if (!in_ok) {
-                /* 输入不可用：通道保持中性(0)，置 STALE 提示接收机 */
-                f.flags |= YJ_CTRL_INPUT_STALE;
-            }
-            yjc_power_snapshot_t pw;
-            if (yjc_power_snapshot(&pw)) {
-                if (pw.low) {
-                    f.flags |= YJ_CTRL_BATT_LOW;
-                }
-                if (pw.critical) {
-                    f.flags |= YJ_CTRL_BATT_CRIT;
-                }
-            }
-            if (in_ok) {
-                for (unsigned i = 0; i < YJ_CH_COUNT && i < YJC_MODEL_CHANNELS; i++) {
-                    int32_t v = ((int32_t)us[i] - 1500) * 2; /* 1000–2000µs → -1000..+1000 */
-                    if (v > YJ_CH_RAW_MAX) {
-                        v = YJ_CH_RAW_MAX;
+            if (s_failsafe_pending) {
+                /* CFG 落在接收机驻留当前 hop 的窗口：本拍发 CFG，随后 hop 照常前移；
+                 * 接收机处理 CFG 后追到 hop+1，下拍控制帧与之对齐（发射失败保持 pending，下拍重试） */
+                yj_cfg_frame_t cfg = {.seq = 1u};
+                const yjc_model_t *m = yjc_model_current();
+                for (unsigned i = 0; i < YJ_CH_COUNT; i++) {
+                    uint16_t us = (i < YJC_MODEL_CHANNELS) ? m->failsafe_us[i] : 1500u;
+                    if (us < 1000u) {
+                        us = 1000u;
                     }
-                    if (v < YJ_CH_RAW_MIN) {
-                        v = YJ_CH_RAW_MIN;
+                    if (us > 2000u) {
+                        us = 2000u;
                     }
-                    f.ch[i] = (int16_t)v;
+                    cfg.us[i] = us;
                 }
-            }
-
-            uint8_t frame[YJ_CTRL_MIN_LEN];
-            if (yj_ctrl_encode(frame, sizeof(frame), &f) == YJ_CTRL_MIN_LEN) {
+                uint8_t cfg_buf[YJ_CFG_LEN];
+                size_t n = yj_cfg_encode(cfg_buf, sizeof(cfg_buf), &cfg);
                 if (radio_set_channel(ch) == ESP_OK) {
                     st.channel = ch;
                 } else {
                     st.tx_bad++;
                 }
-                if (radio_tx(frame, sizeof(frame)) == ESP_OK) {
+                if (n == YJ_CFG_LEN && radio_tx(cfg_buf, (uint8_t)n) == ESP_OK) {
+                    s_failsafe_pending = false;
+                    s_failsafe_pushed = true;
                     st.tx++;
                 } else {
-                    st.tx_bad++;
-                }
-            }
-
-            uint8_t hb_buf[YJ_LINK_HB_WIDTH];
-            uint8_t got = 0;
-            if (radio_rx(hb_buf, sizeof(hb_buf), 1200, &got) == ESP_OK) {
-                yj_hb_frame_t hb;
-                if (yj_hb_decode(hb_buf, got, &hb)) {
-                    st.rx++;
-                    st.lq_up = hb.lq_up;
-                    st.batt_cv = hb.batt_cv;
-                    if (hb.hop_echo != hop) {
-                        /* 仅检出来自 rx 的过期应答（rx 回传的是收帧时的 hop）；
-                         * 主站是 hop 权威，不回退 —— 失步自愈由 rx 追信道/扫频完成。 */
-                        st.echo_mismatch++;
-                    }
-                    yj_lq_add(&s_lq, true);
-                    last_hb_us = esp_timer_get_time();
-                } else {
-                    st.up_bad++;
-                    yj_lq_add(&s_lq, false);
+                    st.tx_bad++; /* 保持 pending，下一拍重试 */
                 }
             } else {
-                yj_lq_add(&s_lq, false);
-            }
-        }
+                /* 输入取自 svc_input 快照 + svc_model 映射（输入服务自持 4ms 节拍） */
+                uint16_t us[YJC_MODEL_CHANNELS] = {0};
+                bool in_ok = yjc_model_apply_channels(us);
 
-        /* 控制帧与 CFG 均占用当前 hop：每拍结束前移，接收机按 +1 追信道 */
-        hop++;
+                yj_ctrl_frame_t f;
+                memset(&f, 0, sizeof(f));
+                f.type = YJ_TYPE_CTRL;
+                f.hop = hop;
+                if (!in_ok) {
+                    /* 输入不可用：通道保持中性(0)，置 STALE 提示接收机 */
+                    f.flags |= YJ_CTRL_INPUT_STALE;
+                }
+                yjc_power_snapshot_t pw;
+                if (yjc_power_snapshot(&pw)) {
+                    if (pw.low) {
+                        f.flags |= YJ_CTRL_BATT_LOW;
+                    }
+                    if (pw.critical) {
+                        f.flags |= YJ_CTRL_BATT_CRIT;
+                    }
+                }
+                if (in_ok) {
+                    for (unsigned i = 0; i < YJ_CH_COUNT && i < YJC_MODEL_CHANNELS; i++) {
+                        int32_t v = ((int32_t)us[i] - 1500) * 2; /* 1000–2000µs → -1000..+1000 */
+                        if (v > YJ_CH_RAW_MAX) {
+                            v = YJ_CH_RAW_MAX;
+                        }
+                        if (v < YJ_CH_RAW_MIN) {
+                            v = YJ_CH_RAW_MIN;
+                        }
+                        f.ch[i] = (int16_t)v;
+                    }
+                }
+
+                uint8_t frame[YJ_CTRL_MIN_LEN];
+                if (yj_ctrl_encode(frame, sizeof(frame), &f) == YJ_CTRL_MIN_LEN) {
+                    if (radio_set_channel(ch) == ESP_OK) {
+                        st.channel = ch;
+                    } else {
+                        st.tx_bad++;
+                    }
+                    if (radio_tx(frame, sizeof(frame)) == ESP_OK) {
+                        st.tx++;
+                    } else {
+                        st.tx_bad++;
+                    }
+                }
+
+                uint8_t hb_buf[YJ_LINK_HB_WIDTH];
+                uint8_t got = 0;
+                if (radio_rx(hb_buf, sizeof(hb_buf), 1200, &got) == ESP_OK) {
+                    yj_hb_frame_t hb;
+                    if (yj_hb_decode(hb_buf, got, &hb)) {
+                        st.rx++;
+                        st.lq_up = hb.lq_up;
+                        st.batt_cv = hb.batt_cv;
+                        if (hb.hop_echo != hop) {
+                            /* 仅检出来自 rx 的过期应答（rx 回传的是收帧时的 hop）；
+                             * 主站是 hop 权威，不回退 —— 失步自愈由 rx 追信道/扫频完成。 */
+                            st.echo_mismatch++;
+                        }
+                        yj_lq_add(&s_lq, true);
+                        last_hb_us = esp_timer_get_time();
+                    } else {
+                        st.up_bad++;
+                        yj_lq_add(&s_lq, false);
+                    }
+                } else {
+                    yj_lq_add(&s_lq, false);
+                }
+            }
+
+            /* 控制帧与 CFG 均占用当前 hop：每拍结束前移，接收机按 +1 追信道 */
+            hop++;
+        } /* 未绑定模型不发射：仅允许通过绑定页发起 BIND 握手 */
 
         /* 1s 内收到过有效心跳才算链路 up */
         int64_t now_us = esp_timer_get_time();
@@ -320,6 +329,11 @@ static void link_task(void *arg)
         st.bind = s_bind_state;
         st.bind_round = s_bind_round;
         st.bind_pause = s_bind_pause;
+
+        if (st.up != was_up) {
+            was_up = st.up;
+            (void)esp_event_post(YJC_EVENT_LINK, st.up ? YJC_LINK_UP : YJC_LINK_DOWN, NULL, 0, 0);
+        }
 
         if (st.up) {
             if (!s_failsafe_pushed) {

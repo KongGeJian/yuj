@@ -113,8 +113,8 @@ static void main_a_build(lv_obj_t *parent)
     lv_obj_set_width(s_link_lbl, 240);
     lv_obj_set_style_text_align(s_link_lbl, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_set_pos(s_link_lbl, 0, 135);
-    /* 绑定状态/结果（A 页按 A 发起绑定，最多 YJC_LINK_BIND_ROUNDS 轮） */
-    s_bind_lbl = ui_text(s_main_a, "未绑定  A 绑定", UI_COLOR_TEXT2);
+    /* 绑定状态（仅展示；发起/解除绑定在 系统设置/模型设置 入口操作，避免 A 页误触） */
+    s_bind_lbl = ui_text(s_main_a, "未绑定", UI_COLOR_TEXT2);
     lv_obj_set_width(s_bind_lbl, 240);
     lv_obj_set_style_text_align(s_bind_lbl, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_set_pos(s_bind_lbl, 0, 157);
@@ -184,7 +184,7 @@ static void main_b_build(lv_obj_t *parent)
         lv_obj_set_style_text_align(sub, LV_TEXT_ALIGN_CENTER, 0);
         lv_obj_set_pos(sub, rx - 2, 55);
     }
-    s_v_lbl = ui_text(s_main_b, "TX --  RX --", UI_COLOR_TEXT);
+    s_v_lbl = ui_text(s_main_b, "电压 TX -- RX --", UI_COLOR_TEXT);
     lv_obj_set_pos(s_v_lbl, 12, 92);
 
     /* 通道条：按模板通道数动态展示（两列布局，编号 1..N） */
@@ -257,26 +257,22 @@ void page_main_refresh(ui_mode_t mode, const yjc_input_snapshot_t *in, const yjc
         if (!lv_color_eq(lv_obj_get_style_text_color(s_link_lbl, 0), lk_col)) {
             lv_obj_set_style_text_color(s_link_lbl, lk_col, 0);
         }
-        /* 绑定状态：进行中显示轮次 n/5，结束显示结果，空闲显示已/未绑定 */
+        /* 绑定状态：与模型设置→绑定页同源；A 页只显示状态，n/5 轮次在绑定页显示 */
         char btxt[24];
         uint32_t bcol = UI_COLOR_TEXT2;
         yjc_model_binding_t bnd;
         bool bound = yjc_model_binding_get(yjc_model_current_index(), &bnd);
         if (lk->bind == YJ_LINK_BIND_RUNNING) {
-            uint8_t rd = lk->bind_round ? lk->bind_round : 1u;
-            if (rd > YJC_LINK_BIND_ROUNDS) {
-                rd = YJC_LINK_BIND_ROUNDS;
-            }
-            lv_snprintf(btxt, sizeof(btxt), "绑定中 %u/%u", (unsigned)rd, (unsigned)YJC_LINK_BIND_ROUNDS);
+            lv_snprintf(btxt, sizeof(btxt), "绑定中");
             bcol = UI_COLOR_ACCENT;
         } else if (lk->bind == YJ_LINK_BIND_TIMEOUT || lk->bind == YJ_LINK_BIND_ERROR) {
-            lv_snprintf(btxt, sizeof(btxt), "绑定失败  A 重绑");
+            lv_snprintf(btxt, sizeof(btxt), "绑定失败");
             bcol = UI_COLOR_RED;
         } else if (bound) {
-            lv_snprintf(btxt, sizeof(btxt), "已绑定  A 重绑");
+            lv_snprintf(btxt, sizeof(btxt), "已绑定");
             bcol = UI_COLOR_GREEN;
         } else {
-            lv_snprintf(btxt, sizeof(btxt), "未绑定  A 绑定");
+            lv_snprintf(btxt, sizeof(btxt), "未绑定");
             bcol = UI_COLOR_TEXT2;
         }
         ui_text_update(s_bind_lbl, btxt);
@@ -335,10 +331,10 @@ void page_main_refresh(ui_mode_t mode, const yjc_input_snapshot_t *in, const yjc
         unsigned tx_v = pw->mv_est / 1000u;
         unsigned tx_cv = (pw->mv_est % 1000u) / 10u;
         if (lk->batt_cv > 0u) {
-            lv_snprintf(b, sizeof(b), "TX %u.%02uV  RX %u.%02uV", tx_v, tx_cv, (unsigned)(lk->batt_cv / 100u),
+            lv_snprintf(b, sizeof(b), "电压 TX %u.%02uV RX %u.%02uV", tx_v, tx_cv, (unsigned)(lk->batt_cv / 100u),
                         (unsigned)(lk->batt_cv % 100u));
         } else {
-            lv_snprintf(b, sizeof(b), "TX %u.%02uV  RX --", tx_v, tx_cv);
+            lv_snprintf(b, sizeof(b), "电压 TX %u.%02uV RX --", tx_v, tx_cv);
         }
         ui_text_update(s_v_lbl, b);
         uint16_t ch[YJC_MODEL_CHANNELS];
