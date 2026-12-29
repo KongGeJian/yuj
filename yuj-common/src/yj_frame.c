@@ -24,8 +24,7 @@ static uint16_t get_bits(const uint8_t *buf, unsigned bitpos, unsigned nbits)
 
 size_t yj_ctrl_encode(uint8_t *buf, size_t cap, const yj_ctrl_frame_t *f)
 {
-    if (buf == NULL || f == NULL || f->type != YJ_TYPE_CTRL ||
-        f->cmd_len > YJ_CMD_MAX_LEN) {
+    if (buf == NULL || f == NULL || f->type != YJ_TYPE_CTRL || f->cmd_len > YJ_CMD_MAX_LEN) {
         return 0;
     }
     size_t len = YJ_CTRL_MIN_LEN + f->cmd_len;
@@ -152,7 +151,7 @@ bool yj_cfg_decode(const uint8_t *buf, size_t len, yj_cfg_frame_t *f)
 size_t yj_bind_encode(uint8_t *buf, size_t cap, const yj_bind_frame_t *f)
 {
     if (buf == NULL || f == NULL || cap < YJ_BIND_LEN ||
-        (f->msg != YJ_BIND_MSG_REQUEST && f->msg != YJ_BIND_MSG_ACCEPT)) {
+        (f->msg != YJ_BIND_MSG_REQUEST && f->msg != YJ_BIND_MSG_ACCEPT && f->msg != YJ_BIND_MSG_CONFIRM)) {
         return 0;
     }
     buf[0] = (uint8_t)((YJ_TYPE_BIND << 4) | (f->msg & 0x0Fu));
@@ -163,7 +162,11 @@ size_t yj_bind_encode(uint8_t *buf, size_t cap, const yj_bind_frame_t *f)
     buf[7] = (uint8_t)(f->seed >> 8);
     buf[8] = (uint8_t)(f->seed >> 16);
     buf[9] = (uint8_t)(f->seed >> 24);
-    for (size_t i = 10; i < YJ_BIND_LEN; i++) {
+    buf[10] = (uint8_t)(f->txid);
+    buf[11] = (uint8_t)(f->txid >> 8);
+    buf[12] = (uint8_t)(f->txid >> 16);
+    buf[13] = (uint8_t)(f->txid >> 24);
+    for (size_t i = 14; i < YJ_BIND_LEN; i++) {
         buf[i] = 0;
     }
     return YJ_BIND_LEN;
@@ -182,9 +185,9 @@ bool yj_bind_decode(const uint8_t *buf, size_t len, yj_bind_frame_t *f)
     for (unsigned i = 0; i < 5u; i++) {
         f->addr[i] = buf[1 + i];
     }
-    f->seed = (uint32_t)buf[6] | ((uint32_t)buf[7] << 8) | ((uint32_t)buf[8] << 16) |
-              ((uint32_t)buf[9] << 24);
-    return f->msg == YJ_BIND_MSG_REQUEST || f->msg == YJ_BIND_MSG_ACCEPT;
+    f->seed = (uint32_t)buf[6] | ((uint32_t)buf[7] << 8) | ((uint32_t)buf[8] << 16) | ((uint32_t)buf[9] << 24);
+    f->txid = (uint32_t)buf[10] | ((uint32_t)buf[11] << 8) | ((uint32_t)buf[12] << 16) | ((uint32_t)buf[13] << 24);
+    return f->msg == YJ_BIND_MSG_REQUEST || f->msg == YJ_BIND_MSG_ACCEPT || f->msg == YJ_BIND_MSG_CONFIRM;
 }
 
 uint8_t yj_frame_type(const uint8_t *buf, size_t len)

@@ -10,7 +10,7 @@ LV_FONT_DECLARE(yj_font_20);
 #define UI_FONT_NAV   (&yj_font_16)
 #define UI_FONT_TITLE (&yj_font_20)
 
-/* 主题常量（architecture §4.1） */
+/* 主题常量（暗色主题；规范见 yuj-core/docs/system-design.md §3.1） */
 #define UI_COLOR_BG     0x080D18
 #define UI_COLOR_CARD   0x1E293B
 #define UI_COLOR_BORDER 0x334155

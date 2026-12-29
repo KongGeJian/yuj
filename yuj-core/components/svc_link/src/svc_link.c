@@ -25,6 +25,8 @@ static const char *TAG = "svc_link";
 #define YJC_BIND_RX_TIMEOUT_US  50000u
 #define YJC_BIND_RETRY_DELAY_MS 100u
 #define YJC_BIND_ROUND_GAP_MS   1000u /* 轮间间隔：本拍不搜，LED 蓝呼吸 */
+#define YJC_BIND_CONFIRM_TRIES  5u    /* CONFIRM 重发次数（类 TCP 重传，降低末帧丢失） */
+#define YJC_BIND_CONFIRM_GAP_MS 20u
 /* up 门限 1s + 2s 确认：断链 >2s 后才允许下一次 up 重新下发，单次丢包不重发 */
 #define YJC_FAILSAFE_DOWN_RESET_US 2000000
 
@@ -36,8 +38,8 @@ static yj_lq_t s_lq;
 static int64_t last_hb_us;
 
 /* 当前模型绑定的对端参数（持久化在 svc_model，模型切换/重绑后同步） */
-static uint8_t s_peer_addr[YJ_LINK_ADDR_LEN] = YJ_LINK_ADDR;
-static uint32_t s_peer_seed = YJ_LINK_SEED_DEFAULT;
+static uint8_t s_peer_addr[YJ_LINK_ADDR_LEN];
+static uint32_t s_peer_seed;
 static uint8_t s_peer_model_idx;
 static bool s_bind_valid;        /* 当前模型存在绑定配置（内部用于切换模型判定） */
 static uint8_t s_bind_model_idx; /* 发起绑定时锁定的目标模型 */
@@ -60,15 +62,14 @@ static void publish_bind(void)
     portEXIT_CRITICAL(&s_status_mux);
 }
 
-static void set_default_peer(void)
+static void clear_peer(void)
 {
-    static const uint8_t default_addr[YJ_LINK_ADDR_LEN] = YJ_LINK_ADDR;
-    memcpy(s_peer_addr, default_addr, sizeof(s_peer_addr));
-    s_peer_seed = YJ_LINK_SEED_DEFAULT;
+    memset(s_peer_addr, 0, sizeof(s_peer_addr));
+    s_peer_seed = 0u;
     s_bind_valid = false;
 }
 
-/* 以当前模型绑定刷新运行时对端参数；无绑定则回默认地址/种子（未绑定态） */
+/* 以当前模型绑定刷新运行时对端参数；无绑定则清空参数（未绑定不建链） */
 static void sync_peer_from_current(void)
 {
     s_peer_model_idx = yjc_model_current_index();
@@ -78,7 +79,7 @@ static void sync_peer_from_current(void)
         s_peer_seed = b.seed;
         s_bind_valid = true;
     } else {
-        set_default_peer();
+        clear_peer();
     }
 }
 
@@ -87,17 +88,21 @@ static void sync_peer_from_current(void)
  * 成功后把 ACCEPT 参数写入发起绑定时的模型并持久化。
  * 返回是否收到 ACCEPT；失败原因由 s_bind_state 区分 error/timeout。
  */
+static uint32_t link_rand_u32(void *ctx)
+{
+    (void)ctx;
+    return esp_random();
+}
+
 static bool bind_cycle(void)
 {
     static const uint8_t bind_addr[5] = YJ_LINK_BIND_ADDR;
-    static const uint8_t default_addr[5] = YJ_LINK_ADDR;
     yj_bind_frame_t req = {.msg = YJ_BIND_MSG_REQUEST};
-    /* 每次绑定生成随机 5B 设备地址 + 跳频种子：与未绑定/默认参数、其他已绑定接收机彻底隔离 */
-    do {
-        esp_fill_random(req.addr, sizeof req.addr);
-    } while (memcmp(req.addr, bind_addr, YJ_LINK_ADDR_LEN) == 0 ||
-             memcmp(req.addr, default_addr, YJ_LINK_ADDR_LEN) == 0);
-    req.seed = esp_random(); /* 换代后跳频序列不重复 */
+    /* 随机 addr/seed/txid 的生成与约束统一在 yuj-common（yj_link_bind_params_*） */
+    if (!yj_link_bind_params_generate(link_rand_u32, NULL, req.addr, &req.seed, &req.txid)) {
+        s_bind_state = YJ_LINK_BIND_ERROR;
+        return false;
+    }
 
     uint8_t out[YJ_BIND_LEN];
     if (yj_bind_encode(out, sizeof(out), &req) != YJ_BIND_LEN ||
@@ -113,9 +118,23 @@ static bool bind_cycle(void)
         if (radio_rx(in, sizeof(in), YJC_BIND_RX_TIMEOUT_US, &got) == ESP_OK && got == YJ_BIND_LEN &&
             yj_frame_type(in, got) == YJ_TYPE_BIND) {
             yj_bind_frame_t ack;
-            if (yj_bind_decode(in, got, &ack) && ack.msg == YJ_BIND_MSG_ACCEPT) {
+            if (yj_bind_decode(in, got, &ack) && ack.msg == YJ_BIND_MSG_ACCEPT &&
+                yj_link_bind_params_valid(ack.addr, ack.seed, ack.txid) && ack.txid == req.txid &&
+                ack.seed == req.seed && memcmp(ack.addr, req.addr, YJ_LINK_ADDR_LEN) == 0) {
                 if (yjc_model_binding_set(s_bind_model_idx, ack.addr, ack.seed) == ESP_OK) {
                     s_bind_state = YJ_LINK_BIND_OK;
+                    /* 第三次握手：发送 CONFIRM（ACK），接收机收到后才提交 Flash */
+                    yj_bind_frame_t cf = {.msg = YJ_BIND_MSG_CONFIRM, .seed = req.seed, .txid = req.txid};
+                    memcpy(cf.addr, req.addr, sizeof cf.addr);
+                    uint8_t cf_buf[YJ_BIND_LEN];
+                    if (yj_bind_encode(cf_buf, sizeof(cf_buf), &cf) == YJ_BIND_LEN) {
+                        for (unsigned k = 0; k < YJC_BIND_CONFIRM_TRIES; k++) {
+                            (void)radio_tx(cf_buf, (uint8_t)sizeof(cf_buf));
+                            if (k + 1u < YJC_BIND_CONFIRM_TRIES) {
+                                vTaskDelay(pdMS_TO_TICKS(YJC_BIND_CONFIRM_GAP_MS));
+                            }
+                        }
+                    }
                     (void)esp_event_post(YJC_EVENT_LINK, YJC_BIND_OK, NULL, 0, 0);
                 } else {
                     s_bind_state = YJ_LINK_BIND_ERROR;
@@ -163,8 +182,9 @@ static void link_task(void *arg)
             s_bind_round = 0;
             s_bind_pause = false;
             sync_peer_from_current();
-            /* 绑定循环改写了信道/地址/宽度：无论成败都恢复为当前模型绑定对应的控制参数 */
-            if (radio_config(s_peer_addr, yj_hop_channel(s_peer_seed, 0u), YJ_LINK_HB_WIDTH) != ESP_OK) {
+            /* 绑定循环改写了信道/地址/宽度：成功后恢复当前模型绑定参数；未绑定不配置/不发帧 */
+            if (s_bind_valid &&
+                radio_config(s_peer_addr, yj_hop_channel(s_peer_seed, 0u), YJ_LINK_HB_WIDTH) != ESP_OK) {
                 s_bind_state = YJ_LINK_BIND_ERROR;
             }
             hop = 0;
@@ -198,9 +218,13 @@ static void link_task(void *arg)
             st.tx = st.rx = st.tx_bad = st.up_bad = st.echo_mismatch = 0;
             st.up = false;
             st.hop = 0;
-            st.channel = yj_hop_channel(s_peer_seed, 0u);
-            if (radio_config(s_peer_addr, st.channel, YJ_LINK_HB_WIDTH) != ESP_OK) {
-                s_bind_state = YJ_LINK_BIND_ERROR;
+            if (s_bind_valid) {
+                st.channel = yj_hop_channel(s_peer_seed, 0u);
+                if (radio_config(s_peer_addr, st.channel, YJ_LINK_HB_WIDTH) != ESP_OK) {
+                    s_bind_state = YJ_LINK_BIND_ERROR;
+                }
+            } else {
+                st.channel = 0;
             }
             publish_bind();
         } else if (cur_model != s_peer_model_idx) {
@@ -363,6 +387,9 @@ esp_err_t yjc_link_init(void)
     s_status.bind_round = s_bind_round;
     s_status.bind_pause = s_bind_pause;
     portEXIT_CRITICAL(&s_status_mux);
+    if (!s_bind_valid) {
+        return ESP_OK; /* 未绑定不配置正常链路射频 */
+    }
     return radio_config(s_peer_addr, yj_hop_channel(s_peer_seed, 0u), YJ_LINK_HB_WIDTH);
 }
 
@@ -374,7 +401,7 @@ esp_err_t yjc_link_start(void)
     if (xTaskCreatePinnedToCore(link_task, "svc_link", 4096, NULL, 21, &s_task, 1) != pdPASS) {
         return ESP_ERR_NO_MEM;
     }
-    ESP_LOGI(TAG, "link task started (4ms, ch=%u, bound=%d)", yj_hop_channel(s_peer_seed, 0), s_bind_valid);
+    ESP_LOGI(TAG, "link task started (4ms, bound=%d)", s_bind_valid);
     return ESP_OK;
 }
 

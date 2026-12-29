@@ -11,31 +11,38 @@
 #include "yj_fhss.h"
 #include "yj_link.h"
 #include "yj_protocol.h"
+#include "yuj_version.h"
 
 _Static_assert(YJ_LINK_CTRL_WIDTH == YJ_CTRL_MIN_LEN, "ctrl width mismatch");
 _Static_assert(YJ_LINK_HB_WIDTH == YJ_HB_LEN, "hb width mismatch");
 _Static_assert(YJ_CFG_LEN == YJ_LINK_CTRL_WIDTH, "cfg/ctrl radio payload width mismatch");
 
 _Static_assert(YJ_BIND_LEN == YJ_LINK_CTRL_WIDTH, "bind/ctrl radio payload width mismatch");
+#define YJR_EXPECTED_PROTOCOL_VERSION 3
+_Static_assert(YJ_PROTOCOL_VERSION == YJR_EXPECTED_PROTOCOL_VERSION,
+               "yuj-common YJ_PROTOCOL_VERSION 已变更：双端同改后 bump rx 期望值");
 
-#define YJR_FRAME_PERIOD_US 4000u   /* 主站 TDMA 帧周期 */
-#define YJR_MISS_GUARD_US   1500u   /* 预期到达后等待余量，再按绝对时间预测下一拍 */
-#define YJR_RESYNC_MAX_US   400000u /* 超过 400ms 无帧转全信道扫频 */
-#define YJR_SWEEP_DWELL_US  1550u   /* 每信道驻留：>19B 帧≈0.86ms，一轮 186ms */
-#define YJR_BIND_TIMEOUT_MS 30000u  /* 绑定模式无 REQUEST 超时退出 */
-#define YJR_BIND_GRACE_MS   500u    /* ACCEPT 后的宽限窗：应答重复 REQUEST 再切回链路 */
-
+#define YJR_FRAME_PERIOD_US         4000u   /* 主站 TDMA 帧周期 */
+#define YJR_MISS_GUARD_US           1500u   /* 预期到达后等待余量，再按绝对时间预测下一拍 */
+#define YJR_RESYNC_MAX_US           400000u /* 超过 400ms 无帧转全信道扫频 */
+#define YJR_SWEEP_DWELL_US          1550u   /* 每信道驻留：>19B 帧≈0.86ms，一轮 186ms */
+#define YJR_BIND_TIMEOUT_MS         30000u  /* 绑定模式无有效交互超时退出 */
+#define YJR_BIND_PENDING_TIMEOUT_MS 2000u   /* 已回 ACCEPT 等待 CONFIRM 的最长时间 */
 static yjr_link_stat_t s_stat;
 static uint32_t s_win_frames;
-static uint32_t s_seed = YJ_LINK_SEED_DEFAULT; /* 绑定后由 flashcfg 覆盖 */
-static uint8_t s_hop;                          /* 最近一次收到的 hop */
+static uint32_t s_seed; /* 绑定后由 flashcfg 覆盖 */
+static uint8_t s_hop;   /* 最近一次收到的 hop */
 static bool s_synced;
 static uint32_t s_frame_us; /* 最近一帧到达时刻（t_rx），失步预测的绝对时间锚点 */
 static bool s_bind_active;
 static bool s_bound;                      /* 当前 Flash 配置为有效绑定；未绑定不接收控制帧 */
 static yj_link_bind_state_t s_bind_state; /* 共享绑定状态枚举 */
 static uint32_t s_bind_start_ms;          /* 进入绑定模式的 yjr_ms_now() */
-static uint32_t s_bind_ack_ms;            /* 首次 ACCEPT 成功发送的 yjr_ms_now()；0 = 尚未应答 */
+static bool s_bind_pending;               /* 已回 ACCEPT、等待 CONFIRM 的候选绑定 */
+static uint8_t s_pending_addr[YJ_LINK_ADDR_LEN];
+static uint32_t s_pending_seed;
+static uint32_t s_pending_txid;
+static uint32_t s_pending_ms;
 
 static uint8_t s_armed_hop; /* 当前监听信道对应的 hop */
 static uint8_t s_sweep_idx; /* 0 = 未扫频；1..YJ_HOP_COUNT */
@@ -74,7 +81,7 @@ static uint16_t ch_to_us(int16_t ch)
 void yjr_link_init(void)
 {
     /* 只初始化 RAM 状态；射频参数一律由 yjr_link_apply_cfg()（或绑定模式）配置 */
-    s_seed = YJ_LINK_SEED_DEFAULT;
+    s_seed = 0u;
     s_hop = 0u;
     s_synced = false;
     s_armed_hop = 0u;
@@ -86,7 +93,7 @@ void yjr_link_init(void)
     s_bound = false;
     s_bind_state = (yjr_flashcfg_from_flash() && yjr_flashcfg()->bound != 0u) ? YJ_LINK_BIND_OK : YJ_LINK_BIND_IDLE;
     s_bind_start_ms = 0u;
-    s_bind_ack_ms = 0u;
+    s_bind_pending = false;
     s_failsafe_flag = false;
     s_failsafe_pending = false;
     s_link_enabled = false;
@@ -103,9 +110,7 @@ void yjr_link_apply_cfg(void)
     s_seed = cfg->seed;
     s_bound = cfg->bound != 0u;
     s_bind_active = false;
-    s_bind_ack_ms = 0u;
-    yjr_nrf24_config(cfg->addr, yj_hop_channel(cfg->seed, 0u));
-    yjr_nrf24_write_reg(0x11u, YJ_LINK_CTRL_WIDTH); /* RX_PW_P0 */
+    s_bind_pending = false;
 
     s_hop = 0u;
     s_synced = false;
@@ -122,6 +127,11 @@ void yjr_link_apply_cfg(void)
     /* INIT 行为：未收到首个有效控制帧前不输出 */
     yjr_pwm_enable(false);
     s_pwm_enabled = false;
+    if (!s_bound) {
+        return; /* 未绑定不配置/不守听正常链路，只允许 PB11 绑定 */
+    }
+    yjr_nrf24_config(cfg->addr, yj_hop_channel(cfg->seed, 0u));
+    yjr_nrf24_write_reg(0x11u, YJ_LINK_CTRL_WIDTH); /* RX_PW_P0 */
     rx_arm(yj_hop_channel(s_seed, s_armed_hop));
 }
 
@@ -130,18 +140,17 @@ void yjr_link_unbind(void)
     if (!s_bound && !s_bind_active) {
         return;
     }
-    static const uint8_t default_addr[5] = YJ_LINK_ADDR;
     yjr_cfg_t *cfg = yjr_flashcfg();
     bool changed = (cfg->bound != 0u);
-    memcpy(cfg->addr, default_addr, sizeof cfg->addr);
-    cfg->seed = YJ_LINK_SEED_DEFAULT;
+    memset(cfg->addr, 0, sizeof cfg->addr);
+    cfg->seed = 0u;
     cfg->bound = 0u;
     if (changed && !yjr_flashcfg_save()) {
         s_stat.cfg_fail++;
     }
     s_bound = false;
     s_bind_active = false;
-    s_bind_ack_ms = 0u;
+    s_bind_pending = false;
     s_bind_state = YJ_LINK_BIND_IDLE;
     yjr_link_apply_cfg(); /* 清同步/failsafe，关闭 PWM 输出门控 */
 }
@@ -154,7 +163,7 @@ bool yjr_bind_enter(void)
     s_bind_active = true;
     s_bind_state = YJ_LINK_BIND_RUNNING;
     s_bind_start_ms = yjr_ms_now();
-    s_bind_ack_ms = 0u;
+    s_bind_pending = false;
     /* 绑定期不接受链路判定：避免进入 failsafe 输出预设 */
     s_link_enabled = false;
     s_failsafe_flag = false;
@@ -168,18 +177,17 @@ bool yjr_bind_active(void)
     return s_bind_active;
 }
 
-static bool bind_parse_request(const uint8_t *buf, uint8_t len, yj_bind_frame_t *f)
+static bool bind_parse_frame(const uint8_t *buf, uint8_t len, yj_bind_frame_t *f)
 {
-    return yj_frame_type(buf, len) == YJ_TYPE_BIND && yj_bind_decode(buf, len, f) && f->msg == YJ_BIND_MSG_REQUEST;
+    return yj_frame_type(buf, len) == YJ_TYPE_BIND && yj_bind_decode(buf, len, f);
 }
 
 /* 发送 ACCEPT；成功后调用方负责切回 PRX。超时取 1500µs：ACCEPT 需在 core 的应答窗内
  * 送达，800µs 在 250kbps 下偏紧（19B≈0.9ms 空中，1500µs 超时）。 */
 static bool bind_send_accept(const yj_bind_frame_t *req)
 {
-    yj_bind_frame_t ack = {.msg = YJ_BIND_MSG_ACCEPT};
+    yj_bind_frame_t ack = {.msg = YJ_BIND_MSG_ACCEPT, .seed = req->seed, .txid = req->txid};
     memcpy(ack.addr, req->addr, sizeof ack.addr);
-    ack.seed = req->seed;
     uint8_t out[YJ_BIND_LEN];
     if (yj_bind_encode(out, sizeof(out), &ack) != YJ_BIND_LEN) {
         s_bind_state = YJ_LINK_BIND_ERROR;
@@ -194,66 +202,71 @@ bool yjr_bind_poll(void)
         return false;
     }
 
-    /* 先取走负载再判超时：恰好命中的 REQUEST 不应被超时检查吞掉 */
+    uint32_t now = yjr_ms_now();
+    /* 先取走负载再判超时：恰好命中的帧不应被超时检查吞掉 */
     uint8_t buf[YJ_BIND_LEN];
     yj_bind_frame_t f;
-    bool got_req = yjr_nrf24_get_payload(buf, sizeof(buf)) && bind_parse_request(buf, sizeof(buf), &f);
+    bool got = yjr_nrf24_get_payload(buf, sizeof(buf)) && bind_parse_frame(buf, sizeof(buf), &f);
 
-    /* 已应答后的宽限窗：留在绑定信道重发 ACCEPT（core 漏收时会重试 REQUEST），
-     * 宽限结束才应用新配置切回正常链路 */
-    if (s_bind_ack_ms != 0u) {
-        if ((yjr_ms_now() - s_bind_ack_ms) >= YJR_BIND_GRACE_MS) {
-            yjr_link_apply_cfg(); /* 内含 s_bind_active = false、s_bind_ack_ms = 0 */
-            return false;
-        }
-        if (got_req) {
-            yjr_cfg_t *cfg = yjr_flashcfg();
-            /* 只应答与已接受绑定一致的 REQUEST，避免宽限窗内被另一台 core 覆盖 */
-            if (memcmp(f.addr, cfg->addr, sizeof cfg->addr) == 0 && f.seed == cfg->seed) {
-                (void)bind_send_accept(&f);
-                s_bind_ack_ms = yjr_ms_now(); /* 宽限窗顺延 */
-                yjr_nrf24_mode_rx();          /* send 留在 PTX，切回绑定信道监听 */
-            }
-        }
-        return false;
+    if (s_bind_pending && (now - s_pending_ms) >= YJR_BIND_PENDING_TIMEOUT_MS) {
+        s_bind_pending = false; /* 未等到 CONFIRM：丢弃 pending，继续监听 REQUEST */
     }
 
-    if (got_req) {
-        yjr_cfg_t *cfg = yjr_flashcfg();
-        uint8_t old_addr[5];
-        uint32_t old_seed = cfg->seed;
-        uint8_t old_bound = cfg->bound;
-        memcpy(old_addr, cfg->addr, sizeof old_addr);
+    if (got) {
+        if (f.msg == YJ_BIND_MSG_REQUEST && yj_link_bind_params_valid(f.addr, f.seed, f.txid)) {
+            bool same = s_bind_pending && f.txid == s_pending_txid && f.seed == s_pending_seed &&
+                        memcmp(f.addr, s_pending_addr, sizeof s_pending_addr) == 0;
+            if (!s_bind_pending || same) {
+                if (!same) {
+                    memcpy(s_pending_addr, f.addr, sizeof s_pending_addr);
+                    s_pending_seed = f.seed;
+                    s_pending_txid = f.txid;
+                    s_bind_pending = true;
+                }
+                s_pending_ms = now;
+                s_bind_state = YJ_LINK_BIND_RUNNING;
+                if (!bind_send_accept(&f)) {
+                    yjr_nrf24_mode_rx();
+                    return false;
+                }
+                yjr_nrf24_mode_rx(); /* 留在绑定信道等 CONFIRM / 重发 REQUEST */
+                return true;
+            }
+        } else if (f.msg == YJ_BIND_MSG_CONFIRM) {
+            bool match = s_bind_pending && f.txid == s_pending_txid && f.seed == s_pending_seed &&
+                         memcmp(f.addr, s_pending_addr, sizeof s_pending_addr) == 0;
+            if (match) {
+                yjr_cfg_t *cfg = yjr_flashcfg();
+                uint8_t old_addr[5];
+                uint32_t old_seed = cfg->seed;
+                uint8_t old_bound = cfg->bound;
+                memcpy(old_addr, cfg->addr, sizeof old_addr);
 
-        bool changed = memcmp(cfg->addr, f.addr, sizeof cfg->addr) != 0 || cfg->seed != f.seed || cfg->bound == 0u;
-        memcpy(cfg->addr, f.addr, sizeof cfg->addr);
-        cfg->seed = f.seed;
-        cfg->bound = 1u;
-        bool saved = yjr_flashcfg_save();
-        if (changed && !saved) {
-            /* 保存失败：恢复 RAM 旧配置并报 ERROR，不 ACK（等 core 重发 REQUEST 重试） */
-            s_stat.cfg_fail++;
-            s_bind_state = YJ_LINK_BIND_ERROR;
-            memcpy(cfg->addr, old_addr, sizeof old_addr);
-            cfg->seed = old_seed;
-            cfg->bound = old_bound;
-            yjr_nrf24_mode_rx();
-            return false;
+                memcpy(cfg->addr, s_pending_addr, sizeof cfg->addr);
+                cfg->seed = s_pending_seed;
+                cfg->bound = 1u;
+                if (!yjr_flashcfg_save()) {
+                    /* 保存失败：恢复旧配置并报 ERROR；旧绑定仍可用 */
+                    s_stat.cfg_fail++;
+                    s_bind_state = YJ_LINK_BIND_ERROR;
+                    memcpy(cfg->addr, old_addr, sizeof old_addr);
+                    cfg->seed = old_seed;
+                    cfg->bound = old_bound;
+                    yjr_nrf24_mode_rx();
+                    return false;
+                }
+                s_bind_pending = false;
+                s_bind_state = YJ_LINK_BIND_OK;
+                s_bind_active = false;
+                yjr_link_apply_cfg(); /* 应用新地址/seed，切回正常链路 */
+                return true;
+            }
         }
-        /* 先保存再应答：应答丢失时 core 重发 REQUEST，重复保存被 save 的“内容未变”短路 */
-        if (!bind_send_accept(&f)) {
-            /* 应答未发出：留在绑定模式，等 core 重发 REQUEST 再试 */
-            yjr_nrf24_mode_rx();
-            return false;
-        }
-        s_bind_state = YJ_LINK_BIND_OK;
-        s_bind_ack_ms = yjr_ms_now();
-        yjr_nrf24_mode_rx(); /* 宽限窗内继续在绑定信道监听重复 REQUEST */
-        return true;
     }
 
     /* 防止 PB11 误按长期停在绑定信道：超时回正常链路，沿用 flashcfg 现有绑定 */
-    if ((yjr_ms_now() - s_bind_start_ms) >= YJR_BIND_TIMEOUT_MS) {
+    if ((now - s_bind_start_ms) >= YJR_BIND_TIMEOUT_MS) {
+        s_bind_pending = false;
         s_bind_state = YJ_LINK_BIND_TIMEOUT;
         yjr_link_apply_cfg(); /* 内含 s_bind_active = false */
         return false;

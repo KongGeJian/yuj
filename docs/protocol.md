@@ -7,7 +7,7 @@
 
 > 历史见 [version-log.md](../yuj-common/docs/version-log.md)
 
-当前协议版本 `YJ_PROTOCOL_VERSION = 2` （宏定义见 `yuj_version.h`）。
+当前协议版本 `YJ_PROTOCOL_VERSION = 3` （宏定义见 `yuj_version.h`）。
 
 ## 1. 总体：主从 TDMA ping-pong
 
@@ -79,19 +79,22 @@ sequenceDiagram
     autonumber
     participant C as 遥控端(主站)
     participant R as 接收机(从站)
-    Note over R: 上电 5s 内按 PB11 进入 ch=0<br/>30s 无请求退出；运行中长按 PB11≥10s 解绑
+    Note over R: 上电 5s 内按 PB11 进入 ch=0<br/>30s 无有效交互退出；运行中长按 PB11≥10s 解绑
     Note over C: 菜单发起，暂停 4ms 控制拍
     loop 最多 5 轮（轮间 1s），每轮最多 40 次尝试
-        C->>R: BIND REQUEST（随机新 5B addr + 随机新 seed）
-        R->>R: 保存 addr/seed 到 Flash（失败不 ACK）
-        R-->>C: BIND ACCEPT（原样回传 addr/seed）
+        C->>R: 1 REQUEST（随机 addr + seed + txid）
+        R->>R: 仅 RAM 暂存 pending<br/>不写 Flash/不应用
+        R-->>C: 2 ACCEPT（回传 addr/seed/txid）
     end
-    Note over C: 收到 ACCEPT：保存模型绑定 → bind=ok
-    Note over R: 进入 500ms 宽限窗<br/>重复 REQUEST 则重发 ACCEPT
-    Note over C,R: 宽限结束：rx 应用新配置；双方回跳频链路按 §1.5 重新建链
+    Note over C: 收到匹配 ACCEPT：NVS 保存模型绑定 → bind=ok
+    C->>R: 3 CONFIRM（txid 回传，重发多次）
+    Note over R: 校验 pending（2s 超时丢弃）<br/>收到 CONFIRM 才写 Flash 并应用新配置
+    Note over C,R: 双方切换到新随机 addr/seed → 按 §1.5 重新建链
 ```
 
-- 每轮 `40×(TX+50ms 收窗+100ms 间隔)≈6s`；5 轮均失败 `bind=timeout`，core 恢复原配置继续链路；rx 30s 无 REQUEST 退出沿用原配置。
+- 每轮 `40×(TX+50ms 收窗+100ms 间隔)≈6s`；5 轮均失败 `bind=timeout`，core 恢复原配置；rx 30s 无有效请求退出，pending 未确认不覆盖旧绑定。
+- 三次握手借鉴 TCP：`txid` 防串包；ACCEPT/CONFIRM 丢失时按同一 `txid` 重发；只有完成确认的一方才提交新绑定（旧绑定失败时保留）。
+- REQUEST 随机值约束：5B addr 不得为全 0 或 `#YUJ#`；seed、txid 不得为 0。生成与校验规则统一实现在 `yuj-common`（`yj_link_bind_params_generate` / `yj_link_bind_params_valid`），两端复用。
 
 ### 1.5 建链与失步重同步
 
@@ -111,7 +114,7 @@ flowchart LR
 
 ## 2. 帧格式
 
-**统一模型**：每帧首字节的高 4bit 是帧类型，低 4bit 随类型定义；多字节整数一律小端；11bit 通道类字段为 **LSB-first 连续位流**。协议 v2 共 4 种帧类型，覆盖控制、遥测、配置、绑定四类交互：
+**统一模型**：每帧首字节的高 4bit 是帧类型，低 4bit 随类型定义；多字节整数一律小端；11bit 通道类字段为 **LSB-first 连续位流**。协议 v3 共 4 种帧类型，覆盖控制、遥测、配置、绑定四类交互：
 
 > **上行**：遥控端 → 接收机
 > **下行**：接收机 → 遥控端
@@ -122,7 +125,7 @@ flowchart LR
 | 1 | CTRL 控制帧 | 上行 | 19–25B（无 cmd 19B） | flags：低电/严重低电/输入过期 | §2.1 |
 | 2 | TELEM 遥测帧 | 下行 | 5B（当前心跳） | 预留，本版恒 0 | §2.2 |
 | 3 | CFG failsafe 预设 | 上行 | 19B | 预留，本版恒 0 | §2.3 |
-| 4 | BIND 绑定握手 | 双向（固定信道/地址） | 19B | msg：1=request / 2=accept | §2.4 |
+| 4 | BIND 绑定握手 | 双向（固定信道/地址） | 19B | msg：1=request / 2=accept / 3=confirm | §2.4 |
 
 > 遥测帧为分类型轮播的容器，当前只定义 type=2 心跳；GPS/串口透传片为后续扩展，尚未占用类型号。
 
@@ -137,13 +140,13 @@ flowchart LR
 
 > **当前控制帧类型仅承载 12ch（偏移 2–18 固定）。** 未来 10–16ch 板沿用同一架构（通道数据结构 + 输出映射表参数化），但需**新增帧类型或 bump `YJ_PROTOCOL_VERSION`** 以携带 16ch/22B channels——不是零改动。
 
-**协议版本 2** 新增两种 19B 帧（高位类型 3/4，下文 2.3/2.4），v1 帧格式不变。
+**协议版本 2** 新增两种 19B 帧（高位类型 3/4）；**版本 3** 在 BIND 帧启用 txid 与 CONFIRM（第三次握手 ACK），CTRL/TELEM/CFG 帧格式不变。
 
 ### 2.2 TELEM：遥测帧 | 下行（每帧应答，分类型轮播）
 
 | 帧类型（高4bit） | 内容 | 频率 | 状态 |
 |---|---|---|---|
-| 2 心跳 | 见下表（5B） | 每帧，250Hz 冗余 | **v2 已定义** |
+| 2 心跳 | 见下表（5B） | 每帧，250Hz 冗余 | **v2 已定义，v3 不变** |
 | GPS 片 | 片号 + 6B 数据 | 分片轮播，10Hz 足够 | 后续扩展，未定义类型 |
 | 串口透传片 | 片号 + 数据 | 轮播 | 后续扩展，未定义类型 |
 
@@ -170,10 +173,11 @@ flowchart LR
 
 | 偏移 | 字段 | 说明 |
 |---|---|---|
-| 0 | type(高4bit)=4 + msg(低4bit) | msg：1=request，2=accept |
+| 0 | type(高4bit)=4 + msg(低4bit) | msg：1=request，2=accept，3=confirm（v3） |
 | 1–5 | addr | 设备地址 5B（= `YJ_LINK_ADDR_LEN`） |
 | 6–9 | seed | 跳频种子，uint32 小端 |
-| 10–18 | 预留 | 固定补 0 |
+| 10–13 | txid | 绑定事务 ID，uint32 小端；REQUEST/ACCEPT/CONFIRM 原样回传（v3） |
+| 14–18 | 预留 | 固定补 0 |
 
 > 绑定期固定 `YJ_LINK_BIND_CH`（=0）与 `YJ_LINK_BIND_ADDR`（`#YUJ#` = 0x23 59 55 4A 23）。
 
@@ -206,7 +210,7 @@ nRF24L01+ **无真 RSSI 寄存器**（仅 1bit "-64dBm 以上"标志），因此
 
 | 项 | 设计 |
 |---|---|
-| 流程 | 遥控端菜单发起 → 固定信道+固定地址广播 → 接收机**上电 5s 内按住绑定键** → 交换设备地址+跳频种子 → 各自存 Flash |
+| 流程 | 遥控端菜单发起 → 固定信道+固定地址（`#YUJ#`）三次握手（REQUEST/ACCEPT/CONFIRM）→ 接收机确认后写 Flash、遥控端写 NVS；运行中长按 PB11 ≥10s 解绑 |
 | 绑定表 | 遥控端存「模型 ↔ 接收机」，切模型自动对应对端，**一控多机** |
 | 硬件 | 接收机独立绑定键（PCB 已预留）：上电 5s 内按进入绑定；任意时刻长按 ≥10s 解除绑定 |
 | 边界规则 | rx 任意时刻最多保存 1 个绑定（解绑/重绑后旧绑定立即失效）；core 每个模型最多保存 1 个 rx 绑定（解绑/重绑后旧绑定失效，旧模型记录不自动清理）；未绑定两端不建立正常链路 |

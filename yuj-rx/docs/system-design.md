@@ -42,13 +42,31 @@
 | 串口调试 CLI / 日志 | `log`：USART1 收发（TX 1KB / RX 128B 中断环形缓冲）与 `LOGI` 日志宏；`cli`：终端交互、命令分发与实现、`link watch` 周期打印 | 已实现（`yjr_log_*` / `yjr_cli_*`），TX 非阻塞，与硬件解耦由 `app.c` 调度 |
 | failsafe 执行（接收机侧） | 500ms（可配）无有效帧 → 逐通道预设值；**SysTick 1ms 置 failsafe 标志，主循环应用预设** | **P5 实现** |
 | flash 配置 | 绑定地址+跳频种子+failsafe 配置持久化 | **P5 实现** |
-| 链路 LED（LINK） | 接收机侧 failsafe 映射：LINKED=常亮、FAILSAFE=双闪（颜色/频率语义见 [pcb §3.2](../../docs/pcb.md)） | 原型**无 LINK LED**（PC13 1s 心跳代替）；LINK 属整机板，P3–P5 不落地 |
-| 绑定键 | 上电 5s 内按住进配对（law §6 术语）；**绑定模式 30s 无 REQUEST 自动退出**；**任意时刻长按 PB11 ≥10s 解除绑定**（清 bound/addr/seed，回 INIT 不输出，保留 failsafe 预设） | PB11 已预留（按下接地，内部上拉），P5 起使用；整机板独立按键见 pcb.md §3.2，随 rx 整机板落地 |
 | 串口×2 | 原型 UART1 串口调试 CLI（PA9/PA10）；整机板 UART1 飞控、UART2 GPS/遥测扩展（[pcb §3.3](../../docs/pcb.md)） | UART1 已实现；UART2 属整机板，P3–P5 原型不启用（PA2/PA3 原型为 PWM CH3/CH4） |
 
 > **原型 vs 整机板**：P3–P5 链路验证在面包板原型（Blue Pill + E01）上完成，只有 **UART1 调试口、PC13 心跳 LED、PB11 绑定键（预留）**。PWR/LINK LED、整机板独立按键、UART2 均属[接收机整机板](../../docs/pcb.md)设计；阶段一仅面包板原型（[PRD §3](../../docs/prd/PRD-stage-1.md)），这些随 rx 整机板开发落地。
 
-## 5. failsafe 状态机
+## 5. 指示灯与按键操作
+
+### 5.1 指示灯
+
+| 对象 | 状态 | 表现 |
+|---|---|---|
+| PC13（原型心跳 LED） | 正常运行 / 未绑定 / INIT | 1s 翻转（2s 周期） |
+| | failsafe（LINKED 后 500ms 无有效帧） | 250ms 翻转（2Hz） |
+| | 绑定模式 | 125ms 翻转（4Hz） |
+| 整机板 PWR LED | 上电 | 绿常亮 |
+| 整机板 LINK LED | 搜寻 / 链路锁定 / 绑定模式 / failsafe | 蓝慢闪 1Hz / 蓝常亮 / 蓝快闪 5Hz / 蓝双闪循环（详见 [pcb §3.2](../../docs/pcb.md)） |
+
+### 5.2 按键操作（PB11 绑定键，低有效、内部上拉）
+
+| 操作 | 行为 |
+|---|---|
+| 上电/复位后 5s 内按下（检测到低电平即进入） | 进入绑定模式：固定信道 `YJ_LINK_BIND_CH(0)` + 地址 `#YUJ#`，PC13 4Hz；30s 无有效握手交互自动退出，沿用原 flash 配置 |
+| 任意时刻长按 ≥10s | 解除绑定：清除 Flash 中 `bound/addr/seed`（保留 failsafe 预设），回到未绑定/INIT（不接收控制帧、不输出）；串口日志 `PB11 long press: binding cleared` |
+| 绑定模式中长按 ≥10s | 清除并退出绑定模式，回未绑定/INIT |
+
+## 6. failsafe 状态机
 
 ```text
 INIT ──有效帧──▶ LINKED ──500ms 无有效帧──▶ FAILSAFE
@@ -64,10 +82,10 @@ INIT ──有效帧──▶ LINKED ──500ms 无有效帧──▶ FAILSAFE
 
 - LINK 颜色/闪烁频率与绑定键 5s 规则以 [pcb §3.2](../../docs/pcb.md)、law §6 术语为准；原型无 LINK LED，以 PC13 心跳指示存活。
 - 超时判定在定时器中断计数，不依赖主循环健康；有效帧即恢复 LINKED。
-- 预设值由遥控端按模型下发，断电由 flash 保存（§6）。
+- 预设值由遥控端按模型下发，断电由 flash 保存（§7）。
 - INIT 不输出已实现（P5）：上电 CCER 门控关闭，收到首个有效控制帧后才放行。
 
-## 6. Flash 布局
+## 7. Flash 布局
 
 | 项 | 设计 |
 |---|---|
@@ -76,7 +94,7 @@ INIT ──有效帧──▶ LINKED ──500ms 无有效帧──▶ FAILSAFE
 | 结构 | magic + CRC + 版本；校验失败丢弃，回退默认安全值 |
 | 写入 | **仅配置变化时写**（单槽覆盖写；配置变更频率极低，环形槽磨损均衡留作扩展）；禁每链路周期写 |
 
-## 7. 测试接缝
+## 8. 测试接缝
 
 | 层 | 接缝 |
 |---|---|
@@ -95,7 +113,7 @@ INIT ──有效帧──▶ LINKED ──500ms 无有效帧──▶ FAILSAFE
 | 6 | `pwm` | PSC=71、ARR=19999；CCR 随 `pwm ch` 命令变化；INIT 时 CCER=0（门控关） |
 | 7 | `pwm gate on/off`（台架） | 开：8 路输出 50Hz/当前 CCR；关：恢复 INIT 不输出。**勿接电调/舵机** |
 
-## 8. 扩展点
+## 9. 扩展点
 
 | 扩展 | 影响 |
 |---|---|

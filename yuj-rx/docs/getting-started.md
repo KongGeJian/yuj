@@ -113,6 +113,7 @@ STM32_Programmer_CLI --version
 cd yuj-rx
 cmake --preset Debug          # 配置（等价于 -G Ninja -DCMAKE_TOOLCHAIN_FILE=cmake/gcc-arm-none-eabi.cmake）
 cmake --build --preset Debug  # 构建；交付/体积敏感时用 --preset Release（-Os）
+cmake --build --preset Debug --clean-first # 强制重新构建
 ```
 
 > 若旧 `build/` 用其它 generator（如 Makefiles），先删除 `build/` 再配置。
