@@ -7,10 +7,10 @@
 ### 1.1. 开发前置
 
 - [ ] CI 双端构建流水线（动 yuj-common 必双端构建）
+- [ ] 接收机整机板设计与打板落地：评审 [rx-board-design-draft.md](../yuj-rx/docs/rx-board-design-draft.md) 的通道/接口方案 → 回写 pcb.md → 原理图/PCB/打样
 
 ### 1.2. 首件验证
 
-> 首件/固件验证项已完成（2026-12-24），结果见 [hw/review/yuj-core首件验证-2026-12-24.md](../hw/review/yuj-core首件验证-2026-12-24.md)；后续新项按验收清单管理。
 
 ## 2. 延后优化项
 

@@ -285,11 +285,6 @@ static void handle_byte(int c)
     }
 }
 
-void yjr_cli_init(void)
-{
-    yjr_log_init();
-}
-
 void yjr_cli_prompt(void)
 {
     console_prompt();

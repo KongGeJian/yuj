@@ -24,6 +24,7 @@
 | USART1 RX ISR | CLI 接收：读 SR/DR 入 128B 环形缓冲（顺带清 ORE） | ISR 不打印、不阻塞；主循环取字符与回显 |
 
 - PWM 在收到控制帧时立即写入 CCR，预装载保证下个周期边界同帧生效；**SysTick 1ms 置 failsafe 标志，主循环应用预设**。
+- 启动状态机：`app_init` 只做外设/日志初始化与 flashcfg/link 状态加载，完成后打印 ready；`app_loop` 先处于 `BOOT_WAIT`（5s 上电绑定窗，非阻塞判定 PB11，CLI 可交互），窗口内按下进绑定、超时按 flash 配置启动链路，随后进入 `RUN` 状态执行常规轮询。
 - 现状：P2–P5 已实现；4ms 拍由主循环轮询 + 追信道/扫频维持（非定时器 ISR），已通过 joint 联调。
 
 ## 3. 4ms 一拍时序
