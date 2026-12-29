@@ -49,6 +49,13 @@ static uint32_t calib_state_color(const char *text)
     return strcmp(text, "未保存") == 0 ? UI_VALUE_INFO : UI_VALUE_GUIDE;
 }
 
+static lv_obj_t *calib_op_row(int y, const char *text)
+{
+    lv_obj_t *row = ui_page_row_at(s_level2, y, "操作", text, false);
+    ui_row_set_value_color(row, UI_VALUE_GUIDE);
+    return row;
+}
+
 static bool diag_axis_range_valid(uint8_t axis, int16_t a, int16_t b, int16_t *mn_out, int16_t *mx_out)
 {
     int16_t mn = a < b ? a : b;
@@ -69,20 +76,17 @@ void diag_axis_cal_build(void)
     if (s_cal_step == DIAG_CAL_INTRO) {
         (void)ui_page_row_at(s_level2, 30, "方式",
                              diag_current_item() == DIAG_DEV_STICKS ? "回中零点 + 两端" : "两端行程", false);
-        lv_obj_t *op = ui_page_row_at(s_level2, 64, "操作", "A 开始", false);
-        ui_row_set_value_color(op, UI_VALUE_GUIDE);
-        lv_obj_t *cancel = ui_page_row_at(s_level2, 98, "取消", "B 不保存", false);
-        ui_row_set_value_color(cancel, UI_VALUE_GUIDE);
+        (void)calib_op_row(64, "A 开始 / B 取消");
     } else if (s_cal_step == DIAG_CAL_ZERO) {
         lv_obj_t *st = ui_page_row_at(s_level2, 30, "状态", "零点采集中", false);
         ui_row_set_value_color(st, UI_VALUE_GUIDE);
         lv_obj_t *tip_row = ui_page_row_at(s_level2, 64, "提示", "请松开摇杆回中", false);
         ui_row_set_value_color(tip_row, UI_VALUE_GUIDE);
+        (void)calib_op_row(98, "B 取消");
     } else if (s_cal_step == DIAG_CAL_DONE) {
         lv_obj_t *res = ui_page_row_at(s_level2, 30, "结果", s_cal_saved_ok ? "已保存" : "保存失败", false);
         ui_row_set_value_color(res, s_cal_saved_ok ? UI_VALUE_GUIDE : UI_VALUE_ERROR);
-        lv_obj_t *op = ui_page_row_at(s_level2, 64, "操作", "A / B 返回", false);
-        ui_row_set_value_color(op, UI_VALUE_GUIDE);
+        (void)calib_op_row(64, "B 返回");
     } else {
         bool second = (s_cal_step == DIAG_CAL_EP2_READY || s_cal_step == DIAG_CAL_EP2_SAMPLING);
         const char *tip;
@@ -109,6 +113,13 @@ void diag_axis_cal_build(void)
         char b[16];
         lv_snprintf(b, sizeof(b), "%u", (unsigned)raw[s_cal_axis]);
         lv_label_set_text(s_cal_raw_lbl, b);
+        const char *op = "A 采样 / B 取消";
+        if (s_cal_step == DIAG_CAL_EP1_SAMPLING || s_cal_step == DIAG_CAL_EP2_SAMPLING) {
+            op = "B 取消";
+        } else if (s_cal_step == DIAG_CAL_RETRY) {
+            op = "A 重采 / B 取消";
+        }
+        (void)calib_op_row(132, op);
     }
 }
 
@@ -152,6 +163,7 @@ void diag_bat_cal_build(void)
         lv_obj_t *cs =
             ui_page_row_at(s_level2, 166, "校准状态", yjc_power_bat_cal_is_saved() ? "已校准" : "默认系数", false);
         ui_row_set_value_color(cs, yjc_power_bat_cal_is_saved() ? UI_VALUE_GUIDE : UI_VALUE_INFO);
+        (void)calib_op_row(200, "A 预览 / B 取消");
     } else if (s_bat_step == 1u) {
         char raw[24];
         lv_snprintf(raw, sizeof(raw), "%d mV", bat_cal_target_mv());
@@ -159,6 +171,7 @@ void diag_bat_cal_build(void)
         (void)ui_page_row_at(s_level2, 132, "新系数", pending, false);
         lv_obj_t *st = ui_page_row_at(s_level2, 166, "状态", s_bat_msg, false);
         ui_row_set_value_color(st, calib_state_color(s_bat_msg));
+        (void)calib_op_row(200, "A 保存 / B 取消");
     } else {
         char raw[24];
         lv_snprintf(raw, sizeof(raw), "%d mV", bat_cal_target_mv());
@@ -166,6 +179,7 @@ void diag_bat_cal_build(void)
         (void)ui_page_row_at(s_level2, 132, "新系数", fac, false);
         lv_obj_t *st = ui_page_row_at(s_level2, 166, "状态", s_bat_msg, false);
         ui_row_set_value_color(st, calib_state_color(s_bat_msg));
+        (void)calib_op_row(200, "B 返回");
     }
 }
 
@@ -193,9 +207,8 @@ void diag_mpu_cal_build(void)
         (void)ui_page_row_at(s_level2, 64 + i * 34, lb, val, false);
     }
     const char *op =
-        (s_diag_mpu_cal_step == 0u) ? "A 采样" : (s_diag_mpu_cal_step == 1u ? "A 保存 / B 取消" : "A / B 返回");
-    lv_obj_t *op_row = ui_page_row_at(s_level2, 166, "操作", op, false);
-    ui_row_set_value_color(op_row, UI_VALUE_GUIDE);
+        (s_diag_mpu_cal_step == 0u) ? "A 采样" : (s_diag_mpu_cal_step == 1u ? "A 保存 / B 取消" : "B 返回");
+    (void)calib_op_row(166, op);
 }
 
 void diag_bat_cal_init(void)
@@ -258,11 +271,8 @@ bool calib_key(uint8_t key_id, uint8_t state)
             } else if (s_cal_step == DIAG_CAL_RETRY) {
                 s_cal_step = DIAG_CAL_EP1_READY;
                 diag_rebuild();
-            } else if (s_cal_step == DIAG_CAL_DONE) {
-                diag_back_to_detail(1, true);
-                diag_rebuild();
             }
-            return true;
+            return true; /* DONE 仅 B 返回，A 无动作 */
         }
         if (key_id == YJC_KEY_B_ID) {
             if (s_cal_step == DIAG_CAL_DONE) {
@@ -328,7 +338,7 @@ bool calib_key(uint8_t key_id, uint8_t state)
             }
             return true;
         }
-        if (s_bat_step == 2u && (key_id == YJC_KEY_A_ID || key_id == YJC_KEY_B_ID)) {
+        if (s_bat_step == 2u && key_id == YJC_KEY_B_ID) {
             diag_back_to_detail(1, true);
             diag_rebuild();
         }
@@ -349,11 +359,8 @@ bool calib_key(uint8_t key_id, uint8_t state)
                     log_add("操作: MPU标定");
                 }
                 diag_rebuild();
-            } else {
-                diag_back_to_detail(1, true);
-                diag_rebuild();
             }
-            return true;
+            return true; /* DONE 仅 B 返回，A 无动作 */
         }
         if (key_id == YJC_KEY_B_ID) {
             diag_back_to_detail(1, false);
@@ -473,7 +480,7 @@ const char *calib_hint(uint8_t state, uint8_t dev)
         if (s_cal_step == DIAG_CAL_RETRY) {
             return "A 重采当前轴  B 取消";
         }
-        return "A / B 返回";
+        return "B 返回";
     }
     if (state == DIAG_STATE_BAT_CAL) {
         if (s_bat_step == 0u) {
@@ -482,7 +489,7 @@ const char *calib_hint(uint8_t state, uint8_t dev)
         if (s_bat_step == 1u) {
             return "A 保存  B 取消";
         }
-        return "A / B 返回";
+        return "B 返回";
     }
     if (state == DIAG_STATE_MPU_CAL) {
         if (s_diag_mpu_cal_step == 0u) {
@@ -491,7 +498,7 @@ const char *calib_hint(uint8_t state, uint8_t dev)
         if (s_diag_mpu_cal_step == 1u) {
             return "A 保存  B 取消";
         }
-        return "A / B 返回";
+        return "B 返回";
     }
     return "B 返回";
 }
