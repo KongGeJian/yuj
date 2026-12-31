@@ -1,6 +1,7 @@
 #include <stdio.h>
 #include <string.h>
 
+#include "yj_link.h"
 #include "yj_protocol.h"
 
 #define CHECK(cond)                                                                                                    \
@@ -288,29 +289,47 @@ static int test_cfg_reject(void)
     return 0;
 }
 
+static uint32_t *test_rng_seq;
+static unsigned test_rng_idx;
+static unsigned test_rng_len;
+
+static uint32_t test_rng_u32(void *ctx)
+{
+    (void)ctx;
+    if (test_rng_idx < test_rng_len) {
+        return test_rng_seq[test_rng_idx++];
+    }
+    return 0u;
+}
+
 static int test_bind_roundtrip(void)
 {
-    const uint8_t addr[5] = {0x59, 0x42, 0x4E, 0x44, 0x21};
-    const uint8_t msgs[2] = {YJ_BIND_MSG_REQUEST, YJ_BIND_MSG_ACCEPT};
+    const uint8_t addr[5] = {0x23, 0x59, 0x55, 0x4A, 0x23}; /* "#YUJ#" */
+    const uint8_t msgs[3] = {YJ_BIND_MSG_REQUEST, YJ_BIND_MSG_ACCEPT, YJ_BIND_MSG_CONFIRM};
 
-    for (unsigned m = 0; m < 2u; m++) {
+    for (unsigned m = 0; m < 3u; m++) {
         yj_bind_frame_t in;
         memset(&in, 0, sizeof(in));
         in.msg = msgs[m];
         memcpy(in.addr, addr, sizeof(addr));
         in.seed = 0xDEADBEEFu;
+        in.txid = 0x12345678u;
 
         uint8_t buf[32];
         size_t n = yj_bind_encode(buf, sizeof(buf), &in);
         CHECK(n == YJ_BIND_LEN);
         CHECK(buf[0] == (uint8_t)((YJ_TYPE_BIND << 4) | msgs[m]));
         CHECK(memcmp(buf + 1, addr, 5) == 0);
-        /* 黄金字节：seed=0xDEADBEEF 小端落到偏移 6–9 */
+        /* 黄金字节：seed=0xDEADBEEF 小端落到偏移 6–9；txid=0x12345678 小端落到偏移 10–13 */
         CHECK(buf[6] == 0xEF);
         CHECK(buf[7] == 0xBE);
         CHECK(buf[8] == 0xAD);
         CHECK(buf[9] == 0xDE);
-        for (size_t i = 10; i < YJ_BIND_LEN; i++) {
+        CHECK(buf[10] == 0x78);
+        CHECK(buf[11] == 0x56);
+        CHECK(buf[12] == 0x34);
+        CHECK(buf[13] == 0x12);
+        for (size_t i = 14; i < YJ_BIND_LEN; i++) {
             CHECK(buf[i] == 0); /* 补零 */
         }
 
@@ -320,6 +339,7 @@ static int test_bind_roundtrip(void)
         CHECK(out.msg == msgs[m]);
         CHECK(memcmp(out.addr, addr, 5) == 0);
         CHECK(out.seed == 0xDEADBEEFu);
+        CHECK(out.txid == 0x12345678u);
     }
     return 0;
 }
@@ -343,13 +363,13 @@ static int test_bind_reject(void)
     CHECK(!yj_bind_decode(bad, n, &out));
 
     memcpy(bad, buf, n);
-    bad[0] = (uint8_t)((YJ_TYPE_BIND << 4) | 3u); /* 未定义 msg */
+    bad[0] = (uint8_t)((YJ_TYPE_BIND << 4) | 4u); /* 未定义 msg */
     CHECK(!yj_bind_decode(bad, n, &out));
 
     uint8_t tiny[8];
     CHECK(yj_bind_encode(tiny, sizeof(tiny), &in) == 0);
 
-    in.msg = 3; /* 未定义 msg 不得编码 */
+    in.msg = 4; /* 未定义 msg 不得编码 */
     CHECK(yj_bind_encode(buf, sizeof(buf), &in) == 0);
     return 0;
 }
@@ -381,6 +401,45 @@ static int test_frame_type(void)
     return 0;
 }
 
+static int test_bind_params(void)
+{
+    const uint8_t bind_addr[5] = YJ_LINK_BIND_ADDR;
+    const uint8_t zero_addr[5] = {0};
+    const uint8_t good_addr[5] = {0x44, 0x33, 0x22, 0x11, 0x05};
+
+    CHECK(!yj_link_bind_params_valid(zero_addr, 1u, 1u));
+    CHECK(!yj_link_bind_params_valid(bind_addr, 1u, 1u));
+    CHECK(!yj_link_bind_params_valid(good_addr, 0u, 1u));
+    CHECK(!yj_link_bind_params_valid(good_addr, 1u, 0u));
+    CHECK(yj_link_bind_params_valid(good_addr, 0xAABBCCDDu, 0x12345678u));
+
+    uint32_t seq[] = {
+        0u,          0u,          /* addr=全0 拒绝 */
+        0x4A555923u, 0x23u,       /* addr=#YUJ# 拒绝 */
+        0x11223344u, 0x00000005u, /* addr 有效 */
+        0u,          0xAABBCCDDu, /* seed=0 重试 */
+        0u,          0x12345678u, /* txid=0 重试 */
+    };
+    test_rng_seq = seq;
+    test_rng_idx = 0u;
+    test_rng_len = sizeof(seq) / sizeof(seq[0]);
+    uint32_t seed = 0;
+    uint32_t txid = 0;
+    uint8_t addr[5] = {0};
+    CHECK(yj_link_bind_params_generate(test_rng_u32, NULL, addr, &seed, &txid));
+    CHECK(memcmp(addr, good_addr, 5) == 0);
+    CHECK(seed == 0xAABBCCDDu);
+    CHECK(txid == 0x12345678u);
+    CHECK(test_rng_idx == test_rng_len);
+
+    uint32_t zeros[] = {0u, 0u};
+    test_rng_seq = zeros;
+    test_rng_idx = 0u;
+    test_rng_len = 2u;
+    CHECK(!yj_link_bind_params_generate(test_rng_u32, NULL, addr, &seed, &txid));
+    return 0;
+}
+
 int main(void)
 {
     int fails = 0;
@@ -397,6 +456,7 @@ int main(void)
     fails += test_cfg_reject();
     fails += test_bind_roundtrip();
     fails += test_bind_reject();
+    fails += test_bind_params();
     fails += test_frame_type();
     if (fails == 0) {
         printf("test_frame: PASS\n");

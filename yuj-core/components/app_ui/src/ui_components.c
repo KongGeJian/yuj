@@ -316,7 +316,7 @@ lv_obj_t *ui_page_row_sized(lv_obj_t *parent, int y, const char *label, const ch
     lv_obj_t *rl = ui_text(row, label, UI_COLOR_TEXT);
     lv_obj_align(rl, LV_ALIGN_LEFT_MID, 8, 0);
     if (value != NULL && value[0] != '\0') {
-        lv_obj_t *vl = ui_text(row, value, UI_COLOR_TEXT2);
+        lv_obj_t *vl = ui_text(row, value, UI_VALUE_INFO);
         lv_obj_align(vl, LV_ALIGN_RIGHT_MID, -8, 0);
     }
     return row;

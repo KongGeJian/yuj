@@ -7,6 +7,7 @@ set(YUJ_COMMON_SRCS
     src/yj_frame.c
     src/yj_fhss.c
     src/yj_lq.c
+    src/yj_link.c
 )
 
 if(ESP_PLATFORM)

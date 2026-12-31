@@ -26,14 +26,14 @@ yuj-rx/
 ├── STM32F103xx_FLASH.ld               # 链接脚本：63K Flash（末页 1K 留配置）+ 20K RAM
 ├── Core/        # CubeMX 生成区：main（USER CODE 槽）/gpio/spi/usart/tim/iwdg/it/hal_msp/sysmem/syscalls/system
 ├── Drivers/     # CubeMX 复制的 CubeF1：CMSIS 必要头 + HAL 全量源码（编译 16 个模块）
-├── App/         # 手写业务与器件驱动（app.c/timebase/link/nrf24/pwm/flashcfg/console）
+├── App/         # 手写业务与器件驱动（app.c/timebase/link/nrf24/pwm/flashcfg/cli）
 └── docs/
 ```
 
 | 层 | 内容 | 规则 |
 |---|---|---|
 | 初始化/中断（`Core/`） | `MX_*_Init`、`stm32f1xx_it.c`、MSP 时钟；业务入口 `USER CODE 槽`（`app_init`/`app_loop`） | 只经 HAL；业务 ISR 只置标志 |
-| 器件驱动（`App/`） | `nrf24`（SPI1 9MHz）、`pwm`（TIM2/4）、`flashcfg`（FLASH 末页）、`console`（UART1） | 只用 HAL API 与 `main.h` 句柄，不碰寄存器 |
+| 器件驱动（`App/`） | `nrf24`（SPI1 9MHz）、`pwm`（TIM2/4）、`flashcfg`（FLASH 末页）、`cli`（UART1） | 只用 HAL API 与 `main.h` 句柄，不碰寄存器 |
 | 业务（`App/`） | `app.c` 入口与主循环、`timebase`（DWT/ms）、`link`：4ms 拍收帧/心跳、绑定、failsafe、追信道/扫频 | 驱动 API + `yuj-common` 协议 |
 
 依赖单向：`yuj-common ← yuj-rx`（铁律）；调用方向 `main → App → HAL → 寄存器`。
@@ -53,7 +53,7 @@ STM32_Programmer_CLI -c port=SWD -w build/Debug/yuj-rx.hex -rst
 
 串口 115200 8N1：VS Code Serial Monitor（macOS `/dev/cu.usbserial-*`，Windows `COMx`）或终端工具，详见 getting-started §7。
 
-串口命令（115200 8N1）：完整清单与判读见 **[docs/console-commands.md](docs/console-commands.md)**（`stat` / `radio` / `pwm` / `pwmstat` / `pwm gate`）。
+串口调试 CLI（USART1 115200 8N1）：命令清单与判读见 **[docs/cli.md](docs/cli.md)**。
 
 ## 4. 系统详设
 

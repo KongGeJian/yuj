@@ -20,31 +20,11 @@
 
 static const char *TAG = "yjc";
 
-void app_main(void)
+static void app_init_services(void)
 {
-    ESP_LOGI(TAG, "======== yuj-core boot ========");
-    /* 最早拉低马达脚：GPIO40 复位默认是 JTAG MTDO（USB 连接时复位窗口可能被驱动），
-     * 先配成 LEDC 0 占空比，避免 monitor/Ctrl+R 复位期间马达误转（PCB 改版建议换非 JTAG 脚）。 */
-    esp_err_t motor_err = yjc_motor_init();
-    if (motor_err != ESP_OK) {
-        ESP_LOGE(TAG, "motor early init failed: %s", esp_err_to_name(motor_err));
-    }
-
-    const esp_app_desc_t *desc = esp_app_get_description();
-    esp_chip_info_t chip = {0};
-    esp_chip_info(&chip);
-    ESP_LOGI(TAG, "ver: %s (build %s %s) | chip: %d core(s), rev %d", desc->version, desc->date, desc->time, chip.cores,
-             chip.revision);
-
-    ESP_ERROR_CHECK(esp_event_loop_create_default());
-    ESP_ERROR_CHECK(yjc_storage_init());
-    ESP_ERROR_CHECK(yjc_storage_ensure_schema());
-    ESP_ERROR_CHECK(yjc_board_init());
-
     /* 服务初始化顺序：输入（拥有 I2C0/1 HAL）→ 模型 → 电源（复用 I2C1）→ 反馈。
      * 非射频 HAL 失败降级继续（system-design §4），故障由设备检查页/故障日志呈现。 */
-    esp_err_t err;
-    err = yjc_input_service_init(); /* 拥有 I2C0/I2C1 HAL（ADS7828/TCA9555），UI 背光与后续服务依赖 */
+    esp_err_t err = yjc_input_service_init(); /* 拥有 I2C0/I2C1 HAL（ADS7828/TCA9555），UI 背光与后续服务依赖 */
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "input init failed: %s", esp_err_to_name(err));
     }
@@ -69,7 +49,10 @@ void app_main(void)
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "led init failed: %s", esp_err_to_name(err));
     }
+}
 
+static void app_start_services(void)
+{
     if (yjc_input_service_start() != ESP_OK) {
         ESP_LOGE(TAG, "input start failed");
     }
@@ -82,9 +65,12 @@ void app_main(void)
     if (yjc_led_service_start() != ESP_OK) {
         ESP_LOGE(TAG, "led start failed");
     }
+}
 
-    /* 链路：按当前协议(v2)启动主站；射频失败降级继续 */
-    err = yjc_radio_init();
+static void app_start_link(void)
+{
+    /* 链路：按当前协议启动主站；射频失败降级继续 */
+    esp_err_t err = yjc_radio_init();
     if (err == ESP_OK) {
         err = yjc_link_init();
         if (err == ESP_OK) {
@@ -94,9 +80,34 @@ void app_main(void)
     if (err != ESP_OK) {
         ESP_LOGE(TAG, "link init/start failed: %s", esp_err_to_name(err));
     }
+}
 
-    /* 开机不自动绑定：绑定由主界面 A 页按 A 手动发起（模型设置页亦可）；
-     * 未绑定时链路以默认参数持续搜寻，LED 蓝呼吸。 */
+void app_main(void)
+{
+    ESP_LOGI(TAG, "======== yuj-core boot ========");
+    /* 最早拉低马达脚：GPIO40 复位默认是 JTAG MTDO（USB 连接时复位窗口可能被驱动），
+     * 先配成 LEDC 0 占空比，避免 monitor/Ctrl+R 复位期间马达误转（PCB 改版建议换非 JTAG 脚）。 */
+    esp_err_t motor_err = yjc_motor_init();
+    if (motor_err != ESP_OK) {
+        ESP_LOGE(TAG, "motor early init failed: %s", esp_err_to_name(motor_err));
+    }
+
+    const esp_app_desc_t *desc = esp_app_get_description();
+    esp_chip_info_t chip = {0};
+    esp_chip_info(&chip);
+    ESP_LOGI(TAG, "ver: %s (build %s %s) | chip: %d core(s), rev %d", desc->version, desc->date, desc->time, chip.cores,
+             chip.revision);
+
+    ESP_ERROR_CHECK(esp_event_loop_create_default());
+    ESP_ERROR_CHECK(yjc_storage_init());
+    ESP_ERROR_CHECK(yjc_storage_ensure_schema());
+    ESP_ERROR_CHECK(yjc_board_init());
+
+    app_init_services();
+    app_start_services();
+    app_start_link();
+
+    /* 开机不自动绑定：绑定由模型设置→绑定页手动发起；未绑定时不建链/不发射，LED 蓝慢呼吸。 */
 
     /* 服务就绪 → 建页面体系；splash 保持 max(2s, 页面就绪) 后移除 */
     if (yjc_ui_pages_start() != ESP_OK) {

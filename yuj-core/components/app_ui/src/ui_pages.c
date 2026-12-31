@@ -424,47 +424,24 @@ static void go_menu_root(void)
     ui_hint_show("←→ 切页  A 进入  View 主页");
 }
 
-void ui_pages_key(uint8_t key_id, int event_id)
+static bool ui_modal_key_handle(uint8_t key_id, int event_id)
 {
-    /* 息屏后首键只唤醒背光，不触发页面动作；长按/抬键事件一并忽略。 */
-    if (s_bl_sleeping) {
-        if (event_id != YJC_KEY_DOWN) {
-            return;
-        }
-        s_bl_sleeping = false;
-        backlight_activity();
-        return;
+    if (s_mode != MODE_LEVEL2) {
+        return false;
     }
-    if (event_id == YJC_KEY_UP && s_repeat_active && s_repeat_key == key_id) {
-        repeat_stop();
-    }
-    if (event_id == YJC_KEY_DOWN) {
-        backlight_activity();
-    }
-    /* 模态页（按键矩阵测试 / 关于页滚屏）优先消费事件 */
-    if (s_mode == MODE_LEVEL2) {
-        const ui_page_ops_t *ops = level2_ops(s_level2_page);
-        if (ops->modal_key != NULL && ops->modal_key(key_id, event_id)) {
-            repeat_stop();
-            if (ops->hint != NULL) {
-                ui_hint_show(ops->hint());
-            }
-            return;
-        }
-    }
-    if (event_id == YJC_KEY_LONG) {
-        /* 方向键长按加速（仅二级页）：LONG 立即推进一步，之后 100ms/次；满 2s 步长 ×10 */
-        if (s_mode == MODE_LEVEL2 && (key_id == YJC_KEY_UP_ID || key_id == YJC_KEY_DOWN_ID ||
-                                      key_id == YJC_KEY_LEFT_ID || key_id == YJC_KEY_RIGHT_ID)) {
-            repeat_start(key_id);
-        }
-        return;
-    }
-    if (event_id != YJC_KEY_DOWN) {
-        return;
+    const ui_page_ops_t *ops = level2_ops(s_level2_page);
+    if (ops->modal_key == NULL || !ops->modal_key(key_id, event_id)) {
+        return false;
     }
     repeat_stop();
-    backlight_activity();
+    if (ops->hint != NULL) {
+        ui_hint_show(ops->hint());
+    }
+    return true;
+}
+
+static void ui_key_feedback(uint8_t key_id)
+{
     switch (key_id) {
     case YJC_KEY_UP_ID:
     case YJC_KEY_DOWN_ID:
@@ -487,29 +464,13 @@ void ui_pages_key(uint8_t key_id, int event_id)
     default:
         break; /* 肩键等特殊场景（开火/撞击）不走按键音/震动 */
     }
-    /* 全局导航：Menu 任意页进一级菜单；View 在菜单内直达 A/B 主界面 */
-    if (key_id == YJC_KEY_MENU_ID) {
-        if (s_mode == MODE_MAIN_A || s_mode == MODE_MAIN_B || s_mode == MODE_DEBUG || s_mode == MODE_LEVEL2) {
-            go_menu_root();
-        }
-        return;
-    }
-    if (key_id == YJC_KEY_VIEW_ID && (s_mode == MODE_MENU || s_mode == MODE_LEVEL2)) {
-        go_main();
-        return;
-    }
+}
+
+static void ui_mode_key(uint8_t key_id)
+{
     switch (s_mode) {
     case MODE_MAIN_A:
-        if (key_id == YJC_KEY_A_ID) {
-            /* A 页手动绑定：未在进行中则发起（最多 YJC_LINK_BIND_ROUNDS 轮，rx 需按住 PB11） */
-            yjc_link_status_t lks;
-            if (yjc_link_status(&lks) == ESP_OK && lks.bind != YJC_LINK_BIND_RUNNING) {
-                if (yjc_link_bind_start() == ESP_OK) {
-                    log_add("操作: 发起绑定");
-                }
-            }
-            ui_hint_show(UI_HINT_MAIN_A);
-        } else if (key_id == YJC_KEY_VIEW_ID) {
+        if (key_id == YJC_KEY_VIEW_ID) {
             show_mode(MODE_MAIN_B);
             ui_hint_show(UI_HINT_MAIN);
         }
@@ -553,4 +514,53 @@ void ui_pages_key(uint8_t key_id, int event_id)
     default:
         break;
     }
+}
+
+void ui_pages_key(uint8_t key_id, int event_id)
+{
+    /* 息屏后首键只唤醒背光，不触发页面动作；长按/抬键事件一并忽略。 */
+    if (s_bl_sleeping) {
+        if (event_id != YJC_KEY_DOWN) {
+            return;
+        }
+        s_bl_sleeping = false;
+        backlight_activity();
+        return;
+    }
+    if (event_id == YJC_KEY_UP && s_repeat_active && s_repeat_key == key_id) {
+        repeat_stop();
+    }
+    if (event_id == YJC_KEY_DOWN) {
+        backlight_activity();
+    }
+    /* 模态页（按键矩阵测试 / 关于页滚屏）优先消费事件 */
+    if (ui_modal_key_handle(key_id, event_id)) {
+        return;
+    }
+    if (event_id == YJC_KEY_LONG) {
+        /* 方向键长按加速（仅二级页）：LONG 立即推进一步，之后 100ms/次；满 2s 步长 ×10 */
+        if (s_mode == MODE_LEVEL2 && (key_id == YJC_KEY_UP_ID || key_id == YJC_KEY_DOWN_ID ||
+                                      key_id == YJC_KEY_LEFT_ID || key_id == YJC_KEY_RIGHT_ID)) {
+            repeat_start(key_id);
+        }
+        return;
+    }
+    if (event_id != YJC_KEY_DOWN) {
+        return;
+    }
+    repeat_stop();
+    backlight_activity();
+    ui_key_feedback(key_id);
+    /* 全局导航：Menu 任意页进一级菜单；View 在菜单内直达 A/B 主界面 */
+    if (key_id == YJC_KEY_MENU_ID) {
+        if (s_mode == MODE_MAIN_A || s_mode == MODE_MAIN_B || s_mode == MODE_DEBUG || s_mode == MODE_LEVEL2) {
+            go_menu_root();
+        }
+        return;
+    }
+    if (key_id == YJC_KEY_VIEW_ID && (s_mode == MODE_MENU || s_mode == MODE_LEVEL2)) {
+        go_main();
+        return;
+    }
+    ui_mode_key(key_id);
 }

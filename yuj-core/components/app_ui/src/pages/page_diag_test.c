@@ -46,13 +46,16 @@ static void diag_test_params_build(const char *l0, const char *v0, const char *l
 {
     diag_test_rows_clear();
     s_test_rows[0] = ui_page_row_at(s_level2, 30, l0, v0, sel == 0u);
+    ui_row_set_value_color(s_test_rows[0], UI_VALUE_EDIT);
     s_test_rows[1] = ui_page_row_at(s_level2, 64, l1, v1, sel == 1u);
+    ui_row_set_value_color(s_test_rows[1], UI_VALUE_EDIT);
     s_test_rows[2] = ui_page_row_at(s_level2, 98, l2, v2, sel == 2u);
+    ui_row_set_value_color(s_test_rows[2], UI_VALUE_EDIT);
     s_test_last_lbl = diag_value_label(s_level2, 142, "最近");
     lv_label_set_text(s_test_last_lbl, last[0] != '\0' ? last : "无");
     s_test_state_lbl = diag_value_label(s_level2, 172, "状态");
     lv_label_set_text(s_test_state_lbl, tested ? "已检测" : "未检测");
-    lv_obj_set_style_text_color(s_test_state_lbl, ui_color(tested ? UI_COLOR_GREEN : UI_COLOR_TEXT2), 0);
+    lv_obj_set_style_text_color(s_test_state_lbl, ui_color(tested ? UI_VALUE_GUIDE : UI_VALUE_INFO), 0);
 }
 
 void diag_motor_test_build(void)
@@ -161,7 +164,7 @@ bool diag_test_key(uint8_t key_id, bool motor)
         }
         if (s_test_state_lbl != NULL) {
             lv_label_set_text(s_test_state_lbl, tested ? "已检测" : "未检测");
-            lv_obj_set_style_text_color(s_test_state_lbl, ui_color(tested ? UI_COLOR_GREEN : UI_COLOR_TEXT2), 0);
+            lv_obj_set_style_text_color(s_test_state_lbl, ui_color(tested ? UI_VALUE_GUIDE : UI_VALUE_INFO), 0);
         }
         (void)err;
         return true;

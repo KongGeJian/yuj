@@ -384,6 +384,10 @@ bool yjc_model_apply_channels(uint16_t us_out[YJC_MODEL_CHANNELS])
         int32_t v;
         if (src < YJC_AXIS_COUNT) {
             v = in.axes[src];
+            if (src >= YJC_AXIS_KNOB_L) {
+                /* 旋钮单极 0..1000 → 双极 -1000..+1000，使通道覆盖 1000..2000µs 满行程 */
+                v = (v - 500) * 2;
+            }
         } else if (src < YJC_AXIS_COUNT + YJC_SWITCH_COUNT) {
             v = (int32_t)in.switches[src - YJC_AXIS_COUNT] * 1000;
         } else {

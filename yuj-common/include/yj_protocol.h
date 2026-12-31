@@ -30,7 +30,7 @@ extern "C" {
 #define YJ_CTRL_BATT_CRIT   0x2
 #define YJ_CTRL_INPUT_STALE 0x4
 
-/* 心跳帧 flags（低 4bit）：协议 v2 全部预留，发送方须置 0，接收方忽略 */
+/* 心跳帧 flags（低 4bit）：v2/v3 全部预留，发送方须置 0，接收方忽略 */
 
 #define YJ_CTRL_HDR_LEN 2
 #define YJ_CTRL_CH_LEN  17                                 /* 12×11bit = 132bit → 17B */
@@ -53,7 +53,7 @@ bool yj_ctrl_decode(const uint8_t *buf, size_t len, yj_ctrl_frame_t *f);
 
 typedef struct {
     uint16_t batt_cv; /* 0.01V，840 = 8.40V */
-    uint8_t flags;    /* v2 预留，发送方置 0 */
+    uint8_t flags;    /* 预留，发送方置 0 */
     uint8_t lq_up;    /* 0..100，接收机统计的上行 LQ */
     uint8_t hop_echo;
 } yj_hb_frame_t;
@@ -77,11 +77,13 @@ bool yj_cfg_decode(const uint8_t *buf, size_t len, yj_cfg_frame_t *f);
 
 #define YJ_BIND_MSG_REQUEST 1u
 #define YJ_BIND_MSG_ACCEPT  2u
+#define YJ_BIND_MSG_CONFIRM 3u /* v3：ACCEPT 后的确认帧，接收机收到才提交绑定 */
 
 typedef struct {
     uint8_t msg;
     uint8_t addr[5]; /* 不在本文件 include yj_link.h */
     uint32_t seed;
+    uint32_t txid; /* v3：本次绑定事务 ID，REQUEST/ACCEPT/CONFIRM 原样回传 */
 } yj_bind_frame_t;
 
 size_t yj_bind_encode(uint8_t *buf, size_t cap, const yj_bind_frame_t *f);

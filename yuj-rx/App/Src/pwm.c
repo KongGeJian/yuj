@@ -47,3 +47,22 @@ unsigned yjr_pwm_set(unsigned ch, unsigned us)
     __HAL_TIM_SET_COMPARE(tim_of(ch), chan_of(ch), us);
     return us;
 }
+
+void yjr_pwm_readback(yjr_pwm_regs_t *tim2, yjr_pwm_regs_t *tim4)
+{
+    const TIM_TypeDef *src[2] = {htim2.Instance, htim4.Instance};
+    yjr_pwm_regs_t *dst[2] = {tim2, tim4};
+    for (unsigned i = 0u; i < 2u; i++) {
+        const TIM_TypeDef *t = src[i];
+        yjr_pwm_regs_t *o = dst[i];
+        o->psc = (uint32_t)t->PSC;
+        o->arr = (uint32_t)t->ARR;
+        o->ccmr1 = (uint32_t)t->CCMR1;
+        o->ccmr2 = (uint32_t)t->CCMR2;
+        o->ccer = (uint32_t)t->CCER;
+        o->ccr[0] = (uint32_t)t->CCR1;
+        o->ccr[1] = (uint32_t)t->CCR2;
+        o->ccr[2] = (uint32_t)t->CCR3;
+        o->ccr[3] = (uint32_t)t->CCR4;
+    }
+}

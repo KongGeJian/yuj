@@ -50,6 +50,13 @@
 | `/* 延时 300ms */ vTaskDelay(...)` | `/* 颜色切换留出肉眼可见时间 */` |
 | `uint8_t grb[3] = {g, r, b}; /* 数组 */` | `/* WS2812B 数据顺序是 GRB，不是 RGB */` |
 
+### 1.6 跨端统一与分层抽象
+
+- **同概念同表达**：同一业务概念在 `yuj-common` / `yuj-core` / `yuj-rx` 使用同一语义、类型、命名；同义的状态/快照/CLI 字段两端同名同义（如 `up`、`up_bad`、`hop`、`ch`、`lq_up`、`live`、`bind`），禁止近义词并存。
+- **状态集合用枚举**：有限状态/模式/结果用 `typedef enum { ... } xxx_t`；两端共享的定义放 `yuj-common`（如 `yj_link_bind_state_t`），禁止一端 `enum` 一端 `#define` 表达同一状态。`#define` 只用于编译期常量、位掩码、默认值。
+- **分层职责**：`yuj-common` 只放跨端类型/枚举/纯逻辑；HAL/驱动只封硬件；服务模块管业务状态、API、快照与周期调度；APP/UI/CLI 只做编排/展示/命令适配，不重复业务逻辑、不绕过服务 API 直接操作外设。
+- **例外边界**：平台/硬件/资源/生成代码/ISR/第三方约束（如 `esp_err_t` vs HAL、ISR 禁止阻塞、CubeMX 生成区）可偏离默认风格，但须限制在适配层并在模块 `law.md` 或代码注释说明；共享语义不得单端私改。
+
 ## 2. 架构铁律（违者 PR 拒收）
 
 1. **依赖单向**：`yuj-common ← yuj-core / yuj-rx`；common 禁止 include 任何模块文件与平台头（esp_*/stm32f1xx_*）。
@@ -77,6 +84,7 @@
 - [ ] 动硬件设计（`hw/`）→ `docs/parts.md` / `docs/pcb.md` / 模块文档同步
 - [ ] 新公共符号带 `yj_` 前缀且头文件有注释契约
 - [ ] 无铁律违规（依赖方向 / HAL 穿透）
+- [ ] 跨端状态/字段/错误码同源同型同命名（共享定义在 `yuj-common`），无重复业务逻辑
 - [ ] 文档一致性：父子/同层文档无矛盾，旧命名/旧版本号已清零（§5.3 自检）
 
 ## 4. 版本规范
@@ -114,7 +122,7 @@
 | 根 `README.md` | 人 | 项目/模块介绍与使用指引，可引导人查阅 docs |
 | `CLAUDE.md` | Agent | 统筹入口（总领例外） |
 | `docs/prd/` | 人 + Agent | 阶段 PRD（需求单一真源：目标/范围/验收/边界） |
-| `docs/` | 人 + Agent | 跨模块：架构/UI、协议、选型、PCB 设计要点、todo、datasheet、联调手册/验收清单、总规范 |
+| `docs/` | 人 + Agent | 跨模块：架构/UI、协议、选型、PCB 设计要点、todo、datasheet、联调手册、总规范 |
 | `hw/` | 人 + Agent | **硬件单一真源**：嘉立创EDA 工程（原理图 / PCB / panel） |
 | `yuj-<x>/docs/` | 人 + Agent | 模块独有设计 + `ai-coding/law.md` 增补规范 |
 | `docs/ai-coding/` | Agent | 面向 Agent 的规范（项目总规范 + 模块增补） |
@@ -133,14 +141,16 @@
 
 | 层 | 检查范围 |
 |---|---|
-| 最外层 | 根 `README.md`、`CLAUDE.md`、`docs/`（index/architecture/protocol/parts/pcb/todo/PRD/acceptance-checklist） |
-| 子项目层 | `yuj-core` / `yuj-rx` 的 `README.md` + `docs/`（getting-started/project-skeleton/system-design/acceptance-checklist/ai-coding） |
+| 最外层 | 根 `README.md`、`CLAUDE.md`、`docs/`（index/architecture/protocol/parts/pcb/todo/PRD） |
+| 子项目层 | `yuj-core` / `yuj-rx` 的 `README.md` + `docs/`（getting-started/project-skeleton/system-design/ai-coding） |
 | 代码层 | 文档中的引脚/命令/宏/版本/文件名与代码一致 |
 
 - 父文档（PRD → 总设计蓝图 → 子项目详设）结论变更时，逐层向下核对；子文档不得与上层矛盾，也不得反向复制上层内容
 - 总设计只给蓝图/全局约束，子项目负责落地；跨层冲突先提出问题由负责人裁决，不在文档中自行静默改上层
 - docs 内部（index ↔ 各文档）的链接、命名、术语、版本号保持一致；README 与 docs 并列且 README 只单向引导，docs 不反链 README
-- 命名/版本/清单类改动（如 self-test、acceptance-checklist、tag 规则）必须全仓检索旧称并清零
+- 命名/版本/清单类改动（如 self-test、tag 规则）必须全仓检索旧称并清零
+
+> **验收清单是临时态文档**：联调/单端验收清单（如 `docs/acceptance-checklist.md`，存在时）归 [todo.md](../todo.md) 生命周期管理，不属于主文档体系（不纳入文档地图/依赖表）；通过项回写设计文档并删除，全部验收完成交付后清空删除。
 
 ### 5.4 todo 生命周期
 
@@ -175,6 +185,5 @@
 | 符号前缀 | `yj_`（common）/ `yjc_`（core）/ `yjr_`（rx）；宏 `YJ_`；**仓库/文件名保留 `yuj-`** | `core_` |
 | core | 仅指 **CPU 核** 与 **coredump** | 作为模块/符号前缀 |
 | 设备检测 | 系统设置 → 设备检测&校准：外设逐项检测（原 self-test 能力）与校准；**不再有独立 self-test 模式** | “self-test”“bring-up demo”等旧称 |
-| acceptance checklist | 烧录后逐项验证清单（各子项目 `docs/acceptance-checklist.md`，联调清单在总 docs） | 与 self-test 混称；缩写“checklist”单独指文档 |
 
 - LQ: Link Quality（链路质量），项目里指链路层的收包成功率，不是信号强度（RSSI）。LQ = 1s 窗口内实收帧数 / 应收帧数 * 100 %

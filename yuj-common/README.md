@@ -42,8 +42,9 @@ yuj-common/
 ## 3. 引用方式
 
 - yuj-core：经 `yuj-core/components/yuj-common` shim 走 `idf_component_register()`；
-- yuj-rx / Host 单测：源码级相对路径或 CMake 引入；
-- 禁止复制到下游工程；修改接口/常量只改本目录。
+- yuj-rx: 经 `yuj-rx/CMakeLists.txt` 通过 `add_subdirectory()` 走源码级相对路径引入；
+
+禁止复制到下游工程；修改接口/常量只改本目录。
 
 ## 4. Host 单测
 

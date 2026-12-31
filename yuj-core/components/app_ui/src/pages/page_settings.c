@@ -156,6 +156,144 @@ const char *settings_hint(void)
     return "B 返回";
 }
 
+static const char *settings_nav_path(void)
+{
+    switch (s_set_view) {
+    case 3u:
+        return "/ 功能设置";
+    case 4u:
+        return "/ 关于";
+    case 5u:
+        return "/ 存储空间";
+    case 6u:
+        return "/ 恢复出厂";
+    case 7u:
+        return "/ 故障日志";
+    default:
+        return "/";
+    }
+}
+
+static uint8_t settings_fill_main(char labels[8][40], char values[8][24])
+{
+    static const char *const items[6] = {"设备检测&校准", "功能设置", "存储空间", "故障日志", "恢复出厂", "关于"};
+    for (uint8_t i = 0; i < 6u; i++) {
+        lv_snprintf(labels[i], 40, "%s", items[i]);
+        lv_snprintf(values[i], 24, ">");
+    }
+    return 6u;
+}
+
+static uint8_t settings_fill_features(char labels[8][40], char values[8][24])
+{
+    static const char *const bri_names[YJC_LED_BRI_COUNT] = {"低", "中", "高"};
+    static const char *const names[8] = {"屏背光",   "屏背光超时", "LOGO RGB 灯", "LOGO RGB 亮度",
+                                         "震动静音", "按键音",     "新手友好",    "DEBUG页面"};
+    const char *vals[8] = {
+        s_backlight ? "开" : "关", s_bl_timeout_s == 0u ? "关" : NULL,
+        s_led_on ? "开" : "关",    bri_names[s_led_bri < YJC_LED_BRI_COUNT ? s_led_bri : YJC_LED_BRI_MID],
+        s_muted ? "开" : "关",     s_beep ? "开" : "关",
+        s_newbie ? "开" : "关",    s_debug_page ? "开" : "关",
+    };
+    char timeout_val[8];
+    lv_snprintf(timeout_val, sizeof(timeout_val), "%us", s_bl_timeout_s);
+    vals[1] = (s_bl_timeout_s == 0u) ? "关" : timeout_val;
+    for (uint8_t i = 0; i < 8u; i++) {
+        lv_snprintf(labels[i], 40, "%s", names[i]);
+        lv_snprintf(values[i], 24, "%s", vals[i]);
+    }
+    return 8u;
+}
+
+static uint8_t settings_fill_storage(char labels[8][40], char values[8][24])
+{
+    yjc_storage_usage_t u;
+    if (yjc_storage_get_usage(&u) != ESP_OK) {
+        lv_snprintf(labels[0], 40, "读取失败");
+        return 1u;
+    }
+    lv_snprintf(labels[0], 40, "当前 %s", u.active_slot);
+    fmt_mb_pair(values[0], 24, u.app_used, u.app_total);
+    lv_snprintf(labels[1], 40, "备用 %s", u.other_slot);
+    fmt_mb_pair(values[1], 24, u.other_used, u.other_total);
+    lv_snprintf(labels[2], 40, "NVS");
+    lv_snprintf(values[2], 24, "%u%% %u/%u", (unsigned)u.nvs_pct, (unsigned)u.nvs_used_entries,
+                (unsigned)u.nvs_total_entries);
+    uint64_t a100 = (uint64_t)u.assets_total * 100u / (1024u * 1024u);
+    lv_snprintf(labels[3], 40, "资源区");
+    lv_snprintf(values[3], 24, "预留%u.%02uMB", (unsigned)(a100 / 100u), (unsigned)(a100 % 100u));
+    lv_snprintf(labels[4], 40, "Coredump");
+    lv_snprintf(values[4], 24, "%s", u.coredump_enabled ? "启用" : "未启用");
+    lv_snprintf(labels[5], 40, "内部RAM");
+    lv_snprintf(values[5], 24, "%u/%uKB", (unsigned)((u.ram_used + 512u) / 1024u),
+                (unsigned)((u.ram_total + 512u) / 1024u));
+    lv_snprintf(labels[6], 40, "PSRAM");
+    fmt_mb_pair(values[6], 24, u.psram_used, u.psram_total);
+    return 7u;
+}
+
+static uint8_t settings_fill_faults(char labels[8][40])
+{
+    uint8_t n = 0;
+    uint8_t cnt = fault_log_count();
+    for (uint8_t i = 0; i < 7u && (int)cnt - 1 - (int)i >= 0; i++) {
+        uint8_t idx = (uint8_t)((cnt + FAULT_LOG_CAP - 1u - i) % FAULT_LOG_CAP);
+        lv_snprintf(labels[n++], 40, "%s", fault_log_at(idx));
+    }
+    if (n == 0u) {
+        lv_snprintf(labels[n++], 40, "暂无记录");
+    }
+    return n;
+}
+
+static uint8_t settings_fill_rows(char labels[8][40], char values[8][24])
+{
+    switch (s_set_view) {
+    case 0u:
+        return settings_fill_main(labels, values);
+    case 3u:
+        return settings_fill_features(labels, values);
+    case 5u:
+        return settings_fill_storage(labels, values);
+    case 6u:
+        lv_snprintf(labels[0], 40, "清模型/绑定/校准?");
+        lv_snprintf(labels[1], 40, "A 确认  B 取消");
+        return 2u;
+    default:
+        return settings_fill_faults(labels);
+    }
+}
+
+static void settings_build_feature_rows(const char labels[8][40], const char values[8][24])
+{
+    static const char *const groups[3] = {"显示", "反馈", "其他"};
+    static const int grp_y[3] = {24, 150, 224};
+    static const int row_y[3] = {42, 168, 242};
+    static const uint8_t row_cnt[3] = {4, 2, 2};
+    uint8_t idx = 0;
+    for (uint8_t g = 0; g < 3u; g++) {
+        lv_obj_t *gl = ui_text(s_level2, groups[g], UI_COLOR_TEXT2);
+        lv_obj_set_pos(gl, 12, grp_y[g]);
+        for (uint8_t j = 0; j < row_cnt[g]; j++) {
+            s_set_rows[idx] =
+                ui_page_row_sized(s_level2, row_y[g] + j * 26, labels[idx], values[idx], idx == s_set_sel, 24);
+            ui_row_set_value_color(s_set_rows[idx], UI_VALUE_EDIT);
+            idx++;
+        }
+    }
+}
+
+static void settings_build_list_rows(const char labels[8][40], const char values[8][24], uint8_t n, bool selectable,
+                                     int row_top)
+{
+    for (uint8_t i = 0; i < n; i++) {
+        s_set_rows[i] = ui_page_row(s_level2, i, labels[i], values[i], selectable && i == s_set_sel, row_top);
+        if (s_set_view == 0u) {
+            ui_row_set_value_color(s_set_rows[i], UI_VALUE_ACTION);
+        }
+    }
+}
+
 void settings_page_build(void)
 {
     if (s_set_view == 1u) {
@@ -174,127 +312,24 @@ void settings_page_build(void)
     s_about_scroll = NULL;
 
     /* 系统设置各级子页均显示面包屑 */
-    const char *path = "/";
-    if (s_set_view == 3u) {
-        path = "/ 功能设置";
-    } else if (s_set_view == 4u) {
-        path = "/ 关于";
-    } else if (s_set_view == 5u) {
-        path = "/ 存储空间";
-    } else if (s_set_view == 6u) {
-        path = "/ 恢复出厂";
-    } else if (s_set_view == 7u) {
-        path = "/ 故障日志";
-    }
-    ui_navbar(s_level2, path);
-
+    ui_navbar(s_level2, settings_nav_path());
     if (s_set_view == 4u) {
         about_page_build();
         return;
     }
 
-    const int row_top = 30;
-
-    char labels[8][40];
-    char values[8][24];
-    uint8_t n = 0;
-    memset(values, 0, sizeof(values));
-    if (s_set_view == 0) {
-        lv_snprintf(labels[n], 40, "设备检测&校准");
-        lv_snprintf(values[n++], 24, ">");
-        lv_snprintf(labels[n], 40, "功能设置");
-        lv_snprintf(values[n++], 24, ">");
-        lv_snprintf(labels[n], 40, "存储空间");
-        lv_snprintf(values[n++], 24, ">");
-        lv_snprintf(labels[n], 40, "故障日志");
-        lv_snprintf(values[n++], 24, ">");
-        lv_snprintf(labels[n], 40, "恢复出厂");
-        lv_snprintf(values[n++], 24, ">");
-        lv_snprintf(labels[n], 40, "关于");
-        lv_snprintf(values[n++], 24, ">");
-    } else if (s_set_view == 3) {
-        /* 分组：显示（屏背光/超时、LOGO RGB 灯/亮度）、反馈（震动静音/按键音）、其他（新手友好/DEBUG） */
-        lv_snprintf(labels[n], 40, "屏背光");
-        lv_snprintf(values[n++], 24, "%s", s_backlight ? "开" : "关");
-        lv_snprintf(labels[n], 40, "屏背光超时");
-        if (s_bl_timeout_s == 0u) {
-            lv_snprintf(values[n++], 24, "关");
-        } else {
-            lv_snprintf(values[n++], 24, "%us", s_bl_timeout_s);
-        }
-        lv_snprintf(labels[n], 40, "LOGO RGB 灯");
-        lv_snprintf(values[n++], 24, "%s", s_led_on ? "开" : "关");
-        static const char *bri_names[YJC_LED_BRI_COUNT] = {"低", "中", "高"};
-        lv_snprintf(labels[n], 40, "LOGO RGB 亮度");
-        lv_snprintf(values[n++], 24, "%s", bri_names[s_led_bri < YJC_LED_BRI_COUNT ? s_led_bri : YJC_LED_BRI_MID]);
-        lv_snprintf(labels[n], 40, "震动静音");
-        lv_snprintf(values[n++], 24, "%s", s_muted ? "开" : "关");
-        lv_snprintf(labels[n], 40, "按键音");
-        lv_snprintf(values[n++], 24, "%s", s_beep ? "开" : "关");
-        lv_snprintf(labels[n], 40, "新手友好");
-        lv_snprintf(values[n++], 24, "%s", s_newbie ? "开" : "关");
-        lv_snprintf(labels[n], 40, "DEBUG页面");
-        lv_snprintf(values[n++], 24, "%s", s_debug_page ? "开" : "关");
-    } else if (s_set_view == 5) {
-        yjc_storage_usage_t u;
-        if (yjc_storage_get_usage(&u) == ESP_OK) {
-            lv_snprintf(labels[n], 40, "当前 %s", u.active_slot);
-            fmt_mb_pair(values[n++], 24, u.app_used, u.app_total);
-            lv_snprintf(labels[n], 40, "备用 %s", u.other_slot);
-            fmt_mb_pair(values[n++], 24, u.other_used, u.other_total);
-            lv_snprintf(labels[n], 40, "NVS");
-            lv_snprintf(values[n++], 24, "%u%% %u/%u", (unsigned)u.nvs_pct, (unsigned)u.nvs_used_entries,
-                        (unsigned)u.nvs_total_entries);
-            uint64_t a100 = (uint64_t)u.assets_total * 100u / (1024u * 1024u);
-            lv_snprintf(labels[n], 40, "资源区");
-            lv_snprintf(values[n++], 24, "预留%u.%02uMB", (unsigned)(a100 / 100u), (unsigned)(a100 % 100u));
-            lv_snprintf(labels[n], 40, "Coredump");
-            lv_snprintf(values[n++], 24, "%s", u.coredump_enabled ? "启用" : "未启用");
-            lv_snprintf(labels[n], 40, "内部RAM");
-            lv_snprintf(values[n++], 24, "%u/%uKB", (unsigned)((u.ram_used + 512u) / 1024u),
-                        (unsigned)((u.ram_total + 512u) / 1024u));
-            lv_snprintf(labels[n], 40, "PSRAM");
-            fmt_mb_pair(values[n++], 24, u.psram_used, u.psram_total);
-        } else {
-            lv_snprintf(labels[n++], 40, "读取失败");
-        }
-    } else if (s_set_view == 6) {
-        lv_snprintf(labels[n++], 40, "清模型/绑定/校准?");
-        lv_snprintf(labels[n++], 40, "A 确认  B 取消");
-    } else {
-        uint8_t cnt = fault_log_count();
-        for (uint8_t i = 0; i < 7u && (int)cnt - 1 - (int)i >= 0; i++) {
-            uint8_t idx = (uint8_t)((cnt + FAULT_LOG_CAP - 1u - i) % FAULT_LOG_CAP);
-            lv_snprintf(labels[n++], 40, "%s", fault_log_at(idx));
-        }
-        if (n == 0u) {
-            lv_snprintf(labels[n++], 40, "暂无记录");
-        }
-    }
+    char labels[8][40] = {{0}};
+    char values[8][24] = {{0}};
+    uint8_t n = settings_fill_rows(labels, values);
     const bool selectable = (s_set_view != 5u);
     s_set_count = selectable ? n : 0u;
     if (s_set_sel >= n) {
         s_set_sel = 0;
     }
     if (s_set_view == 3u) {
-        static const char *groups[3] = {"显示", "反馈", "其他"};
-        static const int grp_y[3] = {24, 150, 224};
-        static const int row_y[3] = {42, 168, 242};
-        static const uint8_t row_cnt[3] = {4, 2, 2};
-        uint8_t idx = 0;
-        for (uint8_t g = 0; g < 3u; g++) {
-            lv_obj_t *gl = ui_text(s_level2, groups[g], UI_COLOR_TEXT2);
-            lv_obj_set_pos(gl, 12, grp_y[g]);
-            for (uint8_t j = 0; j < row_cnt[g]; j++) {
-                s_set_rows[idx] =
-                    ui_page_row_sized(s_level2, row_y[g] + j * 26, labels[idx], values[idx], idx == s_set_sel, 24);
-                idx++;
-            }
-        }
+        settings_build_feature_rows(labels, values);
     } else {
-        for (uint8_t i = 0; i < n; i++) {
-            s_set_rows[i] = ui_page_row(s_level2, i, labels[i], values[i], selectable && i == s_set_sel, row_top);
-        }
+        settings_build_list_rows(labels, values, n, selectable, 30);
     }
 }
 
@@ -315,6 +350,134 @@ static void factory_reset(void)
     esp_restart();
 }
 
+static void settings_move_selection(uint8_t key_id)
+{
+    if (s_set_count == 0u) {
+        return;
+    }
+    uint8_t old_sel = s_set_sel;
+    if (key_id == YJC_KEY_DOWN_ID) {
+        s_set_sel = (uint8_t)((s_set_sel + 1u) % s_set_count);
+    } else {
+        s_set_sel = (uint8_t)((s_set_sel + s_set_count - 1u) % s_set_count);
+    }
+    ui_row_set_selected(s_set_rows[old_sel], false);
+    ui_row_set_selected(s_set_rows[s_set_sel], true);
+}
+
+static void settings_activate_main(void)
+{
+    if (s_set_sel <= 5u) {
+        s_set_back_sel = s_set_sel;
+    }
+    switch (s_set_sel) {
+    case 0:
+        s_set_view = 1;
+        diag_page_enter();
+        break;
+    case 1:
+        s_set_view = 3;
+        break;
+    case 2:
+        s_set_view = 5;
+        break;
+    case 3:
+        s_set_view = 7;
+        break;
+    case 4:
+        s_set_view = 6;
+        break;
+    case 5:
+        s_set_view = 4;
+        break;
+    default:
+        break;
+    }
+    s_set_sel = 0;
+    settings_page_build();
+}
+
+static void settings_toggle_feature(void)
+{
+    switch (s_set_sel) {
+    case 0:
+        s_backlight = !s_backlight;
+        (void)io_backlight_set(s_backlight);
+        s_bl_lit = s_backlight;
+        s_last_activity_us = esp_timer_get_time();
+        s_bl_sleeping = false;
+        break;
+    case 1:
+        s_bl_timeout_s = (s_bl_timeout_s == 0u) ? 30u : ((s_bl_timeout_s == 30u) ? 60u : 0u);
+        cfg_set_u8("blto", s_bl_timeout_s == 0u ? 0u : (s_bl_timeout_s == 30u ? 30u : 60u));
+        break;
+    case 2:
+        s_led_on = !s_led_on;
+        yjc_led_set_enabled(s_led_on);
+        cfg_set_u8(YJC_NVS_KEY_LED_ON, s_led_on ? 1u : 0u);
+        break;
+    case 3:
+        s_led_bri = (uint8_t)((s_led_bri + 1u) % YJC_LED_BRI_COUNT);
+        yjc_led_set_brightness((yjc_led_brightness_t)s_led_bri);
+        cfg_set_u8(YJC_NVS_KEY_LED_BRI, s_led_bri);
+        break;
+    case 4:
+        s_muted = !s_muted;
+        yjc_feedback_set_mute(s_muted);
+        cfg_set_u8("mute", s_muted ? 1u : 0u);
+        break;
+    case 5:
+        s_beep = !s_beep;
+        yjc_feedback_set_key_beep(s_beep);
+        cfg_set_u8("beep", s_beep ? 1u : 0u);
+        break;
+    case 6:
+        s_newbie = !s_newbie;
+        ui_hint_set_persistent(s_newbie);
+        cfg_set_u8("newbie", s_newbie ? 1u : 0u);
+        break;
+    default:
+        s_debug_page = !s_debug_page;
+        cfg_set_u8("dbgpage", s_debug_page ? 1u : 0u);
+        if (!s_debug_page && s_main_mode == MODE_DEBUG) {
+            s_main_mode = MODE_MAIN_A;
+        }
+        break;
+    }
+    log_add("操作: 功能设置");
+}
+
+static void settings_refresh_feature_value(void)
+{
+    static const char *const bri_names[YJC_LED_BRI_COUNT] = {"低", "中", "高"};
+    switch (s_set_sel) {
+    case 0:
+        ui_row_set_value(s_set_rows[0], s_backlight ? "开" : "关");
+        break;
+    case 1:
+        ui_row_set_value(s_set_rows[1], s_bl_timeout_s == 0u ? "关" : (s_bl_timeout_s == 30u ? "30s" : "60s"));
+        break;
+    case 2:
+        ui_row_set_value(s_set_rows[2], s_led_on ? "开" : "关");
+        break;
+    case 3:
+        ui_row_set_value(s_set_rows[3], bri_names[s_led_bri < YJC_LED_BRI_COUNT ? s_led_bri : YJC_LED_BRI_MID]);
+        break;
+    case 4:
+        ui_row_set_value(s_set_rows[4], s_muted ? "开" : "关");
+        break;
+    case 5:
+        ui_row_set_value(s_set_rows[5], s_beep ? "开" : "关");
+        break;
+    case 6:
+        ui_row_set_value(s_set_rows[6], s_newbie ? "开" : "关");
+        break;
+    default:
+        ui_row_set_value(s_set_rows[7], s_debug_page ? "开" : "关");
+        break;
+    }
+}
+
 bool settings_page_key(uint8_t key_id)
 {
     if (s_set_view == 1u) {
@@ -329,112 +492,23 @@ bool settings_page_key(uint8_t key_id)
         return true;
     }
     if (key_id == YJC_KEY_DOWN_ID || key_id == YJC_KEY_UP_ID) {
-        if (s_set_count > 0u) {
-            uint8_t old_sel = s_set_sel;
-            if (key_id == YJC_KEY_DOWN_ID) {
-                s_set_sel = (uint8_t)((s_set_sel + 1u) % s_set_count);
-            } else {
-                s_set_sel = (uint8_t)((s_set_sel + s_set_count - 1u) % s_set_count);
-            }
-            ui_row_set_selected(s_set_rows[old_sel], false);
-            ui_row_set_selected(s_set_rows[s_set_sel], true);
-        }
+        settings_move_selection(key_id);
         return true;
     }
     if (key_id == YJC_KEY_A_ID) {
-        if (s_set_view == 0) {
-            if (s_set_sel <= 5u) {
-                s_set_back_sel = s_set_sel;
-            }
-            if (s_set_sel == 0) {
-                s_set_view = 1;
-                diag_page_enter();
-            } else if (s_set_sel == 1) {
-                s_set_view = 3;
-            } else if (s_set_sel == 2) {
-                s_set_view = 5;
-            } else if (s_set_sel == 3) {
-                s_set_view = 7;
-            } else if (s_set_sel == 4) {
-                s_set_view = 6;
-            } else if (s_set_sel == 5) {
-                s_set_view = 4;
-            }
-            s_set_sel = 0;
-            settings_page_build();
-        } else if (s_set_view == 3) {
-            if (s_set_sel == 0) {
-                s_backlight = !s_backlight;
-                (void)io_backlight_set(s_backlight);
-                s_bl_lit = s_backlight;
-                s_last_activity_us = esp_timer_get_time();
-                s_bl_sleeping = false;
-            } else if (s_set_sel == 1) {
-                s_bl_timeout_s = (s_bl_timeout_s == 0u) ? 30u : ((s_bl_timeout_s == 30u) ? 60u : 0u);
-                cfg_set_u8("blto", s_bl_timeout_s == 0u ? 0u : (s_bl_timeout_s == 30u ? 30u : 60u));
-            } else if (s_set_sel == 2) {
-                s_led_on = !s_led_on;
-                yjc_led_set_enabled(s_led_on);
-                cfg_set_u8(YJC_NVS_KEY_LED_ON, s_led_on ? 1u : 0u);
-            } else if (s_set_sel == 3) {
-                s_led_bri = (uint8_t)((s_led_bri + 1u) % YJC_LED_BRI_COUNT);
-                yjc_led_set_brightness((yjc_led_brightness_t)s_led_bri);
-                cfg_set_u8(YJC_NVS_KEY_LED_BRI, s_led_bri);
-            } else if (s_set_sel == 4) {
-                s_muted = !s_muted;
-                yjc_feedback_set_mute(s_muted);
-                cfg_set_u8("mute", s_muted ? 1u : 0u);
-            } else if (s_set_sel == 5) {
-                s_beep = !s_beep;
-                yjc_feedback_set_key_beep(s_beep);
-                cfg_set_u8("beep", s_beep ? 1u : 0u);
-            } else if (s_set_sel == 6) {
-                s_newbie = !s_newbie;
-                ui_hint_set_persistent(s_newbie);
-                cfg_set_u8("newbie", s_newbie ? 1u : 0u);
-            } else if (s_set_sel == 7) {
-                s_debug_page = !s_debug_page;
-                cfg_set_u8("dbgpage", s_debug_page ? 1u : 0u);
-                if (!s_debug_page && s_main_mode == MODE_DEBUG) {
-                    s_main_mode = MODE_MAIN_A;
-                }
-            }
-            log_add("操作: 功能设置");
-            static const char *bri_names[YJC_LED_BRI_COUNT] = {"低", "中", "高"};
-            switch (s_set_sel) {
-            case 0:
-                ui_row_set_value(s_set_rows[0], s_backlight ? "开" : "关");
-                break;
-            case 1:
-                ui_row_set_value(s_set_rows[1], s_bl_timeout_s == 0u ? "关" : (s_bl_timeout_s == 30u ? "30s" : "60s"));
-                break;
-            case 2:
-                ui_row_set_value(s_set_rows[2], s_led_on ? "开" : "关");
-                break;
-            case 3:
-                ui_row_set_value(s_set_rows[3], bri_names[s_led_bri < YJC_LED_BRI_COUNT ? s_led_bri : YJC_LED_BRI_MID]);
-                break;
-            case 4:
-                ui_row_set_value(s_set_rows[4], s_muted ? "开" : "关");
-                break;
-            case 5:
-                ui_row_set_value(s_set_rows[5], s_beep ? "开" : "关");
-                break;
-            case 6:
-                ui_row_set_value(s_set_rows[6], s_newbie ? "开" : "关");
-                break;
-            default:
-                ui_row_set_value(s_set_rows[7], s_debug_page ? "开" : "关");
-                break;
-            }
-        } else if (s_set_view == 6) {
+        if (s_set_view == 0u) {
+            settings_activate_main();
+        } else if (s_set_view == 3u) {
+            settings_toggle_feature();
+            settings_refresh_feature_value();
+        } else if (s_set_view == 6u) {
             log_add("操作: 恢复出厂");
             factory_reset();
         }
         return true;
     }
     if (key_id == YJC_KEY_B_ID) {
-        if (s_set_view != 0) {
+        if (s_set_view != 0u) {
             s_set_view = 0;
             s_set_sel = s_set_back_sel;
             settings_page_build();

@@ -32,15 +32,8 @@ static void knob_set(int i, int v)
     lv_line_set_points(s_knob_needle[i], s_knob_pts[i], 2);
 }
 
-static void main_a_build(lv_obj_t *parent)
+static void main_a_build_levers(void)
 {
-    s_main_a = lv_obj_create(parent);
-    lv_obj_remove_style_all(s_main_a);
-    lv_obj_set_size(s_main_a, 240, 300);
-    lv_obj_set_pos(s_main_a, 0, 0);
-    lv_obj_set_style_bg_color(s_main_a, ui_color(UI_COLOR_BG), 0);
-    lv_obj_set_style_bg_opa(s_main_a, LV_OPA_COVER, 0);
-
     /* 拨杆 4 列（2-3-3-2）：20×44 圆角矩形轨道 + 分档横杠 + 14×8 滑块（线框 A 页） */
     static const int lev_x[4] = {24, 68, 148, 192};
     for (int i = 0; i < 4; i++) {
@@ -64,7 +57,10 @@ static void main_a_build(lv_obj_t *parent)
         lv_obj_set_size(s_lev_thumb[i], 14, 8);
         lv_obj_set_pos(s_lev_thumb[i], 3, 3);
     }
+}
 
+static void main_a_build_knobs(void)
+{
     /* 旋钮：42×42 圆环 + 蓝色弧 + 白色指针 + 中心点（无线框数字标签） */
     for (int i = 0; i < 2; i++) {
         const int kx = i == 0 ? 18 : 180;
@@ -97,7 +93,10 @@ static void main_a_build(lv_obj_t *parent)
         lv_obj_set_pos(dot, kx + 19, ky + 19);
         knob_set(i, 0);
     }
+}
 
+static void main_a_build_summary(void)
+{
     /* 模型头像（模板图标 64，按当前模型模板取） */
     s_model_img = lv_image_create(s_main_a);
     lv_image_set_src(s_model_img, ui_icon_tpl(yjc_model_current()->tpl, true));
@@ -109,16 +108,19 @@ static void main_a_build(lv_obj_t *parent)
     lv_obj_set_width(s_model_lbl, 240);
     lv_obj_set_style_text_align(s_model_lbl, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_set_pos(s_model_lbl, 0, 119);
-    s_link_lbl = ui_text(s_main_a, "在线 --", UI_COLOR_GREEN);
+    s_link_lbl = ui_text(s_main_a, "在线 --", UI_VALUE_GUIDE);
     lv_obj_set_width(s_link_lbl, 240);
     lv_obj_set_style_text_align(s_link_lbl, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_set_pos(s_link_lbl, 0, 135);
-    /* 绑定状态/结果（A 页按 A 发起绑定，最多 YJC_LINK_BIND_ROUNDS 轮） */
-    s_bind_lbl = ui_text(s_main_a, "未绑定  A 绑定", UI_COLOR_TEXT2);
+    /* 绑定状态（仅展示；发起/解除绑定在 系统设置/模型设置 入口操作，避免 A 页误触） */
+    s_bind_lbl = ui_text(s_main_a, "未绑定", UI_VALUE_INFO);
     lv_obj_set_width(s_bind_lbl, 240);
     lv_obj_set_style_text_align(s_bind_lbl, LV_TEXT_ALIGN_CENTER, 0);
     lv_obj_set_pos(s_bind_lbl, 0, 157);
+}
 
+static void main_a_build_sticks(void)
+{
     /* 摇杆：80×80 方形框 + 中心十字 + 8×8 蓝点（线框 A 页） */
     for (int i = 0; i < 2; i++) {
         const int bx = i == 0 ? 24 : 135;
@@ -141,6 +143,21 @@ static void main_a_build(lv_obj_t *parent)
         lv_obj_set_size(s_stick_dot[i], 8, 8);
         lv_obj_set_pos(s_stick_dot[i], bx + 36, by + 36);
     }
+}
+
+static void main_a_build(lv_obj_t *parent)
+{
+    s_main_a = lv_obj_create(parent);
+    lv_obj_remove_style_all(s_main_a);
+    lv_obj_set_size(s_main_a, 240, 300);
+    lv_obj_set_pos(s_main_a, 0, 0);
+    lv_obj_set_style_bg_color(s_main_a, ui_color(UI_COLOR_BG), 0);
+    lv_obj_set_style_bg_opa(s_main_a, LV_OPA_COVER, 0);
+
+    main_a_build_levers();
+    main_a_build_knobs();
+    main_a_build_summary();
+    main_a_build_sticks();
 }
 
 static void main_b_build(lv_obj_t *parent)
@@ -184,7 +201,7 @@ static void main_b_build(lv_obj_t *parent)
         lv_obj_set_style_text_align(sub, LV_TEXT_ALIGN_CENTER, 0);
         lv_obj_set_pos(sub, rx - 2, 55);
     }
-    s_v_lbl = ui_text(s_main_b, "TX --  RX --", UI_COLOR_TEXT);
+    s_v_lbl = ui_text(s_main_b, "电压 TX -- RX --", UI_COLOR_TEXT);
     lv_obj_set_pos(s_v_lbl, 12, 92);
 
     /* 通道条：按模板通道数动态展示（两列布局，编号 1..N） */
@@ -241,106 +258,129 @@ void page_main_set_mode(ui_mode_t mode)
     lv_obj_set_hidden(s_main_b, mode != MODE_MAIN_B);
 }
 
+static void main_a_refresh_bind(const yjc_link_status_t *lk)
+{
+    /* 绑定状态：与模型设置→绑定页同源；A 页只显示状态，n/5 轮次在绑定页显示 */
+    char btxt[24];
+    uint32_t bcol = UI_VALUE_INFO;
+    yjc_model_binding_t bnd;
+    bool bound = yjc_model_binding_get(yjc_model_current_index(), &bnd);
+    if (lk->bind == YJ_LINK_BIND_RUNNING) {
+        lv_snprintf(btxt, sizeof(btxt), "绑定中");
+        bcol = UI_VALUE_ACTION;
+    } else if (lk->bind == YJ_LINK_BIND_TIMEOUT || lk->bind == YJ_LINK_BIND_ERROR) {
+        lv_snprintf(btxt, sizeof(btxt), "绑定失败");
+        bcol = UI_VALUE_ERROR;
+    } else if (bound) {
+        lv_snprintf(btxt, sizeof(btxt), "已绑定");
+        bcol = UI_VALUE_GUIDE;
+    } else {
+        lv_snprintf(btxt, sizeof(btxt), "未绑定");
+        bcol = UI_VALUE_INFO;
+    }
+    ui_text_update(s_bind_lbl, btxt);
+    lv_color_t bcol_c = ui_color(bcol);
+    if (!lv_color_eq(lv_obj_get_style_text_color(s_bind_lbl, 0), bcol_c)) {
+        lv_obj_set_style_text_color(s_bind_lbl, bcol_c, 0);
+    }
+}
+
+static void main_a_refresh_controls(const yjc_input_snapshot_t *in)
+{
+    for (int i = 0; i < 4; i++) {
+        /* 快照语义：+1 = 上、0 = 中、-1 = 下；滑块 y 相对轨道 3/18/32 */
+        int ty;
+        if (k_lev_2pos[i]) {
+            ty = (in->switches[i] < 0) ? 32 : 3;
+        } else {
+            int pos = 1 - in->switches[i];
+            ty = pos == 0 ? 3 : (pos == 1 ? 18 : 32);
+        }
+        if (lv_obj_get_y(s_lev_thumb[i]) != ty) {
+            lv_obj_set_pos(s_lev_thumb[i], 3, ty);
+        }
+    }
+    for (int i = 0; i < 2; i++) {
+        /* 旋钮 0..1000 → 0..100（四舍五入，端点抖动不会在 99/100 间跳） */
+        int v = (in->axes[YJC_AXIS_KNOB_L + i] + 5) / 10;
+        if (lv_arc_get_value(s_knob_arc[i]) != v) {
+            knob_set(i, v);
+        }
+    }
+    int x0 = in->axes[0] * 32 / 1000;
+    int y0 = -in->axes[1] * 32 / 1000; /* 轴 Y 上正下负，屏幕坐标向下为正 */
+    int x1 = in->axes[2] * 32 / 1000;
+    int y1 = -in->axes[3] * 32 / 1000;
+    int nx[2] = {24 + 36 + x0, 135 + 36 + x1};
+    int ny[2] = {183 + 36 + y0, 183 + 36 + y1};
+    for (int i = 0; i < 2; i++) {
+        if (lv_obj_get_x(s_stick_dot[i]) != nx[i] || lv_obj_get_y(s_stick_dot[i]) != ny[i]) {
+            lv_obj_set_pos(s_stick_dot[i], nx[i], ny[i]);
+        }
+    }
+}
+
+static void main_a_refresh(const yjc_input_snapshot_t *in, const yjc_link_status_t *lk)
+{
+    static uint8_t s_tpl_shown = 0xFF;
+    const yjc_model_t *cur = yjc_model_current();
+    if (cur->tpl != s_tpl_shown) {
+        s_tpl_shown = cur->tpl;
+        lv_image_set_src(s_model_img, ui_icon_tpl(cur->tpl, true));
+    }
+    ui_text_update(s_model_lbl, cur->name);
+    ui_text_update(s_link_lbl, lk->up ? "在线" : "搜索");
+    lv_color_t lk_col = ui_color(lk->up ? UI_VALUE_GUIDE : UI_VALUE_INFO);
+    if (!lv_color_eq(lv_obj_get_style_text_color(s_link_lbl, 0), lk_col)) {
+        lv_obj_set_style_text_color(s_link_lbl, lk_col, 0);
+    }
+    main_a_refresh_bind(lk);
+    main_a_refresh_controls(in);
+}
+
+static void main_b_refresh(const yjc_power_snapshot_t *pw, const yjc_link_status_t *lk)
+{
+    static uint8_t s_b_tpl_shown = 0xFF;
+    const yjc_model_t *cur = yjc_model_current();
+    if (cur->tpl != s_b_tpl_shown) {
+        s_b_tpl_shown = cur->tpl;
+        main_b_layout_channels(yjc_model_template_channel_count(cur->tpl));
+    }
+    const uint8_t lq[2] = {lk->lq_down, lk->lq_up};
+    for (int i = 0; i < 2; i++) {
+        if (lv_arc_get_value(s_lq_arc[i]) != (int32_t)lq[i]) {
+            lv_arc_set_value(s_lq_arc[i], (int32_t)lq[i]);
+        }
+        char lb[8];
+        lv_snprintf(lb, sizeof(lb), "%u%%", (unsigned)lq[i]);
+        ui_text_update(s_lq_lbl[i], lb);
+    }
+    char b[32];
+    unsigned tx_v = pw->mv_est / 1000u;
+    unsigned tx_cv = (pw->mv_est % 1000u) / 10u;
+    if (lk->batt_cv > 0u) {
+        lv_snprintf(b, sizeof(b), "电压 TX %u.%02uV RX %u.%02uV", tx_v, tx_cv, (unsigned)(lk->batt_cv / 100u),
+                    (unsigned)(lk->batt_cv % 100u));
+    } else {
+        lv_snprintf(b, sizeof(b), "电压 TX %u.%02uV RX --", tx_v, tx_cv);
+    }
+    ui_text_update(s_v_lbl, b);
+    uint16_t ch[YJC_MODEL_CHANNELS];
+    if (yjc_model_apply_channels(ch)) {
+        for (int i = 0; i < 12; i++) {
+            if (lv_bar_get_value(s_ch_bar[i]) != ch[i]) {
+                lv_bar_set_value(s_ch_bar[i], ch[i], LV_ANIM_OFF);
+            }
+        }
+    }
+}
+
 void page_main_refresh(ui_mode_t mode, const yjc_input_snapshot_t *in, const yjc_power_snapshot_t *pw,
                        const yjc_link_status_t *lk)
 {
     if (mode == MODE_MAIN_A) {
-        static uint8_t s_tpl_shown = 0xFF;
-        const yjc_model_t *cur = yjc_model_current();
-        if (cur->tpl != s_tpl_shown) {
-            s_tpl_shown = cur->tpl;
-            lv_image_set_src(s_model_img, ui_icon_tpl(cur->tpl, true));
-        }
-        ui_text_update(s_model_lbl, cur->name);
-        ui_text_update(s_link_lbl, lk->up ? "在线" : "搜索");
-        lv_color_t lk_col = ui_color(lk->up ? UI_COLOR_GREEN : UI_COLOR_TEXT2);
-        if (!lv_color_eq(lv_obj_get_style_text_color(s_link_lbl, 0), lk_col)) {
-            lv_obj_set_style_text_color(s_link_lbl, lk_col, 0);
-        }
-        /* 绑定状态：进行中显示轮次 n/5，结束显示结果，空闲显示已/未绑定 */
-        char btxt[24];
-        uint32_t bcol = UI_COLOR_TEXT2;
-        yjc_model_binding_t bnd;
-        bool bound = yjc_model_binding_get(yjc_model_current_index(), &bnd);
-        if (lk->bind == YJC_LINK_BIND_RUNNING) {
-            uint8_t rd = lk->bind_round ? lk->bind_round : 1u;
-            if (rd > YJC_LINK_BIND_ROUNDS) {
-                rd = YJC_LINK_BIND_ROUNDS;
-            }
-            lv_snprintf(btxt, sizeof(btxt), "绑定中 %u/%u", (unsigned)rd, (unsigned)YJC_LINK_BIND_ROUNDS);
-            bcol = UI_COLOR_ACCENT;
-        } else if (lk->bind == YJC_LINK_BIND_TIMEOUT || lk->bind == YJC_LINK_BIND_ERROR) {
-            lv_snprintf(btxt, sizeof(btxt), "绑定失败  A 重绑");
-            bcol = UI_COLOR_RED;
-        } else if (bound) {
-            lv_snprintf(btxt, sizeof(btxt), "已绑定  A 重绑");
-            bcol = UI_COLOR_GREEN;
-        } else {
-            lv_snprintf(btxt, sizeof(btxt), "未绑定  A 绑定");
-            bcol = UI_COLOR_TEXT2;
-        }
-        ui_text_update(s_bind_lbl, btxt);
-        lv_color_t bcol_c = ui_color(bcol);
-        if (!lv_color_eq(lv_obj_get_style_text_color(s_bind_lbl, 0), bcol_c)) {
-            lv_obj_set_style_text_color(s_bind_lbl, bcol_c, 0);
-        }
-        for (int i = 0; i < 4; i++) {
-            /* 快照语义：+1 = 上、0 = 中、-1 = 下；滑块 y 相对轨道 3/18/32 */
-            int ty;
-            if (k_lev_2pos[i]) {
-                ty = (in->switches[i] < 0) ? 32 : 3;
-            } else {
-                int pos = 1 - in->switches[i];
-                ty = pos == 0 ? 3 : (pos == 1 ? 18 : 32);
-            }
-            if (lv_obj_get_y(s_lev_thumb[i]) != ty) {
-                lv_obj_set_pos(s_lev_thumb[i], 3, ty);
-            }
-        }
-        for (int i = 0; i < 2; i++) {
-            /* 旋钮 0..1000 → 0..100（四舍五入，端点抖动不会在 99/100 间跳） */
-            int v = (in->axes[YJC_AXIS_KNOB_L + i] + 5) / 10;
-            if (lv_arc_get_value(s_knob_arc[i]) != v) {
-                knob_set(i, v);
-            }
-        }
-        int x0 = in->axes[0] * 32 / 1000;
-        int y0 = -in->axes[1] * 32 / 1000; /* 轴 Y 上正下负，屏幕坐标向下为正 */
-        int x1 = in->axes[2] * 32 / 1000;
-        int y1 = -in->axes[3] * 32 / 1000;
-        int nx[2] = {24 + 36 + x0, 135 + 36 + x1};
-        int ny[2] = {183 + 36 + y0, 183 + 36 + y1};
-        for (int i = 0; i < 2; i++) {
-            if (lv_obj_get_x(s_stick_dot[i]) != nx[i] || lv_obj_get_y(s_stick_dot[i]) != ny[i]) {
-                lv_obj_set_pos(s_stick_dot[i], nx[i], ny[i]);
-            }
-        }
+        main_a_refresh(in, lk);
     } else if (mode == MODE_MAIN_B) {
-        static uint8_t s_b_tpl_shown = 0xFF;
-        const yjc_model_t *cur = yjc_model_current();
-        if (cur->tpl != s_b_tpl_shown) {
-            s_b_tpl_shown = cur->tpl;
-            main_b_layout_channels(yjc_model_template_channel_count(cur->tpl));
-        }
-        const uint8_t lq[2] = {lk->lq_down, lk->lq_up};
-        for (int i = 0; i < 2; i++) {
-            if (lv_arc_get_value(s_lq_arc[i]) != (int32_t)lq[i]) {
-                lv_arc_set_value(s_lq_arc[i], (int32_t)lq[i]);
-            }
-            char lb[8];
-            lv_snprintf(lb, sizeof(lb), "%u%%", (unsigned)lq[i]);
-            ui_text_update(s_lq_lbl[i], lb);
-        }
-        char b[32];
-        lv_snprintf(b, sizeof(b), "TX %u.%02uV  RX --", pw->mv_est / 100, pw->mv_est % 100);
-        ui_text_update(s_v_lbl, b);
-        uint16_t ch[YJC_MODEL_CHANNELS];
-        if (yjc_model_apply_channels(ch)) {
-            for (int i = 0; i < 12; i++) {
-                if (lv_bar_get_value(s_ch_bar[i]) != ch[i]) {
-                    lv_bar_set_value(s_ch_bar[i], ch[i], LV_ANIM_OFF);
-                }
-            }
-        }
+        main_b_refresh(pw, lk);
     }
 }

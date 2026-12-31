@@ -21,8 +21,7 @@
 | [parts.md](parts.md) | 器件选型库 + 采购/封装核对 | 采购、画封装 |
 | [pcb.md](pcb.md) | PCB 设计要点（布局摆放、参数选型、线宽、散热、干扰等） | 画原理图、画板、硬件设计 |
 | [datasheet/](datasheet/) | 元件数据手册/规格书（pdf/图片/文本，文件名=型号） | 设计校验 |
-| [acceptance-checklist.md](acceptance-checklist.md) | 联调验收清单（单端清单在各子项目 docs） | 烧录后逐项测验、联调 |
-| [link-test.md](link-test.md) | 双板链路联调操作手册（步骤/日志判读/排障） | joint 联调执行 |
+| [联调操作手册.md](联调操作手册.md) | 双板联调操作手册（准备/观察/判断/排障） | joint 联调执行 |
 
 **模块独有文档**：
 
@@ -32,6 +31,8 @@
 | [yuj-core/docs/](../yuj-core/docs/) | 遥控端增补规范 | 遥控端开发 |
 | [yuj-core/docs/case-log.md](../yuj-core/docs/case-log.md) | 遥控端问题与排查记录（精简） | 遥控端排查问题、复盘 |
 | [yuj-core/docs/cli.md](../yuj-core/docs/cli.md) | 遥控端最小串口调试 CLI（兜底观测/点屏） | 启动异常、LCD 不亮时排查 |
+| [yuj-core/docs/ui-theme.md](../yuj-core/docs/ui-theme.md) | 遥控端 UI 主题单一真源（色板/行值语义色/组件视觉规范） | 改 UI 样式、新增页面 |
+| [yuj-rx/docs/cli.md](../yuj-rx/docs/cli.md) | 接收机串口调试 CLI（USART1 调试/台架命令） | 接收机排查、PWM 台架验证 |
 | [yuj-rx/docs/](../yuj-rx/docs/) | 接收机增补规范 | 接收机开发 |
 | [hw/review/](../hw/review/) | 硬件设计评审记录 | 追溯设计决策与偏差 |
 
@@ -68,19 +69,11 @@ flowchart TB
         RXSD["yuj-rx<br/>system-design / project-skeleton"]
     end
 
-    subgraph ACC[验收]
-        COREAC["yuj-core<br/>acceptance-checklist"] --> JOINT["acceptance-checklist<br/>双板联调清单"]
-        RXAC["yuj-rx<br/>acceptance-checklist"] --> JOINT
-    end
-    
     ARCHD --> PCB
     ARCHD --> DES
     PROTO --> DES
     SCH -->|导出软件可见硬件能力| DES
-    CORESD --> COREAC
-    RXSD --> RXAC
-
-    TODO["todo<br/>执行台账"]
-    TODO -. 生命周期统辖 .-> ACC
+    TODO["todo<br/>执行台账/验收"]
+    TODO -. 生命周期管理 .-> DES
     LAW -. 约束 .-> DES
 ```

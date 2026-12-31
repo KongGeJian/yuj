@@ -3,4 +3,4 @@
 /**
  * 链路协议版本。
  */
-#define YJ_PROTOCOL_VERSION 2
+#define YJ_PROTOCOL_VERSION 3
